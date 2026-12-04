@@ -144,6 +144,8 @@ let pipelineConfig: PipelineConfig = {};
 let fakeTranslator: FakeTranslatorConfig | undefined;
 /** e2e build：false＝FakeTranslator 不需要 API key（#30 起的 e2e 預設）。 */
 let requireApiKey = true;
+/** e2e build 才用：TestConfig.statusTiming，跟著每份全站狀態送給 content script。 */
+let statusTimingForTest: TestConfig['statusTiming'];
 
 const apiKeys = indexedDbApiKeyStore();
 
@@ -414,7 +416,8 @@ function refreshQuotaIndicator(): void {
 
 const pageStatus = createPageStatusSync({
   send(tabId, panel) {
-    chrome.tabs.sendMessage(tabId, { type: 'content:pageStatus', panel } satisfies Message).catch(() => {});
+    const timing = __E2E__ ? statusTimingForTest : undefined;
+    chrome.tabs.sendMessage(tabId, { type: 'content:pageStatus', panel, ...(timing && { timing }) } satisfies Message).catch(() => {});
   },
   setBadge(tabId, badge) {
     // 分頁已經關了也沒關係
@@ -503,6 +506,7 @@ if (__E2E__) {
     globalThis.__notesInputs = [];
     fakeTranslator = config.fakeTranslator ? { unreadableTexts: config.unreadableTexts ?? [], notes: config.fakeNotes ?? [] } : undefined;
     requireApiKey = config.requireApiKey ?? false;
+    statusTimingForTest = config.statusTiming;
     if (config.freshInstall) void installed.then(handleInstalled);
   };
 }

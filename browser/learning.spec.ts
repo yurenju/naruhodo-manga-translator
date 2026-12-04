@@ -4,6 +4,7 @@
  * OCR 用 FakeEngine 重播（ADR 0007），讀音來自 kuromoji、譯文來自 FakeTranslator（ground truth）。
  */
 import type { Locator, Page } from '@playwright/test';
+import { HOVER_DWELL_MS } from '../src/content/hover-intent.ts';
 import { activateOnMockSite, expect, openSidePanel, test } from './fixtures.ts';
 import { overlayTexts, pageMode, shownTranslations } from './overlay-helpers.ts';
 
@@ -292,9 +293,10 @@ test('Page Mode 學習：頁面保留日文；滑過 Balloon 的 tooltip 有原�
   await page.mouse.move(1, 1);
   await expect(tooltip).toHaveCount(0);
 
-  // tooltip 沒顯示時，緩衝區不生效：直接移到剛才 tooltip 的位置，不會叫出這句的 tooltip
+  // tooltip 沒顯示時，緩衝區不生效：直接移到剛才 tooltip 的位置，不會叫出這句的 tooltip。
+  // 測「沒發生」只能等固定時間：等得明顯比換句的停留時間長，機器忙時才不會還沒輪到判斷就檢查（#347）
   await page.mouse.move(inChip.x, inChip.y);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(HOVER_DWELL_MS * 3);
   await expect(tooltip.filter({ hasText: '今日' })).toHaveCount(0);
   await page.mouse.move(1, 1);
 

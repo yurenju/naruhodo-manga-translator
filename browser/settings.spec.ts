@@ -1,7 +1,8 @@
 /**
  * 設定頁（#326）：manifest 的 options_ui，Chrome 的「選項」打開。分類與 hash 的規則在 src/ui/settings-route.test.ts，
  * 這裡是 unit 看不到的接線：Chrome 真的用 options_ui 打開這一頁、已經開著不多開；hash 換畫面、重新整理還在同一類；
- * 設定頁與側邊欄 ⚙ 聽同一份 storage；帳號與訂閱子畫面與舊的 account.html 轉址；onboarding 沒做完只有「完成設定」。
+ * 設定頁與側邊欄 ⚙ 聽同一份 storage；帳號與訂閱子畫面與舊的 account.html 轉址。
+ * onboarding 沒做完只有「完成設定」的規則在 src/ui/view.test.ts（sidePanelScreen）。
  */
 import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { expect, openSettings, openSidePanel, test } from './fixtures.ts';
@@ -68,17 +69,4 @@ test('帳號與訂閱是「翻譯與帳號」底下的子畫面：麵包屑回�
   // 瀏覽器的上一頁回到子畫面
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1, name: '帳號與訂閱' })).toBeVisible();
-});
-
-test.describe('onboarding 還沒做完', () => {
-  test.use({ freshInstall: true });
-
-  test('設定頁跟側邊欄一樣只有「完成設定」，選不了翻譯方式', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/settings.html#translation`);
-    await expect(page.getByRole('button', { name: '完成設定' })).toBeVisible();
-    await expect(page.getByText('設定還沒完成')).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: '翻譯方式' })).toHaveCount(0);
-    await expect(nav(page)).toHaveCount(0);
-  });
 });

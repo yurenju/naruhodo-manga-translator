@@ -45,34 +45,38 @@ const anchorRect = (page: Page): Promise<ScreenRect> =>
 test.describe('覆蓋渲染（ground truth）', () => {
   test.use({ viewport: { width: 1000, height: 1400 } });
 
-  for (const id of SYNTHETIC_IDS) {
-    test(`${id}：每個譯文元素都落在對應的 Balloon 內，字級不小於畫面 9px`, async ({ context, extensionId }, testInfo) => {
-      const page = await context.newPage();
-      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-      const gt = readGroundTruth(id);
-      const width = (PAGE_WIDTH * gt.width) / 880;
-      await render(page, id, width);
+  // 九張合成頁併成一題（#347）：每題的時間大多花在啟動瀏覽器。每頁開自己的分頁、各存一張截圖；用 expect.soft，一頁壞了其他頁照量
+  test('每張合成頁：每個譯文元素都落在對應的 Balloon 內，字級不小於畫面 9px', async ({ context, extensionId }, testInfo) => {
+    for (const id of SYNTHETIC_IDS) {
+      await test.step(id, async () => {
+        const page = await context.newPage();
+        await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
+        const gt = readGroundTruth(id);
+        const width = (PAGE_WIDTH * gt.width) / 880;
+        await render(page, id, width);
 
-      const anchor = await anchorRect(page);
-      const scale = anchor.width / gt.width;
-      const texts = await overlayTexts(page);
-      const expected = groundTruthPageTexts(id).flatMap((p) => p.text.balloons.map((b) => b.id));
-      expect(texts.map((t) => t.id).sort()).toEqual([...expected].sort());
-      for (const text of texts) {
-        const [x, y, w, h] = gt.texts.find((t) => t.id === text.id)!.bbox;
-        const balloon = { x: anchor.x + x * scale, y: anchor.y + y * scale, width: w * scale, height: h * scale };
-        expect.soft(text.rect.x, `${text.id} 左`).toBeGreaterThanOrEqual(balloon.x - 0.5);
-        expect.soft(text.rect.y, `${text.id} 上`).toBeGreaterThanOrEqual(balloon.y - 0.5);
-        expect.soft(text.rect.x + text.rect.width, `${text.id} 右`).toBeLessThanOrEqual(balloon.x + balloon.width + 0.5);
-        expect.soft(text.rect.y + text.rect.height, `${text.id} 下`).toBeLessThanOrEqual(balloon.y + balloon.height + 0.5);
-        expect.soft(text.screenFontPx, `${text.id} 畫面字級`).toBeGreaterThanOrEqual(9 - 0.01);
-      }
-      console.log(`${id}`, texts.map((t) => `${t.id} 第${t.fit}階 ${t.screenFontPx.toFixed(1)}px`).join(' / '));
-      const shot = testInfo.outputPath(`${id}.png`);
-      await page.screenshot({ path: shot, fullPage: true });
-      await testInfo.attach(id, { path: shot, contentType: 'image/png' });
-    });
-  }
+        const anchor = await anchorRect(page);
+        const scale = anchor.width / gt.width;
+        const texts = await overlayTexts(page);
+        const expected = groundTruthPageTexts(id).flatMap((p) => p.text.balloons.map((b) => b.id));
+        expect.soft(texts.map((t) => t.id).sort(), `${id} 的譯文`).toEqual([...expected].sort());
+        for (const text of texts) {
+          const [x, y, w, h] = gt.texts.find((t) => t.id === text.id)!.bbox;
+          const balloon = { x: anchor.x + x * scale, y: anchor.y + y * scale, width: w * scale, height: h * scale };
+          expect.soft(text.rect.x, `${id} ${text.id} 左`).toBeGreaterThanOrEqual(balloon.x - 0.5);
+          expect.soft(text.rect.y, `${id} ${text.id} 上`).toBeGreaterThanOrEqual(balloon.y - 0.5);
+          expect.soft(text.rect.x + text.rect.width, `${id} ${text.id} 右`).toBeLessThanOrEqual(balloon.x + balloon.width + 0.5);
+          expect.soft(text.rect.y + text.rect.height, `${id} ${text.id} 下`).toBeLessThanOrEqual(balloon.y + balloon.height + 0.5);
+          expect.soft(text.screenFontPx, `${id} ${text.id} 畫面字級`).toBeGreaterThanOrEqual(9 - 0.01);
+        }
+        console.log(`${id}`, texts.map((t) => `${t.id} 第${t.fit}階 ${t.screenFontPx.toFixed(1)}px`).join(' / '));
+        const shot = testInfo.outputPath(`${id}.png`);
+        await page.screenshot({ path: shot, fullPage: true });
+        await testInfo.attach(id, { path: shot, contentType: 'image/png' });
+        await page.close();
+      });
+    }
+  });
 
   /**
    * 量某句譯文裡第一個 char 的墨跡（只讓它留下墨跡）。Windows 上把系統字型換成微軟正黑體：Windows 繁中的預設字型，
@@ -133,193 +137,195 @@ test.describe('覆蓋渲染（ground truth）', () => {
     return { ...clip, ink };
   }
 
-  test('p05 的「～」直書時是直的', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const { vertical, orientation, ink } = await glyphInk(page, 'p05-dense', 't4', '～');
-    expect(vertical).toBe('vertical-rl');
-    // 系統字型常常沒有 ～ 的直書字形（微軟正黑體就沒有），由 Chrome 轉 90 度
-    expect(orientation).toBe('sideways');
-    // 橫書的 ～ 是扁的；直書時要是直的
-    expect(ink.height).toBeGreaterThan(ink.width * 1.5);
-  });
+  // 直書標點五個併成一題（#347）：每個字各開一個分頁量
+  test('直書標點：～ 是直的；……、！、―― 在欄的中間；，在格子正中間（台灣標點）', async ({ context, extensionId }) => {
+    const measure = async (synthetic: string, id: string, char: string, 譯文?: string) => {
+      const page = await context.newPage();
+      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
+      const result = await glyphInk(page, synthetic, id, char, 譯文);
+      await page.close();
+      return result;
+    };
+    const centerX = (ink: { left: number; right: number }) => (ink.left + ink.right + 1) / 2;
+    const centerY = (ink: { top: number; bottom: number }) => (ink.top + ink.bottom + 1) / 2;
 
-  test('p05 的「……」直書時點在欄的中間', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const { vertical, orientation, ink } = await glyphInk(page, 'p05-dense', 't9', '…');
-    expect(vertical).toBe('vertical-rl');
-    // 不轉、用字型的直書字形：微軟正黑體的橫書刪節號點在底線上，轉 90 度會偏到欄的左邊
-    expect(orientation).toBe('upright');
-    expect(ink.height).toBeGreaterThan(ink.width * 1.5);
-    const center = (ink.left + ink.right + 1) / 2;
-    expect(Math.abs(center - ink.box / 2)).toBeLessThan(ink.box * 0.12);
-  });
-
-  test('p01 的「，」直書時在格子正中間（台灣標點）', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const { vertical, ink } = await glyphInk(page, 'p01-basic', 't2', '，');
-    expect(vertical).toBe('vertical-rl');
-    // 微軟正黑體的直書「，」在右上角（日式）；打包的 Noto Sans TC 標點在中間
-    const [cx, cy] = [(ink.left + ink.right + 1) / 2, (ink.top + ink.bottom + 1) / 2];
-    expect(Math.abs(cx - ink.box / 2)).toBeLessThan(ink.box * 0.15);
-    expect(Math.abs(cy - ink.box / 2)).toBeLessThan(ink.box * 0.15);
-  });
-
-  test('p01 的「！」直書時在欄的中間', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const { vertical, ink } = await glyphInk(page, 'p01-basic', 't1', '！');
-    expect(vertical).toBe('vertical-rl');
-    // 微軟正黑體的直書「！」靠右（偏 28%）；打包的 Noto Sans TC 標點在中間
-    const cx = (ink.left + ink.right + 1) / 2;
-    expect(Math.abs(cx - ink.box / 2)).toBeLessThan(ink.box * 0.12);
-  });
-
-  test('破折號「――」直書時在欄的中間、每個佔滿一格', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const { vertical, ink } = await glyphInk(page, 'p01-basic', 't1', '―', '早安――今天好早');
-    expect(vertical).toBe('vertical-rl');
-    // 微軟正黑體的 ― 只有半格長、靠右（偏 36%），兩個連起來像一條短線
-    const cx = (ink.left + ink.right + 1) / 2;
-    expect(Math.abs(cx - ink.box / 2)).toBeLessThan(ink.box * 0.12);
-    expect(ink.height).toBeGreaterThan(ink.box * 0.75);
-  });
-
-  // unit test 驗不到：content script 真的把 PNG data URL 貼在 Page 層的正確位置、縮放跟著 Page 層走
-  test('有擦除小圖的 Balloon 原樣貼上（橢圓外的角保留原本的底色）；舊快取沒有小圖的維持矩形', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const id = 'p09-erase';
-    const gt = readGroundTruth(id);
-    const image = readRgba(id);
-    const { sub, text } = groundTruthPageTexts(id)[0]!;
-    // t1 帶擦除小圖；t7 當成舊快取，沒有小圖
-    const t1 = gt.texts.find((t) => t.id === 't1')!;
-    const erase = eraseImage(image, tupleBox(t1.bbox), tupleBox(t1.textBbox))!;
-    const balloons = text.balloons.map((b) => (b.id === 't1' ? { ...b, erase: eraseData(erase, gt) } : b));
-    // 原尺寸顯示，Page 像素＝畫面 px
-    await render(page, id, gt.width, [{ sub, text: { ...text, balloons } }]);
-
-    const tags = await page.evaluate(() => {
-      const root = document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!;
-      // 量底色時藏起譯文
-      for (const tx of root.querySelectorAll<HTMLElement>('.tx')) tx.style.visibility = 'hidden';
-      return Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-erase-id]')].map((el) => [el.dataset.eraseId, el.tagName]));
+    await test.step('p05 的「～」直書時是直的', async () => {
+      const { vertical, orientation, ink } = await measure('p05-dense', 't4', '～');
+      expect.soft(vertical, '～ 直書').toBe('vertical-rl');
+      // 系統字型常常沒有 ～ 的直書字形（微軟正黑體就沒有），由 Chrome 轉 90 度
+      expect.soft(orientation, '～ 轉 90 度').toBe('sideways');
+      // 橫書的 ～ 是扁的；直書時要是直的
+      expect.soft(ink.height, '～ 是直的').toBeGreaterThan(ink.width * 1.5);
     });
-    expect(tags.t1).toBe('IMG');
-    expect(tags.t7).toBe('DIV');
-    // 文字框的左上角在泡泡外（灰底 180）：矩形擦除會蓋成白色，小圖保留原本的灰
-    const anchor = await anchorRect(page);
-    const [tx, ty] = t1.textBbox;
-    const png = await page.screenshot({ clip: { x: anchor.x + tx, y: anchor.y + ty, width: 2, height: 2 } });
-    const gray = await page.evaluate(async (url) => {
-      const bitmap = await createImageBitmap(await (await fetch(url)).blob());
-      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
-      ctx.drawImage(bitmap, 0, 0);
-      return ctx.getImageData(0, 0, 1, 1).data[0];
-    }, `data:image/png;base64,${png.toString('base64')}`);
-    expect(gray).toBeGreaterThan(170);
-    expect(gray).toBeLessThan(190);
+
+    await test.step('p05 的「……」直書時點在欄的中間', async () => {
+      const { vertical, orientation, ink } = await measure('p05-dense', 't9', '…');
+      expect.soft(vertical, '… 直書').toBe('vertical-rl');
+      // 不轉、用字型的直書字形：微軟正黑體的橫書刪節號點在底線上，轉 90 度會偏到欄的左邊
+      expect.soft(orientation, '… 不轉').toBe('upright');
+      expect.soft(ink.height, '… 是直的').toBeGreaterThan(ink.width * 1.5);
+      expect.soft(Math.abs(centerX(ink) - ink.box / 2), '… 在欄的中間').toBeLessThan(ink.box * 0.12);
+    });
+
+    await test.step('p01 的「，」直書時在格子正中間', async () => {
+      const { vertical, ink } = await measure('p01-basic', 't2', '，');
+      expect.soft(vertical, '，直書').toBe('vertical-rl');
+      // 微軟正黑體的直書「，」在右上角（日式）；打包的 Noto Sans TC 標點在中間
+      expect.soft(Math.abs(centerX(ink) - ink.box / 2), '，水平置中').toBeLessThan(ink.box * 0.15);
+      expect.soft(Math.abs(centerY(ink) - ink.box / 2), '，垂直置中').toBeLessThan(ink.box * 0.15);
+    });
+
+    await test.step('p01 的「！」直書時在欄的中間', async () => {
+      const { vertical, ink } = await measure('p01-basic', 't1', '！');
+      expect.soft(vertical, '！直書').toBe('vertical-rl');
+      // 微軟正黑體的直書「！」靠右（偏 28%）；打包的 Noto Sans TC 標點在中間
+      expect.soft(Math.abs(centerX(ink) - ink.box / 2), '！在欄的中間').toBeLessThan(ink.box * 0.12);
+    });
+
+    await test.step('破折號「――」直書時在欄的中間、每個佔滿一格', async () => {
+      const { vertical, ink } = await measure('p01-basic', 't1', '―', '早安――今天好早');
+      expect.soft(vertical, '― 直書').toBe('vertical-rl');
+      // 微軟正黑體的 ― 只有半格長、靠右（偏 36%），兩個連起來像一條短線
+      expect.soft(Math.abs(centerX(ink) - ink.box / 2), '― 在欄的中間').toBeLessThan(ink.box * 0.12);
+      expect.soft(ink.height, '― 佔滿一格').toBeGreaterThan(ink.box * 0.75);
+    });
   });
 
-  // unit test 驗不到：content script 真的把 Loose Text 畫上去、套上描邊，量到的譯文外框（真實排版）落在文字框內
-  test('不是 Sound Effect 的 Loose Text 原地覆蓋（譯文在文字框內、反色描邊），Sound Effect 不覆蓋', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const id = 'p09-erase';
-    const gt = readGroundTruth(id);
-    // 原尺寸顯示，Page 像素＝畫面 px
-    await render(page, id, gt.width);
+  // p09-erase 的三題併成一題（#347）：同一張合成頁的擦除與 Loose Text，每段各開一個分頁
+  test('p09-erase：擦除小圖照原樣貼上、Loose Text 原地覆蓋、譯文落在擦除範圍內', async ({ context, extensionId }) => {
+    // unit test 驗不到：content script 真的把 PNG data URL 貼在 Page 層的正確位置、縮放跟著 Page 層走
+    await test.step('有擦除小圖的 Balloon 原樣貼上（橢圓外的角保留原本的底色）；舊快取沒有小圖的維持矩形', async () => {
+      const page = await context.newPage();
+      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
+      const id = 'p09-erase';
+      const gt = readGroundTruth(id);
+      const image = readRgba(id);
+      const { sub, text } = groundTruthPageTexts(id)[0]!;
+      // t1 帶擦除小圖；t7 當成舊快取，沒有小圖
+      const t1 = gt.texts.find((t) => t.id === 't1')!;
+      const erase = eraseImage(image, tupleBox(t1.bbox), tupleBox(t1.textBbox))!;
+      const balloons = text.balloons.map((b) => (b.id === 't1' ? { ...b, erase: eraseData(erase, gt) } : b));
+      // 原尺寸顯示，Page 像素＝畫面 px
+      await render(page, id, gt.width, [{ sub, text: { ...text, balloons } }]);
 
-    const loose = await page.evaluate(() => {
-      const root = document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!;
-      return [...root.querySelectorAll<HTMLElement>('[data-loose-id]')].map((el) => {
-        const inner = el.firstElementChild!.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        return {
-          id: el.dataset.looseId!,
-          inner: { x: inner.x, y: inner.y, width: inner.width, height: inner.height },
-          color: style.color,
-          stroke: parseFloat(style.webkitTextStrokeWidth),
-          strokeColor: style.webkitTextStrokeColor,
-          fontPx: parseFloat(style.fontSize),
-        };
+      const tags = await page.evaluate(() => {
+        const root = document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!;
+        // 量底色時藏起譯文
+        for (const tx of root.querySelectorAll<HTMLElement>('.tx')) tx.style.visibility = 'hidden';
+        return Object.fromEntries([...root.querySelectorAll<HTMLElement>('[data-erase-id]')].map((el) => [el.dataset.eraseId, el.tagName]));
       });
+      expect(tags.t1).toBe('IMG');
+      expect(tags.t7).toBe('DIV');
+      // 文字框的左上角在泡泡外（灰底 180）：矩形擦除會蓋成白色，小圖保留原本的灰
+      const anchor = await anchorRect(page);
+      const [tx, ty] = t1.textBbox;
+      const png = await page.screenshot({ clip: { x: anchor.x + tx, y: anchor.y + ty, width: 2, height: 2 } });
+      const gray = await page.evaluate(async (url) => {
+        const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, 1, 1).data[0];
+      }, `data:image/png;base64,${png.toString('base64')}`);
+      expect(gray).toBeGreaterThan(170);
+      expect(gray).toBeLessThan(190);
     });
-    const erased = await page.evaluate(() =>
-      [...document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!.querySelectorAll<HTMLElement>('[data-erase-id]')].map((el) => el.dataset.eraseId),
-    );
 
-    // t10 是 Sound Effect（ぱちっ）：沒有譯文、也沒有擦除底色
-    expect(loose.map((l) => l.id).sort()).toEqual(['t11', 't12', 't8', 't9']);
-    expect(erased).not.toContain('t10');
-    expect(erased).toEqual(expect.arrayContaining(['t8', 't9', 't11', 't12']));
-    const anchor = await anchorRect(page);
-    for (const l of loose) {
-      const [x, y, w, h] = gt.texts.find((t) => t.id === l.id)!.textBbox;
-      expect.soft(l.inner.x, `${l.id} 左`).toBeGreaterThanOrEqual(anchor.x + x - 0.5);
-      expect.soft(l.inner.y, `${l.id} 上`).toBeGreaterThanOrEqual(anchor.y + y - 0.5);
-      expect.soft(l.inner.x + l.inner.width, `${l.id} 右`).toBeLessThanOrEqual(anchor.x + x + w + 0.5);
-      expect.soft(l.inner.y + l.inner.height, `${l.id} 下`).toBeLessThanOrEqual(anchor.y + y + h + 0.5);
-      // 描邊約字級的 1/8（paint-order: stroke 讓一半蓋在字下，外側露出 1/8）
-      expect.soft(l.stroke, `${l.id} 描邊`).toBeCloseTo(l.fontPx / 4, 1);
-    }
-    // 黑底白字（t12）：白字黑邊；其他是淺色底：黑字白邊
-    const t12 = loose.find((l) => l.id === 't12')!;
-    expect(t12.color).toBe('rgb(255, 255, 255)');
-    expect(t12.strokeColor).toBe('rgb(17, 17, 17)');
-    const t8 = loose.find((l) => l.id === 't8')!;
-    expect(t8.color).toBe('rgb(17, 17, 17)');
-    expect(t8.strokeColor).toBe('rgb(255, 255, 255)');
-    // Balloon 不加描邊
-    expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!.querySelector('[data-balloon-id]')!).webkitTextStrokeWidth)).toBe('0px');
-  });
+    // unit test 驗不到：content script 真的把 Loose Text 畫上去、套上描邊，量到的譯文外框（真實排版）落在文字框內
+    await test.step('不是 Sound Effect 的 Loose Text 原地覆蓋（譯文在文字框內、反色描邊），Sound Effect 不覆蓋', async () => {
+      const page = await context.newPage();
+      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
+      const id = 'p09-erase';
+      const gt = readGroundTruth(id);
+      // 原尺寸顯示，Page 像素＝畫面 px
+      await render(page, id, gt.width);
 
-  // unit test 驗不到：瀏覽器真的排出來的譯文（字型、斷行、縮字之後）是不是落在擦除範圍內
-  test('有排版矩形時，譯文的實際外框落在擦除範圍內（#150）', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const id = 'p09-erase';
-    const gt = readGroundTruth(id);
-    const image = readRgba(id);
-    const { sub, text } = groundTruthPageTexts(id)[0]!;
-    const erases = new Map(
-      gt.texts.flatMap((t) => {
-        const erase = eraseImage(image, tupleBox(t.bbox), tupleBox(t.textBbox));
-        return erase ? [[t.id, erase] as const] : [];
-      }),
-    );
-    const balloons = text.balloons.map((b) => {
-      const erase = erases.get(b.id);
-      return erase ? { ...b, erase: { ...eraseData(erase, gt), fit: boxToRatio(tupleBox(erase.fit), gt) } } : b;
+      const loose = await page.evaluate(() => {
+        const root = document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!;
+        return [...root.querySelectorAll<HTMLElement>('[data-loose-id]')].map((el) => {
+          const inner = el.firstElementChild!.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          return {
+            id: el.dataset.looseId!,
+            inner: { x: inner.x, y: inner.y, width: inner.width, height: inner.height },
+            color: style.color,
+            stroke: parseFloat(style.webkitTextStrokeWidth),
+            strokeColor: style.webkitTextStrokeColor,
+            fontPx: parseFloat(style.fontSize),
+          };
+        });
+      });
+      const erased = await page.evaluate(() =>
+        [...document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!.querySelectorAll<HTMLElement>('[data-erase-id]')].map((el) => el.dataset.eraseId),
+      );
+
+      // t10 是 Sound Effect（ぱちっ）：沒有譯文、也沒有擦除底色
+      expect(loose.map((l) => l.id).sort()).toEqual(['t11', 't12', 't8', 't9']);
+      expect(erased).not.toContain('t10');
+      expect(erased).toEqual(expect.arrayContaining(['t8', 't9', 't11', 't12']));
+      const anchor = await anchorRect(page);
+      for (const l of loose) {
+        const [x, y, w, h] = gt.texts.find((t) => t.id === l.id)!.textBbox;
+        expect.soft(l.inner.x, `${l.id} 左`).toBeGreaterThanOrEqual(anchor.x + x - 0.5);
+        expect.soft(l.inner.y, `${l.id} 上`).toBeGreaterThanOrEqual(anchor.y + y - 0.5);
+        expect.soft(l.inner.x + l.inner.width, `${l.id} 右`).toBeLessThanOrEqual(anchor.x + x + w + 0.5);
+        expect.soft(l.inner.y + l.inner.height, `${l.id} 下`).toBeLessThanOrEqual(anchor.y + y + h + 0.5);
+        // 描邊約字級的 1/8（paint-order: stroke 讓一半蓋在字下，外側露出 1/8）
+        expect.soft(l.stroke, `${l.id} 描邊`).toBeCloseTo(l.fontPx / 4, 1);
+      }
+      // 黑底白字（t12）：白字黑邊；其他是淺色底：黑字白邊
+      const t12 = loose.find((l) => l.id === 't12')!;
+      expect(t12.color).toBe('rgb(255, 255, 255)');
+      expect(t12.strokeColor).toBe('rgb(17, 17, 17)');
+      const t8 = loose.find((l) => l.id === 't8')!;
+      expect(t8.color).toBe('rgb(17, 17, 17)');
+      expect(t8.strokeColor).toBe('rgb(255, 255, 255)');
+      // Balloon 不加描邊
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!.querySelector('[data-balloon-id]')!).webkitTextStrokeWidth)).toBe('0px');
     });
-    // 原尺寸顯示，Page 像素＝畫面 px
-    await render(page, id, gt.width, [{ sub, text: { ...text, balloons } }]);
 
-    const anchor = await anchorRect(page);
-    const spans = await page.evaluate(() =>
-      [...document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!.querySelectorAll<HTMLElement>('[data-balloon-id]')].map((el) => {
-        const r = el.firstElementChild!.getBoundingClientRect();
-        return { id: el.dataset.balloonId!, x: r.x, y: r.y, w: r.width, h: r.height };
-      }),
-    );
-    expect(spans.filter((s) => erases.has(s.id)).length).toBeGreaterThan(0);
-    for (const span of spans) {
-      const erase = erases.get(span.id);
-      if (!erase) continue;
-      const [ex, ey, ew] = erase.box;
-      // 譯文外框（往內 1px 容許次像素誤差）蓋到的每個像素，都要在擦除小圖的 alpha 裡
-      let outside = 0;
-      for (let y = Math.ceil(span.y - anchor.y + 1); y < Math.floor(span.y - anchor.y + span.h - 1); y++)
-        for (let x = Math.ceil(span.x - anchor.x + 1); x < Math.floor(span.x - anchor.x + span.w - 1); x++) {
-          const [lx, ly] = [x - ex, y - ey];
-          if (lx < 0 || ly < 0 || lx >= ew || ly >= erase.box[3] || erase.rgba[(ly * ew + lx) * 4 + 3] === 0) outside++;
-        }
-      expect.soft(outside, `${span.id} 的譯文有 ${outside} 個像素在擦除範圍外`).toBe(0);
-    }
+    // unit test 驗不到：瀏覽器真的排出來的譯文（字型、斷行、縮字之後）是不是落在擦除範圍內
+    await test.step('有排版矩形時，譯文的實際外框落在擦除範圍內（#150）', async () => {
+      const page = await context.newPage();
+      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
+      const id = 'p09-erase';
+      const gt = readGroundTruth(id);
+      const image = readRgba(id);
+      const { sub, text } = groundTruthPageTexts(id)[0]!;
+      const erases = new Map(
+        gt.texts.flatMap((t) => {
+          const erase = eraseImage(image, tupleBox(t.bbox), tupleBox(t.textBbox));
+          return erase ? [[t.id, erase] as const] : [];
+        }),
+      );
+      const balloons = text.balloons.map((b) => {
+        const erase = erases.get(b.id);
+        return erase ? { ...b, erase: { ...eraseData(erase, gt), fit: boxToRatio(tupleBox(erase.fit), gt) } } : b;
+      });
+      // 原尺寸顯示，Page 像素＝畫面 px
+      await render(page, id, gt.width, [{ sub, text: { ...text, balloons } }]);
+
+      const anchor = await anchorRect(page);
+      const spans = await page.evaluate(() =>
+        [...document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!.querySelectorAll<HTMLElement>('[data-balloon-id]')].map((el) => {
+          const r = el.firstElementChild!.getBoundingClientRect();
+          return { id: el.dataset.balloonId!, x: r.x, y: r.y, w: r.width, h: r.height };
+        }),
+      );
+      expect(spans.filter((s) => erases.has(s.id)).length).toBeGreaterThan(0);
+      for (const span of spans) {
+        const erase = erases.get(span.id);
+        if (!erase) continue;
+        const [ex, ey, ew] = erase.box;
+        // 譯文外框（往內 1px 容許次像素誤差）蓋到的每個像素，都要在擦除小圖的 alpha 裡
+        let outside = 0;
+        for (let y = Math.ceil(span.y - anchor.y + 1); y < Math.floor(span.y - anchor.y + span.h - 1); y++)
+          for (let x = Math.ceil(span.x - anchor.x + 1); x < Math.floor(span.x - anchor.x + span.w - 1); x++) {
+            const [lx, ly] = [x - ex, y - ey];
+            if (lx < 0 || ly < 0 || lx >= ew || ly >= erase.box[3] || erase.rgba[(ly * ew + lx) * 4 + 3] === 0) outside++;
+          }
+        expect.soft(outside, `${span.id} 的譯文有 ${outside} 個像素在擦除範圍外`).toBe(0);
+      }
+    });
   });
 
   test('譯文太長時截斷，字級仍不小於畫面 9px，滑過時 tooltip 顯示原文＋ルビ＋譯文全文', async ({ context, extensionId }) => {

@@ -272,6 +272,7 @@ if (!globalThis.__naruhodo) {
         return false;
       }
       case 'content:pageStatus':
+        if (__E2E__ && message.timing) statusPanel.setTiming(message.timing);
         statusPanel.set(message.panel);
         return false;
       case 'content:pageOutlines': {

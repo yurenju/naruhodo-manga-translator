@@ -644,6 +644,34 @@ describe('scan', () => {
       expect(chrome.published).toHaveLength(1);
     });
 
+    it('版面一直在變：這次放棄（不丟錯），重試時版面穩了就公布', async () => {
+      const chrome = fakeDeps();
+      let changes = 3;
+      chrome.env.onCapture = () => {
+        if (changes-- > 0) chrome.env.viewport = { width: chrome.env.viewport.width - 1, height: 720 };
+      };
+      const scanner = createScanner(chrome.deps);
+
+      await settle(scanner.scan(1));
+
+      expect(chrome.captures).toHaveLength(4);
+      expect(chrome.published).toHaveLength(1);
+    });
+
+    it('新的觸發（翻頁）取代排好的重試：重試次數從頭算，不會多掃一次', async () => {
+      const chrome = fakeDeps();
+      chrome.env.painted = [false, false, false];
+      const scanner = createScanner(chrome.deps);
+      await scanner.scan(1);
+
+      await settle(scanner.scan(1));
+      const prepares = chrome.events.filter((e) => e.startsWith('hide')).length;
+      await vi.runAllTimersAsync();
+
+      expect(chrome.events.filter((e) => e.startsWith('hide'))).toHaveLength(prepares);
+      expect(chrome.published).toHaveLength(1);
+    });
+
     it('停止翻譯或關分頁（clear）會取消排好的重試', async () => {
       const chrome = fakeDeps();
       chrome.env.painted = [false, false, false];

@@ -1,14 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import recordedJson from '../../testdata/synthetic/recorded-ocr.json' with { type: 'json' };
 import type { RatioRect } from '../shared/page-text.ts';
 import { cropGray, letterbox, readGray, readGroundTruth } from '../testing/synthetic.ts';
-import { createPageMatcher, engineFrom, type RecordedOcr } from './fake-engine.ts';
+import { createPageMatcher, engineFrom, referenceThumbnails, type RecordedOcr } from './fake-engine.ts';
 import { analyzePage } from './pipeline/analyze.ts';
 import type { GrayImage } from './pipeline/reading-order.ts';
 import { cropImage, splitSpread } from './spread.ts';
 
 const recorded = recordedJson as unknown as RecordedOcr[];
-const match = createPageMatcher(recorded, (id, rect) => cropGray(readGray(id), rect));
+const match = createPageMatcher(recorded, referenceThumbnails(recorded, (id, rect) => cropGray(readGray(id), rect)));
 
 /** 擺放位置跟預期差幾 px 以內（縮放後取整）。 */
 const TOLERANCE = 3;
@@ -88,5 +88,29 @@ describe('FakeEngine 重播候選字（#228）', () => {
 
     expect(withNames.balloons.map((b) => b.原文)).toContain('転校生の霧嶋湊ですよろしく');
     expect(without.balloons.map((b) => b.原文)).toContain('転校生の霧島湊ですよろしく');
+  });
+});
+
+describe('FakeEngine 故意變慢（fakeOcrDelayMs）', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const image = (id: string) => {
+    const r = recorded.find((x) => x.id === id)!;
+    return pageImage(cropGray(readGray(r.id), r.rect));
+  };
+
+  it('只對指定的合成頁延遲：其他頁馬上回來，指定的那頁等滿時間', async () => {
+    vi.useFakeTimers();
+    const engine = engineFrom(match, { ms: 1500, pages: ['p01-basic'] });
+    let slowDone = false;
+    const slow = engine.detect(image('p01-basic')).then(() => (slowDone = true));
+
+    await engine.detect(image('p08-action'));
+    expect(slowDone).toBe(false);
+    await vi.advanceTimersByTimeAsync(1500);
+    await slow;
+    expect(slowDone).toBe(true);
   });
 });

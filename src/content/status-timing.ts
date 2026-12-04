@@ -5,13 +5,18 @@
  * - 有要讀者處理的馬上出現。
  * 計時器與 hover 在 status-panel.ts，這裡只有規則。
  */
-import type { StatusPanel } from '../shared/page-status.ts';
+import type { StatusPanel, StatusTiming } from '../shared/page-status.ts';
 
 /** 處理中的面板過這麼久（ms）還在忙才出現。 */
 export const SHOW_DELAY_MS = 400;
 
 /** 這一批處理完的摘要停這麼久（ms）才淡出（滑鼠在上面時不算）。 */
 export const SETTLED_MS = 2000;
+
+/** 收起時淡出花這麼久（ms）。 */
+export const FADE_MS = 200;
+
+export const STATUS_TIMING: StatusTiming = { showDelayMs: SHOW_DELAY_MS, settledMs: SETTLED_MS, fadeMs: FADE_MS };
 
 export interface PanelTiming {
   /** 畫面上的是哪一種面板；undefined＝沒有。 */

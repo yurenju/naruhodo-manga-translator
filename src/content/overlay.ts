@@ -213,8 +213,11 @@ const STYLE = `${TOKENS}
 `;
 
 const WHOLE_PAGE: RatioRect = { x: 0, y: 0, w: 1, h: 1 };
-/** 截圖前等重繪最多這麼久：tab 不在前景時 rAF 不會跑（那時也截不到它）。 */
-const FRAME_TIMEOUT_MS = 200;
+/**
+ * 前景分頁等重繪最多這麼久。分頁在背景另外判斷（visibilityState），不靠逾時：
+ * 以前的 200 ms 在 CPU 忙時前景也常常超過，掃描就把前景分頁當成沒在重繪而放棄（#347）。
+ */
+const FRAME_TIMEOUT_MS = 1500;
 /** tooltip 的畫面字級。 */
 const TOOLTIP_SCREEN_PX = 15;
 /** 高亮框的畫面邊框粗細。 */
@@ -358,14 +361,16 @@ function translateIcon(): SVGSVGElement {
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /**
- * 等兩個 rAF（確定已重繪）；tab 在背景時 rAF 不會跑，最多等 FRAME_TIMEOUT_MS。
- * 回傳有沒有真的重繪：false＝頁面沒在產生新畫面，這時截圖拿到的是舊 frame（#197）。
+ * 等兩個 rAF（確定已重繪）。回傳有沒有真的重繪：false＝頁面沒在產生新畫面，這時截圖拿到的是舊 frame（#197）。
+ * 分頁不在前景時 rAF 不會跑，馬上回傳 false；在前景最多等 FRAME_TIMEOUT_MS（長 task、CPU 很忙）。
  */
-export const untilRepainted = () =>
-  Promise.race([
-    nextFrame().then(nextFrame).then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), FRAME_TIMEOUT_MS)),
-  ]);
+export const untilRepainted = (): Promise<boolean> =>
+  document.visibilityState !== 'visible'
+    ? Promise.resolve(false)
+    : Promise.race([
+        nextFrame().then(nextFrame).then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), FRAME_TIMEOUT_MS)),
+      ]);
 
 /** 滑鼠移到哪一句上（null＝離開）。 */
 export type OnHover = (line: LineRef | null) => void;

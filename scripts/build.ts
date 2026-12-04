@@ -8,7 +8,7 @@
  *   - content：IIFE。scripting.executeScript({files}) 只能注入傳統 script，不能有 import。
  */
 import { createHash } from 'node:crypto';
-import { copyFile, cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -167,6 +167,21 @@ export async function build({
     ...[...STATIC_DIRS, ...(e2e ? E2E_STATIC_DIRS : [])].map(([from, to]) => cp(join(root, from), join(outDir, to), { recursive: true })),
     writeFile(join(outDir, 'manifest.json'), JSON.stringify(buildManifest({ e2e, debug }), null, 2)),
   ]);
+  if (e2e) await writeFakeEngineThumbs(outDir);
+}
+
+/**
+ * FakeEngine 認頁用的參考縮圖（ADR 0007）：每個錄製範圍一張，從 testdata/synthetic/recorded-ocr.json 與合成圖算出來。
+ * 先算好，瀏覽器裡就不必每個測試都解碼合成圖、做全尺寸灰階轉換（#347）。`npm run record:ocr` 重錄後下一次 build 就照新的算。
+ */
+async function writeFakeEngineThumbs(outDir: string): Promise<void> {
+  const [{ referenceThumbnails, FAKE_ENGINE_THUMBS }, { cropGray, readGray }, recorded] = await Promise.all([
+    import('../src/offscreen/fake-engine.ts'),
+    import('../src/testing/synthetic.ts'),
+    readFile(join(root, 'testdata/synthetic/recorded-ocr.json'), 'utf8').then((text) => JSON.parse(text)),
+  ]);
+  const thumbs = referenceThumbnails(recorded, (id, rect) => cropGray(readGray(id), rect));
+  await writeFile(join(outDir, FAKE_ENGINE_THUMBS), JSON.stringify(thumbs));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

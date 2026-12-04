@@ -9,7 +9,6 @@
  */
 import type { RatioRect } from '../shared/page-text.ts';
 import type { OrtEngine } from './ort-engine.ts';
-import { createPageImage } from './page-image.ts';
 import type { Detection, PageImage, Recognized } from './pipeline/analyze.ts';
 import { area, intersection, type PixelBox } from './pipeline/boxes.ts';
 import type { Candidate } from './pipeline/name-fix.ts';
@@ -41,8 +40,14 @@ const MAX_DIFF = 40;
 /** 長寬比差在這個比例（log 尺度）以內，就當成 Page 剛好是這個範圍。 */
 const MAX_ASPECT_DIFF = 0.1;
 
-/** 灰階圖裡 rect 範圍平均成 32×32（用積分圖，每格 O(1)）；錄製的範圍與送進來的 Page 用同一個函式。 */
-function thumbnail({ gray, width, height }: GrayImage, [x, y, w, h]: PixelBox): Float64Array {
+/** 灰階圖的積分圖：任一矩形的總和 O(1)。一張 Page 建一次，跟每個錄製範圍比都用它。 */
+interface Integral {
+  sum: Float64Array;
+  width: number;
+  height: number;
+}
+
+function integralOf({ gray, width, height }: GrayImage): Integral {
   const stride = width + 1;
   const sum = new Float64Array(stride * (height + 1));
   for (let py = 0; py < height; py++) {
@@ -52,6 +57,12 @@ function thumbnail({ gray, width, height }: GrayImage, [x, y, w, h]: PixelBox): 
       sum[(py + 1) * stride + px + 1] = sum[py * stride + px + 1]! + row;
     }
   }
+  return { sum, width, height };
+}
+
+/** 灰階圖裡 rect 範圍平均成 32×32；錄製的範圍與送進來的 Page 用同一個函式。 */
+function thumbnail({ sum, width, height }: Integral, [x, y, w, h]: PixelBox): Float64Array {
+  const stride = width + 1;
   const clamp = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(v)));
   const at = (px: number, py: number) => sum[clamp(py, height) * stride + clamp(px, width)]!;
   const thumb = new Float64Array(THUMB * THUMB);
@@ -68,7 +79,7 @@ function thumbnail({ gray, width, height }: GrayImage, [x, y, w, h]: PixelBox): 
   return thumb;
 }
 
-const meanDiff = (a: Float64Array, b: Float64Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
+const meanDiff = (a: Float64Array, b: ArrayLike<number>) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
 
 /** 範圍在 Page 裡的位置：長寬比相近就是拉滿整張（已去邊），否則是等比例縮放置中（留白沒去掉）。 */
 function placement({ width, height }: { width: number; height: number }, [, , rw, rh]: PixelBox): PixelBox {
@@ -78,19 +89,30 @@ function placement({ width, height }: { width: number; height: number }, [, , rw
 }
 
 /**
- * 認頁：給一張 Page 的灰階圖，回傳它是哪個錄製的範圍、擺在 Page 的哪裡。
- * imageOf：合成圖裡某個範圍的灰階圖（瀏覽器用 OffscreenCanvas，unit test 用 Node 解 PNG）。
+ * 每個錄製範圍的參考縮圖（跟 recorded 同序）。imageOf：合成圖裡某個範圍的灰階圖（Node 解 PNG）。
+ * e2e build 時先算好（scripts/build.ts 寫進 FAKE_ENGINE_THUMBS），瀏覽器裡不必每個測試都解碼合成圖、重算一次。
  */
-export function createPageMatcher(recorded: readonly RecordedOcr[], imageOf: (id: string, rect: PixelBox) => GrayImage) {
-  const thumbs = recorded.map((r) => {
+export function referenceThumbnails(recorded: readonly RecordedOcr[], imageOf: (id: string, rect: PixelBox) => GrayImage): number[][] {
+  return recorded.map((r) => {
     const gray = imageOf(r.id, r.rect);
-    return thumbnail(gray, [0, 0, gray.width, gray.height]);
+    // 一位小數就夠：認頁的門檻是平均差 MAX_DIFF（0～255）
+    return [...thumbnail(integralOf(gray), [0, 0, gray.width, gray.height])].map((v) => Math.round(v * 10) / 10);
   });
+}
+
+/** e2e build 裡參考縮圖的檔案（相對外掛根目錄）。 */
+export const FAKE_ENGINE_THUMBS = 'synthetic/fake-engine-thumbs.json';
+
+/** 認頁：給一張 Page 的灰階圖，回傳它是哪個錄製的範圍、擺在 Page 的哪裡。thumbs：referenceThumbnails 算好的參考縮圖。 */
+export function createPageMatcher(recorded: readonly RecordedOcr[], thumbs: readonly ArrayLike<number>[]) {
+  if (thumbs.length !== recorded.length) throw new Error(`FakeEngine 的參考縮圖跟錄製結果對不上（${thumbs.length}／${recorded.length}），重新 npm run build:e2e`);
   return (gray: GrayImage): { recorded: RecordedOcr; at: PixelBox } => {
+    // 積分圖只建一次：每個範圍各建一次的話，一頁就多出十幾份全尺寸的陣列
+    const integral = integralOf(gray);
     let best: { recorded: RecordedOcr; at: PixelBox; diff: number } | undefined;
     recorded.forEach((r, i) => {
       const at = placement(gray, r.rect);
-      const diff = meanDiff(thumbnail(gray, at), thumbs[i]!);
+      const diff = meanDiff(thumbnail(integral, at), thumbs[i]!);
       if (!best || diff < best.diff) best = { recorded: r, at, diff };
     });
     if (!best || best.diff > MAX_DIFF) {
@@ -102,19 +124,22 @@ export function createPageMatcher(recorded: readonly RecordedOcr[], imageOf: (id
 }
 
 /**
- * recorded：錄製的結果；imageUrl：合成圖的網址（e2e build 放在 synthetic/）；
- * delayMs：每頁故意花的時間（測佇列排程時模擬 OCR 很慢）。
+ * 故意讓 detect 變慢（測佇列排程時模擬 OCR 很慢）。pages：只有這些合成頁（id）變慢，沒給就每頁都慢；
+ * 只需要某一頁慢的測試不必每頁都等（#347）。
  */
-export async function createFakeEngine(recorded: readonly RecordedOcr[], imageUrl: (id: string) => string, delayMs = 0): Promise<OrtEngine> {
-  const bitmaps = new Map<string, ImageBitmap>();
-  for (const id of new Set(recorded.map((r) => r.id))) bitmaps.set(id, await createImageBitmap(await (await fetch(imageUrl(id))).blob()));
-  const match = createPageMatcher(recorded, (id, [x, y, width, height]) => createPageImage(bitmaps.get(id)!, { x, y, width, height }).gray());
-  for (const bitmap of bitmaps.values()) bitmap.close();
-  return engineFrom(match, delayMs);
+export interface FakeOcrDelay {
+  ms: number;
+  pages?: readonly string[];
+}
+
+/** recorded：錄製的結果；thumbsUrl：e2e build 算好的參考縮圖（FAKE_ENGINE_THUMBS）。 */
+export async function createFakeEngine(recorded: readonly RecordedOcr[], thumbsUrl: string, delay?: FakeOcrDelay): Promise<OrtEngine> {
+  const thumbs = (await (await fetch(thumbsUrl)).json()) as number[][];
+  return engineFrom(createPageMatcher(recorded, thumbs), delay);
 }
 
 /** 認頁之後的部分：錄製的框換回 Page 像素當成偵測結果，recognize 用框對回錄到的字（unit test 直接用 Node 版的 matcher）。 */
-export function engineFrom(match: ReturnType<typeof createPageMatcher>, delayMs = 0): OrtEngine {
+export function engineFrom(match: ReturnType<typeof createPageMatcher>, delay?: FakeOcrDelay): OrtEngine {
   /** detect 認出的頁上每段文字（Page 像素），給接下來的 recognize 對回原文。 */
   const recognized = new WeakMap<PageImage, ({ textBbox: PixelBox } & RecordedText)[]>();
 
@@ -123,11 +148,11 @@ export function engineFrom(match: ReturnType<typeof createPageMatcher>, delayMs 
     threads: 1,
     async release() {},
     async detect(image) {
-      if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
       const {
-        recorded: { balloons, looseText },
+        recorded: { id, balloons, looseText },
         at: [ax, ay, aw, ah],
       } = match(image.gray());
+      if (delay?.ms && (!delay.pages || delay.pages.includes(id))) await new Promise((resolve) => setTimeout(resolve, delay.ms));
       const toPage = ({ x, y, w, h }: RatioRect): PixelBox => [ax + x * aw, ay + y * ah, w * aw, h * ah];
       const same = (a: RatioRect, b: RatioRect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
       recognized.set(image, [
