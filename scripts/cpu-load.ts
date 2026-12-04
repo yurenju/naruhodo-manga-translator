@@ -5,6 +5,7 @@
  *   npm run cpu-load -- 8       8 條
  *
  * 重現：開著負載，另一個終端機跑 `npx playwright test browser/ebook-reader.spec.ts --workers=4`。
+ * 這裡刻意用 4 個 worker 把機器壓滿，是重現用的壓力條件；平常本機跑 browser test 照 docs/agents/testing.md 用 1 個。
  * 跑完記得結束它（Ctrl+C）；Windows 上確認沒有殘留的 node 行程。
  */
 import { isMainThread, Worker } from 'node:worker_threads';

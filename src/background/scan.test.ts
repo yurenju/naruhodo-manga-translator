@@ -672,6 +672,23 @@ describe('scan', () => {
       expect(chrome.published).toHaveLength(1);
     });
 
+    it('掃描進行中又來新的觸發：兩次都放棄時只排一個重試', async () => {
+      const chrome = fakeDeps();
+      chrome.env.painted = Array<boolean>(100).fill(false);
+      // 第一次掃描的第二次嘗試卡 100 ms（長 task），這段時間裡來了新的觸發
+      chrome.env.findDelays = [0, 100];
+      const scanner = createScanner(chrome.deps);
+
+      const first = scanner.scan(1);
+      await vi.advanceTimersByTimeAsync(50);
+      const second = scanner.scan(1);
+      await vi.advanceTimersByTimeAsync(50);
+      await Promise.all([first, second]);
+
+      // 兩次都放棄了，但只排著一個重試；舊的那個沒清掉的話，之後會多掃一輪
+      expect(vi.getTimerCount()).toBe(1);
+    });
+
     it('停止翻譯或關分頁（clear）會取消排好的重試', async () => {
       const chrome = fakeDeps();
       chrome.env.painted = [false, false, false];

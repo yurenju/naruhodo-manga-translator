@@ -343,6 +343,8 @@ export function createScanner(deps: ScannerDeps) {
   }
 
   function scheduleRetry(tabId: number, generation: number, retry: number): void {
+    // 掃描進行中又來了新的觸發，兩次都放棄時會各排一次：只留最後一個
+    cancelRetry(tabId);
     const delay = RETRY_DELAYS_MS[retry];
     if (delay === undefined || (generations.get(tabId) ?? 0) !== generation) return;
     trace('scan:retryScheduled', { tabId, retry: retry + 1, delay });

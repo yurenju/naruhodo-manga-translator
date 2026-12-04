@@ -18,8 +18,6 @@ export const STATUS_HOST_ATTRIBUTE = 'data-naruhodo-status';
 /** 面板上的點擊、按壓不讓網站收到（點畫面翻頁的閱讀器）。 */
 const SWALLOWED = ['click', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'contextmenu'] as const;
 
-
-
 const STYLE = `${TOKENS}
 :host { all: initial; }
 .panel { display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; padding: 5px 12px; border-radius: var(--naru-radius-pill);

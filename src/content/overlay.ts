@@ -848,6 +848,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     // 別的 Page 還在蓋（Spread 的另一頁）也等：那次截圖截的是整個畫面，會把蓋到一半的樣子記成那一頁
     if (revealed.size > 0) revealUntil = Math.max(revealUntil, performance.now() + REVEAL_FADE_MS);
     while (!stopped && performance.now() < revealUntil) await sleep(revealUntil - performance.now());
+    // CPU 很忙時這裡最多多等 FRAME_TIMEOUT_MS（1.5 秒）
     await untilRepainted();
   }
 
@@ -1101,6 +1102,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     if (!hidesHost && !hidesHover) return;
     // 只藏了 tooltip／高亮框不算「覆蓋層被藏」
     if (hidesHost) hiddenAt = performance.now();
+    // CPU 很忙時最多多等 FRAME_TIMEOUT_MS（1.5 秒），覆蓋層藏著的時間（中文閃回日文）也跟著變長
     await untilRepainted();
   }
 
