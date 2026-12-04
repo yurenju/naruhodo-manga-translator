@@ -36,7 +36,7 @@ export function createCapturePrep({ overlay, statusPanel, anchors, longAnchors, 
    * 回傳 painted：藏完之後頁面有沒有重繪。沒有就是頁面沒在產生新畫面（視窗被擋住等），captureVisibleTab
    * 會等到 timeout 交回最後一張舊 frame，可能是十幾秒前、還帶著覆蓋層與 Page 上的狀態（#197）。
    */
-  async function prepare(hideOverlay: boolean, mark: FrameMark): Promise<{ painted: boolean }> {
+  async function prepare(hideOverlay: boolean, mark: FrameMark): Promise<{ painted: boolean; visible: boolean }> {
     occluders?.restore();
     startRepaint(mark);
     const startedAt = performance.now();
@@ -50,7 +50,7 @@ export function createCapturePrep({ overlay, statusPanel, anchors, longAnchors, 
       // 沒藏任何東西也等重繪：重繪動畫已經開始，頁面有在畫就只要兩個 frame，等不到就表示截到的會是舊 frame
       const [, painted] = await Promise.all([hideOverlay ? overlay.hideForCapture(longAnchors) : undefined, untilRepainted()]);
       if (__DEBUG__ && !painted) trace('capture:notPainted', { visibilityState: document.visibilityState, ms: performance.now() - startedAt });
-      return { painted };
+      return { painted, visible: document.visibilityState === 'visible' };
     } catch (e) {
       // SW 收到失敗就不會叫 finish：自己先還原，網站的元素才不會一直藏著
       finish();

@@ -8,9 +8,9 @@
  *
  * host 帶 STATUS_HOST_ATTRIBUTE（不是覆蓋層的 HOST_ATTRIBUTE，數覆蓋層時不算它）；翻頁偵測、遮擋物也把它當成自己的。
  */
-import type { PageIcon, StatusAction, StatusPanel, StatusRow } from '../shared/page-status.ts';
+import type { PageIcon, StatusAction, StatusPanel, StatusRow, StatusTiming } from '../shared/page-status.ts';
 import TOKENS from '../shared/tokens.css';
-import { nextStep, SETTLED_MS, SHOW_DELAY_MS } from './status-timing.ts';
+import { nextStep, STATUS_TIMING } from './status-timing.ts';
 
 /** 給 e2e 與翻頁偵測用：全站狀態的 shadow host 的屬性。 */
 export const STATUS_HOST_ATTRIBUTE = 'data-naruhodo-status';
@@ -18,15 +18,11 @@ export const STATUS_HOST_ATTRIBUTE = 'data-naruhodo-status';
 /** 面板上的點擊、按壓不讓網站收到（點畫面翻頁的閱讀器）。 */
 const SWALLOWED = ['click', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'contextmenu'] as const;
 
-/** 收起時淡出花這麼久（ms）。 */
-const FADE_MS = 200;
-
-
 const STYLE = `${TOKENS}
 :host { all: initial; }
 .panel { display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; padding: 5px 12px; border-radius: var(--naru-radius-pill);
   background: var(--naru-tooltip-bg); color: var(--naru-tooltip-ink); box-shadow: var(--naru-shadow-2);
-  font: 500 12px/1.4 var(--naru-font-sans); transition: opacity ${FADE_MS}ms; }
+  font: 500 12px/1.4 var(--naru-font-sans); transition: opacity var(--naru-status-fade); }
 .panel.leaving { opacity: 0; }
 .panel.open { width: 250px; padding: 6px; border-radius: var(--naru-radius-md); }
 .head { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
@@ -89,6 +85,7 @@ function icon(page: PageIcon): HTMLElement {
 }
 
 export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
+  let timing = STATUS_TIMING;
   let host: HTMLElement | undefined;
   /** 面板本身：一個 host 只有一個，更新時只換裡面（換掉元素的話，滑鼠沒動就不算 hover，展開的面板會縮回去）。 */
   let panelElement: HTMLElement | undefined;
@@ -223,6 +220,7 @@ export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
     const style = el('style');
     style.textContent = STYLE;
     panelElement = createPanelElement();
+    panelElement.style.setProperty('--naru-status-fade', `${timing.fadeMs}ms`);
     live.append(panelElement);
     root.append(style, live);
     document.documentElement.append(created);
@@ -257,7 +255,7 @@ export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
     linger = setTimeout(() => {
       linger = undefined;
       fadeOut();
-    }, SETTLED_MS);
+    }, timing.settledMs);
   }
 
   function show(panel: StatusPanel): void {
@@ -273,7 +271,7 @@ export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
     stopLinger();
     if (!panelElement || fade) return;
     panelElement.classList.add('leaving');
-    fade = setTimeout(removeHost, FADE_MS);
+    fade = setTimeout(removeHost, timing.fadeMs);
   }
 
   function hide(): void {
@@ -301,6 +299,10 @@ export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
   }
 
   return {
+    /** e2e build 的 browser test 換掉面板的時間（TestConfig.statusTiming）。 */
+    setTiming(overrides: Partial<StatusTiming>): void {
+      timing = { ...STATUS_TIMING, ...overrides };
+    },
     /** 換成 SW 送來的內容；undefined＝淡出收起。 */
     set(panel: StatusPanel | undefined): void {
       const step = nextStep({ showing: panelElement ? shown?.header.kind : undefined, fading: fade !== undefined, settledShown }, panel);
@@ -330,7 +332,7 @@ export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
               delayed = undefined;
               stopLinger();
               show(latest);
-            }, SHOW_DELAY_MS),
+            }, timing.showDelayMs),
           };
       }
     },

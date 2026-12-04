@@ -49,8 +49,9 @@ test('翻頁後新 Page 自動翻譯並覆蓋；翻回來命中快取', async ({
   await expectOverlaid(page, 0);
 
   // 自己的覆蓋層（插入 host、截圖前後隱藏）不算翻頁：停下來之後不會一直截圖
-  // 翻頁後的那串擷取（動畫中的翻頁訊號、補截帶覆蓋層的樣子）要先跑完：最後一次截圖已經過了 1 秒。
-  // 一直截圖停不下來的話，這裡就會逾時
+  // 翻頁後的那串擷取要先跑完。補截帶覆蓋層樣子的要求等全站狀態收起才送（停 SETTLED_MS 再淡出，比翻頁晚約 2 秒），
+  // 所以先等狀態收起（#347），再等最後一次截圖已經過了 1 秒。一直截圖停不下來的話，這裡就會逾時
+  await expect(page.locator('[data-naruhodo-status]')).toHaveCount(0);
   await expect.poll(() => sw.evaluate(() => Date.now() - (globalThis.__captureLog?.at(-1) ?? 0))).toBeGreaterThan(1_000);
   const settled = await captureCount(sw);
   await page.waitForTimeout(2_000);

@@ -5,7 +5,7 @@
 import type { ModelStatus, PipelineConfig } from '../shared/messages.ts';
 import type { PageText } from '../shared/page-text.ts';
 import recordedOcr from '../../testdata/synthetic/recorded-ocr.json' with { type: 'json' };
-import { createFakeEngine, type RecordedOcr } from './fake-engine.ts';
+import { createFakeEngine, FAKE_ENGINE_THUMBS, type RecordedOcr } from './fake-engine.ts';
 import { createKuromojiReading } from './kuromoji-reading.ts';
 import { ALL_MODEL_SET_FILES, detectExecutionProvider, MODEL_SETS, modelSetFiles, type ExecutionProvider } from './models/model-files.ts';
 import { createModelStore, MODEL_CACHE } from './models/model-store.ts';
@@ -74,7 +74,10 @@ export function createLocalPipeline({ onStatus: report, idleMs = IDLE_RELEASE_MS
   async function createEngine(): Promise<OrtEngine> {
     engineActive = true;
     if (__E2E__ && config.fakeOcr) {
-      const engine = await createFakeEngine(recordedOcr as unknown as RecordedOcr[], (id) => chrome.runtime.getURL(`synthetic/${id}.png`), config.fakeOcrDelayMs);
+      const engine = await createFakeEngine(recordedOcr as unknown as RecordedOcr[], chrome.runtime.getURL(FAKE_ENGINE_THUMBS), {
+        ms: config.fakeOcrDelayMs ?? 0,
+        ...(config.fakeOcrSlowPages && { pages: config.fakeOcrSlowPages }),
+      });
       onStatus({ state: 'ready', executionProvider: engine.executionProvider, threads: engine.threads });
       return engine;
     }

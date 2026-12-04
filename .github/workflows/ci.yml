@@ -1,14 +1,23 @@
 # 型別檢查＋單元測試＋網站 build；browser test 另一個 job（FakeEngine，不下載模型），切 4 份平行跑。
 # e2e 不在這裡跑：要下載模型，而且受機器速度影響。
+# 手動觸發（workflow_dispatch）是給 `npm run ci:browser` 在分支上只跑 browser test 用的（ADR 0016）；部署 job 只在 push 到 main 時跑。
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 只跑哪些 job
+        type: choice
+        options: [browser, all]
+        default: browser
 
 jobs:
   check:
+    if: github.event_name != 'workflow_dispatch' || inputs.only != 'browser'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +57,10 @@ jobs:
         with:
           # artifact 名稱在同一次 run 裡不能重複
           name: browser-test-results-${{ matrix.shard }}
-          path: test-results/
+          # report.json（CI 才有的 JSON reporter，playwright.config.ts）給 ci:browser 列出失敗的測試
+          path: |
+            test-results/
+            playwright-report/report.json
           retention-days: 7
 
   # 合併到 main、上面兩個 job 都通過後自動部署網站與 Worker（ADR 0008）。

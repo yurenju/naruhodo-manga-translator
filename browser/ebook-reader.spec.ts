@@ -179,8 +179,9 @@ test('多張 img 輪流用（visibility 切換）：翻頁後藏起來的那張�
 });
 
 test.describe('兩張 canvas 輪流用（#276）', () => {
-  // OCR 放慢：新頁還沒翻好的這段時間，才看得出舊譯文有沒有先拿掉
-  test.use({ fakeOcrDelayMs: 1500 });
+  // 只放慢 p01 的 OCR：新頁還沒翻好的這段時間，才看得出舊譯文是先拿掉、不是被新譯文蓋掉。延遲要比「拿掉舊譯文」
+  // 的訊息時間長；其他頁不慢，兩題才不會把 waitForOverlay 的時間花在人為的等待上（#347）。第二題翻回 p07 命中快取，不跑 OCR
+  test.use({ fakeOcrDelayMs: 1500, fakeOcrSlowPages: ['p01-basic'] });
 
   test('畫進還留著舊譯文的 canvas：截圖認出換頁後，舊譯文在新頁翻好前就拿掉', async ({ context, sw, extensionId, mockSite }) => {
     const { page } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: `${mockSite.ebookReaderUrl}?buffers=2&canvas=1` });

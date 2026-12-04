@@ -214,3 +214,13 @@ export function pageStatus(input: PageStatusInput): {
     badge: problem ? 'problem' : busy ? 'busy' : input.strip ? (input.lowQuota ? 'stripLowQuota' : 'strip') : input.lowQuota ? 'lowQuota' : 'on',
   };
 }
+
+/**
+ * 全站狀態面板的時間（預設值在 src/content/status-timing.ts）。e2e build 的 browser test 可以換掉（TestConfig.statusTiming），
+ * 只測接線，不跟這些時間賽跑（#347）。
+ */
+export interface StatusTiming {
+  showDelayMs: number;
+  settledMs: number;
+  fadeMs: number;
+}

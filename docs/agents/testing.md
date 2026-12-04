@@ -6,32 +6,35 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | unit | Is the rule computed right? | `npm test` | no | — | — | < 15 s | every change |
 | Worker | Does the Worker's HTTP API answer right? | `npm test` (vitest project `worker`) | no | — | Anthropic faked with `vi.spyOn(fetch)` | shares unit's 15 s | every change |
-| browser test | Do the pieces connect? | `npm run test:browser` | real (mock site) | FakeEngine (replayed) | FakeTranslator (in the extension, or in the local Worker) | none: much of the extension can only be checked in a browser | locally: only the specs related to the change (below); CI: all of them on every PR push |
+| browser test | Do the pieces connect? | `npm run test:browser` | real (mock site) | FakeEngine (replayed) | FakeTranslator (in the extension, or in the local Worker) | none: much of the extension can only be checked in a browser | CI: `npm run ci:browser` and every PR push; locally only to write a browser test or reproduce a CI failure (below) |
 | e2e | Still right with the real models? | `npm run e2e` | real (mock site) | real models (wasm) | FakeTranslator | none; run only when needed | see below |
 | smoke | Does the real Claude API still work? | `npm run smoke` | real (mock site) | real models | real Claude API (direct, and through the local Worker) | — | only when the Claude integration changes; costs money; the key comes from 1Password (below) |
 | smoke:paddle | Do a real Paddle sandbox checkout (quarterly and yearly) and a refund reach the Worker? | `npm run smoke:paddle` | real (mock site + local product site) | FakeEngine | — (Paddle sandbox: real checkout overlay, test card, webhook through a cloudflared tunnel) | — | only when the Paddle integration changes; needs `~/.config/naruhodo/paddle-sandbox.env`; takes about 15 minutes (the sandbox approves the refund after ~8); a CAPTCHA on the payment screen means stop and ask the developer |
 
 A layer over its budget is a signal that tests have drifted up: find the ones that belong lower.
 
-## Which browser tests to run locally
+## Running browser tests: CI first
 
-The full browser suite takes minutes, so it runs only on CI (the `browser` job, split into 4 shards, on every PR push). Locally, run only the spec files that exercise what you changed:
+Browser tests run on CI ([ADR 0016](../adr/0016-browser-tests-run-on-ci-local-only-for-debugging.md)). After a change, run unit tests locally, then:
 
 ```
-npm run test:browser -- browser/page-turn.spec.ts browser/overlay.spec.ts
+npm run ci:browser
 ```
 
-`--` hands the files to `playwright test`; the script still builds the e2e extension and the site first. To narrow to one test, add `-g "<part of its title>"`.
+It pushes the current branch (setting the upstream if there is none), triggers CI's `browser` job alone on it (`workflow_dispatch` with `only=browser`; `check` and the deploy jobs don't run), waits, and prints each shard's result. On a failure it downloads the `browser-test-results-*` artifacts to `test-results/ci/<run id>/` and prints each failed test, its error, and its `error-context.md` (Playwright's snapshot of the page when it failed). Exit code 0 means every shard passed. Only committed changes are tested.
 
-Picking the files:
+Locally, run browser tests in two cases only:
 
-- The spec of the feature you touched. Files are named by feature (`page-turn`, `transcript`, `series`, `sidepanel-layout`, ...).
-- The specs that use what you changed: `grep -rln "<function, message type, CSS class or UI text>" browser/`.
-- A browser test you added or changed: its own file.
-- A shared piece (`browser/fixtures.ts`, `browser/mock-site/`, messages between background and content script, `scripts/build.ts`, the manifest) reaches many specs: run the two or three that lean on it hardest and leave the rest to CI. Don't fall back to the full suite.
-- Docs only, or a change whose behaviour only unit or Worker tests reach: no browser test locally.
+- You are writing or changing a browser test: run its own spec file.
+- You are reproducing a failure CI reported: run that spec, narrowed with `-g "<part of its title>"`.
 
-Done means the CI `browser` job is green, not only your local picks: before reporting a PR done (or marking an integration branch's draft PR ready), check CI. A failure there in a spec you did not run is yours to fix, the same as a local failure. In implement-spec, ticket sessions run only their related specs; the full suite runs on CI when the integration branch's PR is pushed.
+```
+npm run test:browser -- browser/page-turn.spec.ts -g "翻頁"
+```
+
+`--` hands the files to `playwright test`; the script still builds the e2e extension and the site first.
+
+Done means the CI `browser` job is green: before reporting a PR done (or marking an integration branch's draft PR ready), check CI. A failure there in a spec you did not touch is yours to fix. implement-spec's ticket sessions follow the same rule.
 
 ## The real Claude key (smoke, local Worker)
 
@@ -71,23 +74,23 @@ A bug reproduced on a real manga site ([real-site debugging](real-site-debugging
 - When a change touches `src/offscreen/` (models, OCR pipeline, Spread splitting, cropping).
 - After `npm run record:ocr`.
 
-Ticket sessions and ordinary changes run unit + their related browser tests only.
+Ticket sessions and ordinary changes run unit locally and browser tests on CI (`npm run ci:browser`).
 
 ## FakeEngine and the recording
 
 Browser tests replace the ONNX models with FakeEngine (`src/offscreen/fake-engine.ts`). It recognises which synthetic page it was given by comparing thumbnails, then replays what the real models returned on that page: `testdata/synthetic/recorded-ocr.json`. So browser tests see the real models' boxes and text (including their mistakes), just without running them. A segment may also carry hand-written `candidates` (code point index → that decoding step's candidates) for the Series Notes name fix (#228); re-recording keeps them while the segment's text stays the same.
 
-Re-record when the models, detection or OCR change: `npm run site:build && npm run record:ocr`, then commit the JSON and run e2e. The same command also re-records `practice-spread/ocr.json`, the text the Worker uses to recognise the Practice Spread (real OCR on the website's practice page, wasm and WebGPU); re-record it too when the Practice Spread image changes. If FakeEngine throws "認不出這是哪張合成頁", the page it was given is not one of the recorded ranges (a new mock-site layout, or a crop the extension did not make before).
+Re-record when the models, detection or OCR change: `npm run site:build && npm run record:ocr`, then commit the JSON and run e2e. The same command also re-records `practice-spread/ocr.json`, the text the Worker uses to recognise the Practice Spread (real OCR on the website's practice page, wasm and WebGPU); re-record it too when the Practice Spread image changes. FakeEngine's reference thumbnails (`synthetic/fake-engine-thumbs.json` in `dist/e2e`) are computed from the recording by `npm run build:e2e`: `npm run test:browser` and CI build first, but after re-recording run `build:e2e` before calling `npx playwright test` directly. If FakeEngine throws "認不出這是哪張合成頁", the page it was given is not one of the recorded ranges (a new mock-site layout, or a crop the extension did not make before).
 
-FakeEngine is near-instant. A test that relies on OCR being slow (the side panel layout before the transcript arrives) sets `test.use({ fakeOcrDelayMs })`; rules about OCR being slower than page turns, such as queue scheduling, are unit tests. Don't add a delay just to make a flaky test pass: instant OCR has already exposed a real product race on the mock e-book reader (ADR 0007).
+FakeEngine is near-instant. A test that relies on OCR being slow (the side panel layout before the transcript arrives) sets `test.use({ fakeOcrDelayMs })`, and `fakeOcrSlowPages` when only some synthetic pages need to be slow, so the rest of the test does not spend its time budget waiting; rules about OCR being slower than page turns, such as queue scheduling, are unit tests. Don't add a delay just to make a flaky test pass: instant OCR has already exposed a real product race on the mock e-book reader (ADR 0007).
 
 ## Flaky tests
 
-Browser tests have no retries: FakeEngine is deterministic, so a test that fails then passes points at a real race in the extension or the test. Fix it, or mark it `test.fixme(...)` with the reason and open an issue; do not add retries. e2e retries once, because real OCR speed depends on machine load.
+Locally a browser test is retried once; on CI never (`playwright.config.ts`). FakeEngine is deterministic, so a test that fails then passes on CI points at a real race in the extension or the test: fix it, or mark it `test.fixme(...)` with the reason and open an issue; do not add CI retries. Locally most failures are load from another worktree, so the retry saves a rerun; a test that passed only on the local retry goes in the PR description, since it may be a race CI will catch. e2e retries once, because real OCR speed depends on machine load.
 
 Load is the other cause, and it is not a race: when every failure is a timeout and a different set of tests fails each run, the machine is overloaded. These keep it from happening:
 
-- **Only the related specs locally** (above), so a local run is short and rarely overlaps another worktree's.
+- **Browser tests on CI** (above), so worktrees on the same machine don't load each other; locally only one spec at a time.
 - **One worker locally** (`playwright.config.ts`). Each test launches a whole Chromium (the extension needs `launchPersistentContext`), so on a laptop more workers mostly make each test slower: on the same 11 tests with nothing else running, 4 workers took each test from about 10 s to 20 s, the run was no shorter, and 3 different tests timed out per run, while 1 worker passed every time. One worker also keeps several worktrees running at once down to one browser each. Don't pass a higher `--workers`. CI keeps the Playwright default per machine and instead splits the run across 4 machines (`--shard`, the `browser` job's matrix in `.github/workflows/ci.yml`).
 
 There is no lock between runs (an interrupted run used to leave it held), so worktrees can run browser tests at the same time. The extension connects to the local Worker at a port baked in at build time: `npm run build:e2e` picks a free one in 8788–8887, starting from a point derived from the worktree's path, and writes it to `dist/e2e-worker-port`, which `browser/worker.ts` reads (`pickE2eWorkerPort` in `scripts/build.ts`). If another run takes that port between the build and the Worker starting, the run fails at once with `已經有東西在跑`; rerun it, and the build picks another port. Every concurrent run still adds load.

@@ -20,8 +20,10 @@ export default defineConfig<TestOptions>({
   timeout: 30_000,
   // 好幾個瀏覽器同時跑時，啟動到第一次覆蓋偶爾超過 expect 預設的 5 秒
   expect: { timeout: 10_000 },
-  // FakeEngine 是確定性的：重跑才過代表程式本身有 race condition，直接紅
-  retries: 0,
+  // CI 不重試：FakeEngine 是確定性的，CI 上重跑才過代表程式本身有 race condition，要直接紅，CI 是抓 race 的地方。
+  // 本機重試一次：本機的失敗大多是同一台機器上別的 worktree 搶 CPU（#347），重跑才過的要寫在 PR 說明（ADR 0016）。
+  retries: process.env.CI ? 0 : 1,
   use: { fakeOcr: true },
-  reporter: [['list']],
+  // CI 多寫一份 JSON：失敗時跟 test-results/ 一起上傳，`npm run ci:browser` 從它列出失敗的測試
+  reporter: process.env.CI ? [['list'], ['json', { outputFile: 'playwright-report/report.json' }]] : [['list']],
 });

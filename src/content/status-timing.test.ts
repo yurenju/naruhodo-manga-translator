@@ -28,6 +28,13 @@ describe('處理中：過一下才出現，命中快取的頁不先閃', () => {
   });
 });
 
+it('命中快取：SHOW_DELAY_MS 內就收到摘要，處理中從頭到尾沒畫，直接畫摘要', () => {
+  // 處理中先等；等的時間還沒到，摘要就來了
+  expect(nextStep(hidden, working)).toEqual({ do: 'delay' });
+  expect(nextStep(hidden, working)).toEqual({ do: 'delay' });
+  expect(nextStep(hidden, settled)).toEqual({ do: 'show', linger: true });
+});
+
 describe('這一批的摘要：停一下再收起', () => {
   it('第一次收到：馬上出現並開始計時（等著的處理中不畫了）', () => {
     expect(nextStep(hidden, settled)).toEqual({ do: 'show', linger: true });

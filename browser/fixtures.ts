@@ -60,12 +60,13 @@ export async function launchWithExtension(
  * 每個都開滿執行緒會互搶 CPU，讓不相干的測試（截圖、縮圖）逾時，所以限 2 條（仍可驗證多執行緒有開）。
  * fakeOcr：browser test 用 FakeEngine 取代模型（ADR 0007）。
  */
-export const E2E_PIPELINE = (site: MockSite, fakeOcr = false, fakeOcrDelayMs = 0): PipelineConfig => ({
+export const E2E_PIPELINE = (site: MockSite, fakeOcr = false, fakeOcrDelayMs = 0, fakeOcrSlowPages?: string[]): PipelineConfig => ({
   modelBaseUrl: site.modelBaseUrl,
   executionProvider: 'wasm',
   maxThreads: 2,
   fakeOcr,
   fakeOcrDelayMs,
+  ...(fakeOcrSlowPages && { fakeOcrSlowPages }),
 });
 
 /**
@@ -76,12 +77,13 @@ export async function configuredServiceWorker(
   context: BrowserContext,
   site: MockSite,
   fakeTranslator = false,
-  translatorOptions: Pick<TestConfig, 'requireApiKey' | 'unreadableTexts' | 'fakeNotes' | 'freshInstall'> = {},
+  translatorOptions: Pick<TestConfig, 'requireApiKey' | 'unreadableTexts' | 'fakeNotes' | 'freshInstall' | 'statusTiming'> = {},
   fakeOcr = false,
   fakeOcrDelayMs = 0,
+  fakeOcrSlowPages?: string[],
 ): Promise<Worker> {
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
-  const config: TestConfig = { pipeline: E2E_PIPELINE(site, fakeOcr, fakeOcrDelayMs), fakeTranslator, ...translatorOptions };
+  const config: TestConfig = { pipeline: E2E_PIPELINE(site, fakeOcr, fakeOcrDelayMs, fakeOcrSlowPages), fakeTranslator, ...translatorOptions };
   await sw.evaluate((config) => globalThis.__configureForTest!(config), config);
   return sw;
 }
@@ -103,6 +105,8 @@ export const test = base.extend<{
   fakeOcr: boolean;
   /** FakeEngine 每頁故意花的時間：測佇列排程的測試需要 OCR 慢到翻頁時還沒做完。 */
   fakeOcrDelayMs: number;
+  /** 只有這些合成頁照 fakeOcrDelayMs 變慢（只需要一頁慢的測試，其他頁不必白等）；預設每頁都慢。 */
+  fakeOcrSlowPages: string[] | undefined;
   /** 用 FakeTranslator（合成頁 ground truth 的讀音與譯文）；預設 false＝沒有 API key。 */
   fakeTranslator: boolean;
   /** 跟正式 build 一樣要先在設定區存 API key 才翻譯；預設 false＝FakeTranslator 不需要 key。 */
@@ -113,6 +117,8 @@ export const test = base.extend<{
   fakeNotes: NonNullable<TestConfig['fakeNotes']>;
   /** 當作全新安裝：預設內建翻譯、SW 打開 onboarding（#93）。預設 false＝自備金鑰、設定已完成（#93 以前的狀態）。 */
   freshInstall: boolean;
+  /** 換掉全站狀態面板的時間（TestConfig.statusTiming）；預設不換。 */
+  statusTiming: TestConfig['statusTiming'];
   context: BrowserContext;
   sw: Worker;
   extensionId: string;
@@ -127,14 +133,24 @@ export const test = base.extend<{
   },
   fakeOcr: [false, { option: true }],
   fakeOcrDelayMs: [0, { option: true }],
+  fakeOcrSlowPages: [undefined, { option: true }],
   fakeTranslator: [false, { option: true }],
   requireApiKey: [false, { option: true }],
   unreadableTexts: [[], { option: true }],
   fakeNotes: [[], { option: true }],
   freshInstall: [false, { option: true }],
-  sw: async ({ context, mockSite, fakeOcr, fakeOcrDelayMs, fakeTranslator, requireApiKey, unreadableTexts, fakeNotes, freshInstall }, use) => {
+  statusTiming: [undefined, { option: true }],
+  sw: async ({ context, mockSite, fakeOcr, fakeOcrDelayMs, fakeOcrSlowPages, fakeTranslator, requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming }, use) => {
     await use(
-      await configuredServiceWorker(context, mockSite, fakeTranslator, { requireApiKey, unreadableTexts, fakeNotes, freshInstall }, fakeOcr, fakeOcrDelayMs),
+      await configuredServiceWorker(
+        context,
+        mockSite,
+        fakeTranslator,
+        { requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming },
+        fakeOcr,
+        fakeOcrDelayMs,
+        fakeOcrSlowPages,
+      ),
     );
   },
   extensionId: async ({ sw }, use) => {

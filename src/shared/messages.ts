@@ -3,7 +3,7 @@ import type { BillingPeriod } from './hosted-api.ts';
 import type { Stripe } from './long-page.ts';
 import type { PageText, RatioRect, Reading } from './page-text.ts';
 import type { EditableFields, NotesSuggestion, StaleReason, SuggestionRef } from './series-notes.ts';
-import type { StatusAction, StatusPanel } from './page-status.ts';
+import type { StatusAction, StatusPanel, StatusTiming } from './page-status.ts';
 import type { SeriesOption } from './series.ts';
 import type { NotesChanges, NotesEntry, NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, TranslateInput, TranslateOutput } from './translator.ts';
 
@@ -141,7 +141,8 @@ export type Message =
   /** onboarding → SW：點圖示時卡住、解決後按「回到漫畫」（#185）：切回那個分頁、接著翻還沒翻的頁。 */
   | { type: 'onboarding:return'; tabId: number }
   /** SW → content script：這個 tab 視窗右上角的全站狀態（#185），整份換掉；undefined＝收起。 */
-  | { type: 'content:pageStatus'; panel: StatusPanel | undefined }
+  /** timing：只有 e2e build 會帶（TestConfig.statusTiming）。 */
+  | { type: 'content:pageStatus'; panel: StatusPanel | undefined; timing?: Partial<StatusTiming> }
   /** SW → content script：這個 tab 每個 Page 上的外圈（#285 翻譯中、#283 等待中），整份換掉；沒列到的拿掉。 */
   | { type: 'content:pageOutlines'; pages: PageOutlines[] }
   /** content script → SW：全站狀態裡紅色那一列的按鈕被點了（#185）。 */
@@ -206,6 +207,8 @@ export interface TestConfig {
    * 預設 false：e2e build 不處理安裝事件，翻譯模式與 onboarding 都是 #93 以前的狀態（自備金鑰、設定已完成）。
    */
   freshInstall?: boolean;
+  /** 換掉全站狀態面板的時間（src/content/status-timing.ts）：browser test 只測接線，時間規則在 unit test（#347）。 */
+  statusTiming?: Partial<StatusTiming>;
 }
 
 /** e2e build 才有：offscreen 用 FakeTranslator 取代 Claude。 */
@@ -229,6 +232,8 @@ export interface StatusResponse {
 export interface CapturePreparedResponse {
   /** false：等不到重繪，頁面沒在產生新畫面，截到的會是舊 frame（#197）。 */
   painted: boolean;
+  /** document.visibilityState 是 visible：false 時分頁在背景，等重繪也沒用（#347）。 */
+  visible: boolean;
 }
 
 export interface CaptureFinishedResponse {
@@ -420,6 +425,8 @@ export interface PipelineConfig {
   fakeOcr?: boolean;
   /** FakeEngine 每頁故意花的時間（測佇列排程時模擬 OCR 很慢）。 */
   fakeOcrDelayMs?: number;
+  /** 只有這些合成頁（id）照 fakeOcrDelayMs 變慢；沒給就每頁都慢。 */
+  fakeOcrSlowPages?: string[];
 }
 
 export interface AnalyzeRequest {

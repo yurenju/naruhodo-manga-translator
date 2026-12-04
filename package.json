@@ -22,6 +22,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p worker",
     "test": "vitest run",
     "test:browser": "npm run build:e2e && npm run site:build && playwright test",
+    "ci:browser": "node scripts/ci-browser.ts",
+    "cpu-load": "node scripts/cpu-load.ts",
     "e2e": "npm run build:e2e && playwright test --config playwright.e2e.config.ts",
     "record:ocr": "npm run build:e2e && playwright test --config playwright.record.config.ts",
     "smoke": "node scripts/with-op.ts npm run smoke:run",
