@@ -128,7 +128,8 @@ async function main(): Promise<number> {
 
   let hasUpstream = true;
   try {
-    run('git', ['rev-parse', '--abbrev-ref', '@{u}']);
+    // 沒有 upstream 時 git 會印 fatal，那是預期的，不顯示
+    execFileSync('git', ['rev-parse', '--abbrev-ref', '@{u}'], { stdio: 'ignore' });
   } catch {
     hasUpstream = false;
   }

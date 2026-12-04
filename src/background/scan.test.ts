@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FrameMark, FrameVerdict } from '../shared/frame-mark.ts';
 import type { PageCandidate, PageThumb } from '../shared/messages.ts';
-import { createScanner, type ScannerDeps } from './scan.ts';
+import { CAPTURE_INTERVAL_MS, createScanner, RETRY_DELAYS_MS, type ScannerDeps } from './scan.ts';
 
 const VIEWPORT = { width: 1280, height: 720 };
 const P1: PageCandidate = { anchorId: 'a1', rect: { x: 425, y: 57, width: 430, height: 625 } };
@@ -34,6 +34,8 @@ function fakeDeps(candidates: PageCandidate[] = [P1]) {
     stable: [] as boolean[],
     /** 每次準備截圖時頁面有沒有重繪（rAF 有沒有跑），依序取用；用完就是 true。 */
     painted: [] as boolean[],
+    /** 頁面的 document.visibilityState 是不是 visible（分頁在背景、視窗縮到最小時不是）。 */
+    pageVisible: true,
     /** 每次 crop 判斷截到的 frame，依序取用；用完就是 fresh。 */
     frames: [] as FrameVerdict[],
     /** 每次準備截圖時畫的 frame 記號。 */
@@ -74,7 +76,7 @@ function fakeDeps(candidates: PageCandidate[] = [P1]) {
       env.hidden = hideOverlay;
       env.marks.push(mark);
       events.push(`${hideOverlay ? 'hide' : 'prepare'} ${tabId}`);
-      return { painted: env.painted.shift() ?? true };
+      return { painted: env.painted.shift() ?? true, visible: env.pageVisible };
     },
     finishCapture: async (tabId) => {
       env.hidden = false;
@@ -237,17 +239,17 @@ describe('scan', () => {
       return chrome;
     }
 
-    it('準備截圖時頁面沒重繪就不截：截到的會是舊 frame，不公布、不丟錯', async () => {
+    it('準備截圖時頁面沒重繪就不截：截到的會是舊 frame，重試到最後也不公布、不丟錯', async () => {
       const chrome = turnedSpread();
-      chrome.env.painted = [false, false, false];
+      chrome.env.painted = Array<boolean>(100).fill(false);
       const scanner = createScanner(chrome.deps);
 
       await settle(scanner.scan(1));
 
       expect(chrome.captures).toEqual([]);
       expect(chrome.published).toEqual([]);
-      // 藏起來的東西照樣還原
-      expect(chrome.events.filter((e) => e === 'restore 1')).toHaveLength(3);
+      // 藏起來的東西每次都還原
+      expect(chrome.events.filter((e) => e === 'restore 1')).toHaveLength(chrome.events.filter((e) => e.startsWith('hide')).length);
     });
 
     it('重試時頁面重繪了就照常截圖、公布', async () => {
@@ -311,15 +313,21 @@ describe('scan', () => {
       expect(scanner.getPages(1)[0]!.thumbnail).toBe('thumb(data:image/png;base64,SCREENSHOT2,a1)');
     });
 
-    it('一直截到舊 frame 就放棄，不公布、不丟錯（等下一次觸發）', async () => {
+    it('一直截到舊 frame 就放棄這次、不丟錯；過一陣子重試，截到新 frame 才公布', async () => {
       const chrome = fakeDeps();
       chrome.env.frames = ['stale', 'stale', 'stale'];
       const scanner = createScanner(chrome.deps);
 
-      await settle(scanner.scan(1));
-
+      const first = scanner.scan(1);
+      // 三次截圖之間各隔 CAPTURE_INTERVAL_MS；重試要再等 RETRY_DELAYS_MS[0]
+      await vi.advanceTimersByTimeAsync(2 * CAPTURE_INTERVAL_MS + 100);
+      await first;
       expect(chrome.captures).toHaveLength(3);
       expect(chrome.published).toEqual([]);
+
+      await vi.runAllTimersAsync();
+      expect(chrome.captures).toHaveLength(4);
+      expect(scanner.getPages(1)[0]!.thumbnail).toBe('thumb(data:image/png;base64,SCREENSHOT4,a1)');
     });
 
     it('同一次掃描連兩張都沒有記號：當記號被網站蓋住（全螢幕等），照用；之後這個 tab 沒有記號也不重截', async () => {
@@ -621,6 +629,45 @@ describe('scan', () => {
       await settle(scanner.scan(1));
 
       expect(chrome.events.slice(0, 3)).toEqual(['hide 1', 'capture', 'restore 1']);
+    });
+  });
+
+  describe('機器慢時放棄了，之後自己再試（#347：靜止的頁面不會有下一次觸發）', () => {
+    it('前景分頁一直等不到重繪：過一陣子重試，重繪了就公布', async () => {
+      const chrome = fakeDeps();
+      chrome.env.painted = [false, false, false];
+      const scanner = createScanner(chrome.deps);
+
+      await settle(scanner.scan(1));
+
+      expect(chrome.captures).toHaveLength(1);
+      expect(chrome.published).toHaveLength(1);
+    });
+
+    it('停止翻譯或關分頁（clear）會取消排好的重試', async () => {
+      const chrome = fakeDeps();
+      chrome.env.painted = [false, false, false];
+      const scanner = createScanner(chrome.deps);
+
+      // 沒重繪就不截圖，也就不必等限速：第一次掃描馬上放棄，重試排在 RETRY_DELAYS_MS[0] 之後
+      await scanner.scan(1);
+      scanner.clear(1);
+      await vi.runAllTimersAsync();
+
+      expect(chrome.captures).toEqual([]);
+      expect(chrome.published).toEqual([[1, []]]);
+    });
+
+    it('分頁在背景：馬上放棄、不重試，等頁面重新可見時的觸發', async () => {
+      const chrome = fakeDeps();
+      chrome.env.pageVisible = false;
+      chrome.env.painted = Array<boolean>(100).fill(false);
+      const scanner = createScanner(chrome.deps);
+
+      await settle(scanner.scan(1));
+
+      expect(chrome.events.filter((e) => e.startsWith('hide'))).toHaveLength(1);
+      expect(chrome.published).toEqual([]);
     });
   });
 

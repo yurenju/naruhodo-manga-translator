@@ -229,6 +229,8 @@ export interface StatusResponse {
 export interface CapturePreparedResponse {
   /** false：等不到重繪，頁面沒在產生新畫面，截到的會是舊 frame（#197）。 */
   painted: boolean;
+  /** document.visibilityState 是 visible：false 時分頁在背景，等重繪也沒用（#347）。 */
+  visible: boolean;
 }
 
 export interface CaptureFinishedResponse {
