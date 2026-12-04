@@ -11,7 +11,7 @@
  * 5. 全過結束碼 0，否則 1。
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { JSONReport, JSONReportSuite } from '@playwright/test/reporter';
@@ -87,13 +87,28 @@ function run(command: string, args: string[]): string {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function listRuns(branch: string): RunSummary[] {
-  return JSON.parse(run('gh', ['run', 'list', '--workflow', WORKFLOW, '--branch', branch, '--event', 'workflow_dispatch', '--limit', '20', '--json', 'databaseId,headSha']));
+/** 查詢 GitHub 的 gh 指令：GitHub API 偶爾回 502 之類的暫時錯誤，等一下再試，連續失敗 5 次才放棄。 */
+async function query(args: string[]): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return run('gh', args);
+    } catch (e) {
+      if (attempt >= 5) throw e;
+      console.log(`gh 失敗（第 ${attempt} 次），10 秒後再試…`);
+      await sleep(10_000);
+    }
+  }
+}
+
+async function listRuns(branch: string): Promise<RunSummary[]> {
+  return JSON.parse(await query(['run', 'list', '--workflow', WORKFLOW, '--branch', branch, '--event', 'workflow_dispatch', '--limit', '20', '--json', 'databaseId,headSha']));
 }
 
 /** 印出每個失敗的測試與它的 error-context.md。 */
 function printFailures(runId: number): void {
   const dir = join('test-results', 'ci', String(runId));
+  // 同一個 run 再跑一次時，gh 不會覆蓋已經在的檔案
+  rmSync(dir, { recursive: true, force: true });
   try {
     run('gh', ['run', 'download', String(runId), '--pattern', 'browser-test-results-*', '--dir', dir]);
   } catch {
@@ -136,23 +151,23 @@ async function main(): Promise<number> {
   execFileSync('git', hasUpstream ? ['push'] : ['push', '-u', 'origin', branch], { stdio: 'inherit' });
   const sha = run('git', ['rev-parse', 'HEAD']);
 
-  const existing = new Set(listRuns(branch).map((r) => r.databaseId));
+  const existing = new Set((await listRuns(branch)).map((r) => r.databaseId));
   run('gh', ['workflow', 'run', WORKFLOW, '--ref', branch, '-f', 'only=browser']);
   let runId: number | undefined;
   for (let i = 0; i < 20 && runId === undefined; i++) {
     await sleep(3_000);
-    runId = pickRun(listRuns(branch), sha, existing);
+    runId = pickRun(await listRuns(branch), sha, existing);
   }
   if (runId === undefined) {
     console.error('觸發了，但一分鐘內找不到這次的 run；到 GitHub Actions 頁面看看');
     return 1;
   }
-  const url = run('gh', ['run', 'view', String(runId), '--json', 'url', '--jq', '.url']);
+  const url = await query(['run', 'view', String(runId), '--json', 'url', '--jq', '.url']);
   console.log(`CI 跑起來了：${url}\n等它跑完（約 3～4 分鐘）…`);
 
   let view: { status: string; jobs: Job[] };
   for (;;) {
-    view = JSON.parse(run('gh', ['run', 'view', String(runId), '--json', 'status,jobs']));
+    view = JSON.parse(await query(['run', 'view', String(runId), '--json', 'status,jobs']));
     if (view.status === 'completed') break;
     await sleep(POLL_MS);
   }

@@ -226,7 +226,7 @@ export function createScanner(deps: ScannerDeps) {
         return 'done';
       }
       // 頁面沒在產生新畫面（例如視窗被擋住）：舊 frame 可能還是上一頁、甚至帶著覆蓋層，認成翻好的頁就會把舊譯文蓋上新頁。
-      // 一時卡住（長 task）重試就好；一直不重繪就放棄，等頁面重新可見時的翻頁訊號
+      // 一時卡住（長 task）重截就好；一直不重繪就放棄這次，過一陣子再掃（RETRY_DELAYS_MS）
       notPainted = screenshot === undefined;
       if (screenshot === undefined) continue;
       // side panel 剛打開造成重排、使用者在截圖時捲動、藏起來的元素被換掉（藏不到新的）……截圖不可靠就重來。

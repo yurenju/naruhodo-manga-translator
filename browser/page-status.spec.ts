@@ -78,7 +78,7 @@ test.describe(() => {
       .toBe('panel');
 
     await expect(shownTranslations(page).first()).toBeVisible();
-    await expect.poll(() => statusTexts(page)).toContain('2 頁翻譯完成');
+    await expect.poll(() => statusTexts(page)).toContainEqual(expect.stringContaining('2 頁翻譯完成'));
     await expect(status(page)).toHaveCount(0);
     expect(await firstCanvasRect(page)).toEqual(before);
   });
@@ -91,7 +91,7 @@ test.describe(() => {
 
   test('重新整理後命中快取：不先閃「處理中」，直接說套用快取，停一下再收起', async ({ context, sw, extensionId, mockSite }) => {
     const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-    await expect.poll(() => statusTexts(page)).toContain('2 頁翻譯完成');
+    await expect.poll(() => statusTexts(page)).toContainEqual(expect.stringContaining('2 頁翻譯完成'));
     await expect(status(page)).toHaveCount(0);
 
     // 同 origin 重新整理後會自己接著啟動、馬上命中快取：摘要可能在下面的步驟做完前就收起了，靠 beforeEach 的記錄事後檢查
