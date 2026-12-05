@@ -34,7 +34,7 @@ import { SidePanel, type SeriesHeader, type SeriesPage } from '../ui/side-panel.
 import { seriesActions, type SeriesAsk } from '../ui/view.ts';
 import { PanelSettings, useApiKeySuffix, useDisplaySettings, usePageMode } from '../settings/settings-sections.tsx';
 import { ClearCache, DeleteSeries, SeriesNotesSection } from './series-notes.tsx';
-import { installErrorBoundary } from '../shared/errors.ts';
+import { detach, ignoreFailure, installErrorBoundary } from '../shared/errors.ts';
 
 installErrorBoundary('sidepanel');
 
@@ -81,7 +81,8 @@ function useSubscribedNotice(): BillingPeriod | undefined {
  * 用新分頁打開 onboarding（#93）；signIn＝從第 2 步開始，帶著這個 side panel 跟著的漫畫分頁（from）：
  * 設定早就完成的重新登入，登入完直接「回到漫畫」，不走選擇方案與試翻頁。「完成設定」不帶，照常走到第 4 步。
  */
-const openOnboarding = (step?: 'signIn') => void chrome.tabs.create({ url: onboardingUrl(step, step ? readTabId() : undefined) });
+const openOnboarding = (step?: 'signIn') =>
+  detach(chrome.tabs.create({ url: onboardingUrl(step, step ? readTabId() : undefined) }), '打開 onboarding');
 
 /** 逐字稿的顯示方式與切換函式；跟 Page Mode 一樣全域記住，別的 side panel 切了也跟著變。 */
 function useTranscriptDisplay(): [TranscriptDisplay, (display: TranscriptDisplay) => void] {
@@ -89,7 +90,7 @@ function useTranscriptDisplay(): [TranscriptDisplay, (display: TranscriptDisplay
   useEffect(() => watchTranscriptDisplay(setDisplay), []);
   const choose = (value: TranscriptDisplay) => {
     setDisplay(value);
-    void saveTranscriptDisplay(value);
+    detach(saveTranscriptDisplay(value), '存逐字稿的顯示方式');
   };
   return [display, choose];
 }
@@ -147,7 +148,7 @@ function useSeries(tabId: number | undefined): SeriesResponse | undefined {
       setSeries(undefined);
       return;
     }
-    const refresh = () => void send<SeriesResponse>({ type: 'panel:getSeries', tabId }).then(setSeries);
+    const refresh = () => detach(send<SeriesResponse>({ type: 'panel:getSeries', tabId }).then(setSeries), '讀這個分頁的作品');
     const onMessage = (message: Message) => {
       if ((message.type === 'series:changed' || message.type === 'status:changed') && message.tabId === tabId) refresh();
       // 條目數會變
@@ -168,7 +169,7 @@ function AskRow({ tabId, ask, onRename, onPick }: { tabId: number; ask: SeriesAs
     <div class="series-card__ask" role="group" aria-label="確認作品">
       <span class="series-card__question">{ask === 'confirm' ? '這是正確的作品嗎？' : '看不出是哪部作品'}</span>
       {ask === 'confirm' ? (
-        <Button variant="primary" onClick={() => void send({ type: 'panel:confirmSeries', tabId })}>
+        <Button variant="primary" onClick={() => detach(send({ type: 'panel:confirmSeries', tabId }), '確認作品')}>
           是
         </Button>
       ) : (
@@ -231,7 +232,7 @@ function SeriesPageView({
             initial={actions.rename === '取名字' ? '' : current.title}
             onDone={(name) => {
               setRenaming(false);
-              if (name) void send({ type: 'panel:renameSeries', tabId, name });
+              if (name) detach(send({ type: 'panel:renameSeries', tabId, name }), '改作品名稱');
             }}
           />
         ) : (
@@ -292,7 +293,7 @@ function SeriesPickView({ tabId, navigate }: { tabId: number; navigate: (page: S
                 class="series-item"
                 aria-current={o.id === current.id}
                 onClick={() => {
-                  if (o.id !== current.id) void send({ type: 'panel:selectSeries', tabId, seriesId: o.id });
+                  if (o.id !== current.id) detach(send({ type: 'panel:selectSeries', tabId, seriesId: o.id }), '換成另一部作品');
                   done();
                 }}
               >
@@ -316,7 +317,7 @@ function SeriesPickView({ tabId, navigate }: { tabId: number; navigate: (page: S
           onDone={(name) => {
             setCreating(false);
             if (!name) return;
-            void send({ type: 'panel:createSeries', tabId, name });
+            detach(send({ type: 'panel:createSeries', tabId, name }), '新增作品');
             done();
           }}
         />
@@ -333,7 +334,7 @@ function SeriesPickView({ tabId, navigate }: { tabId: number; navigate: (page: S
           onSubmit={(e) => {
             e.preventDefault();
             if (!mergeTarget) return;
-            void send({ type: 'panel:mergeSeries', tabId, targetId: mergeTarget });
+            detach(send({ type: 'panel:mergeSeries', tabId, targetId: mergeTarget }), '合併作品');
             done();
           }}
         >
@@ -404,12 +405,21 @@ function App({ tabId }: { tabId: number | undefined }) {
       if (message.type === 'models:status') setModelStatus(message.status);
     };
     chrome.runtime.onMessage.addListener(onMessage);
-    void send<StatusResponse>({ type: 'panel:getStatus', tabId }).then((r) => setActive(r.active));
-    void send<PagesResponse>({ type: 'panel:getPages', tabId }).then((r) => {
-      setPages(r.pages);
-      setStrip(r.strip);
-    });
-    void send<ModelStatusResponse>({ type: 'panel:getModelStatus' }).then((r) => setModelStatus(r.status));
+    detach(
+      send<StatusResponse>({ type: 'panel:getStatus', tabId }).then((r) => setActive(r.active)),
+      '問 SW 這個分頁啟動了沒',
+    );
+    detach(
+      send<PagesResponse>({ type: 'panel:getPages', tabId }).then((r) => {
+        setPages(r.pages);
+        setStrip(r.strip);
+      }),
+      '向 SW 讀這個分頁的 Page',
+    );
+    detach(
+      send<ModelStatusResponse>({ type: 'panel:getModelStatus' }).then((r) => setModelStatus(r.status)),
+      '問 SW 模型下載到哪了',
+    );
     return () => chrome.runtime.onMessage.removeListener(onMessage);
   }, [tabId]);
 
@@ -453,27 +463,27 @@ function App({ tabId }: { tabId: number | undefined }) {
       transcriptDisplay={transcriptDisplay}
       onTranscriptDisplayChange={chooseTranscriptDisplay}
       displaySettings={displaySettings}
-      onScan={() => void send({ type: 'panel:scan', tabId: tabId! })}
-      onTranslate={(pageHash) => void send({ type: 'panel:translate', tabId: tabId!, ...(pageHash === undefined ? {} : { pageHash }) })}
-      onRetranslate={() => void send({ type: 'panel:retranslate', tabId: tabId! })}
-      onStop={() => void send({ type: 'panel:stop', tabId: tabId! })}
+      onScan={() => detach(send({ type: 'panel:scan', tabId: tabId! }), '「掃描」')}
+      onTranslate={(pageHash) => detach(send({ type: 'panel:translate', tabId: tabId!, ...(pageHash === undefined ? {} : { pageHash }) }), '「翻譯」')}
+      onRetranslate={() => detach(send({ type: 'panel:retranslate', tabId: tabId! }), '「重新翻譯」')}
+      onStop={() => detach(send({ type: 'panel:stop', tabId: tabId! }), '「停止」')}
       onLineHover={(line) => {
-        chrome.tabs.sendMessage(tabId!, { type: 'content:highlight', line } satisfies Message).catch(() => {});
+        ignoreFailure(chrome.tabs.sendMessage(tabId!, { type: 'content:highlight', line } satisfies Message), 'content script 不在（換頁、分頁關了）就不標示');
       }}
       // 自備金鑰沒同意、或內建翻譯還登入著但說明改版時出現；同意後已啟動的分頁由 SW 直接開始翻譯
-      onAcceptConsent={() => void grantDataConsent(translationMode)}
-      onUseOwnKey={() => void saveTranslationMode('ownKey')}
+      onAcceptConsent={() => detach(grantDataConsent(translationMode), '記下資料使用同意')}
+      onUseOwnKey={() => detach(saveTranslationMode('ownKey'), '切換到自備金鑰')}
       onSignIn={() => openOnboarding('signIn')}
       setupComplete={onboarding === 'done'}
       onFinishSetup={() => openOnboarding()}
       hostedHint={hostedHint}
-      onDismissHostedHint={() => void dismissHostedHint()}
+      onDismissHostedHint={() => detach(dismissHostedHint(), '關掉內建翻譯的提示')}
       quota={translationMode === 'hosted' ? quota : undefined}
       strip={strip}
       // 跟 Page 上的紅色標籤一樣帶著漫畫分頁打開帳號頁：付完款按「回到漫畫」接著翻
-      onViewPlans={() => void chrome.tabs.create({ url: accountUrl(tabId) })}
+      onViewPlans={() => detach(chrome.tabs.create({ url: accountUrl(tabId) }), '打開帳號頁看方案')}
       subscribedNotice={subscribedNotice}
-      onDismissSubscribedNotice={() => void dismissSubscribedNotice()}
+      onDismissSubscribedNotice={() => detach(dismissSubscribedNotice(), '關掉訂閱完成的通知')}
       reportProblem={
         tabId === undefined
           ? undefined
@@ -493,13 +503,13 @@ function App({ tabId }: { tabId: number | undefined }) {
                 });
                 await navigator.clipboard.writeText(report);
               },
-              open: () => void chrome.tabs.create({ url: PROBLEM_REPORT_URL }),
+              open: () => detach(chrome.tabs.create({ url: PROBLEM_REPORT_URL }), '打開回報問題的頁面'),
             }
       }
       stripNoticeSeen={stripNoticeSeen}
-      onDismissStripNotice={() => void dismissStripNotice()}
+      onDismissStripNotice={() => detach(dismissStripNotice(), '關掉 Strip 的通知')}
       series={seriesHeader(series)}
-      onConfirmSeries={() => void send({ type: 'panel:confirmSeries', tabId: tabId! })}
+      onConfirmSeries={() => detach(send({ type: 'panel:confirmSeries', tabId: tabId! }), '確認作品')}
       onOpenSeries={({ rename }) => setRenameOnOpen(rename)}
       renderSettings={() => (
         <PanelSettings
@@ -508,7 +518,7 @@ function App({ tabId }: { tabId: number | undefined }) {
           quota={quota}
           onSignIn={() => openOnboarding('signIn')}
           // 方案與退款太寬，不塞進側邊欄：用新分頁打開設定頁的帳號與訂閱
-          onOpenAccount={() => void chrome.tabs.create({ url: accountUrl() })}
+          onOpenAccount={() => detach(chrome.tabs.create({ url: accountUrl() }), '打開帳號頁')}
         />
       )}
       renderSeries={(page, navigate) => {

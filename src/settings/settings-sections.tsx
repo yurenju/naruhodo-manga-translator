@@ -9,6 +9,7 @@ import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { BackupFile } from '../background/backup.ts';
 import { indexedDbApiKeyStore, lastFour } from '../shared/api-key-store.ts';
+import { detach } from '../shared/errors.ts';
 import { DEFAULT_DISPLAY_SETTINGS, saveDisplaySettings, watchDisplaySettings, type DisplaySettings } from '../shared/display-settings.ts';
 import type { Quota } from '../shared/hosted-api.ts';
 import type { HostedSession } from '../shared/hosted-session.ts';
@@ -35,14 +36,18 @@ const keyChangedHere = new EventTarget();
 
 function broadcastApiKeyChanged(): void {
   keyChangedHere.dispatchEvent(new Event('change'));
-  void send({ type: 'apiKey:changed' }).catch(() => {});
+  detach(send({ type: 'apiKey:changed' }), '通知其他頁面 API key 改了');
 }
 
 /** 已存的 Claude API key 的末四碼；''＝沒有 key，undefined＝還在讀。別的頁面（設定頁、側邊欄）改了也跟著變。 */
 export function useApiKeySuffix(): string | undefined {
   const [suffix, setSuffix] = useState<string | undefined>(undefined);
   useEffect(() => {
-    const refresh = () => void apiKeys.get().then((key) => setSuffix(key ? lastFour(key) : ''));
+    const refresh = () =>
+      detach(
+        apiKeys.get().then((key) => setSuffix(key ? lastFour(key) : '')),
+        '讀 API key 的末四碼',
+      );
     const onMessage = (message: Message) => {
       if (message.type === 'apiKey:changed') refresh();
     };
@@ -63,7 +68,7 @@ export function useDisplaySettings(): [DisplaySettings, (next: DisplaySettings) 
   useEffect(() => watchDisplaySettings(setSettings), []);
   const choose = (next: DisplaySettings) => {
     setSettings(next);
-    void saveDisplaySettings(next);
+    detach(saveDisplaySettings(next), '存「顯示」設定');
   };
   return [settings, choose];
 }
@@ -74,7 +79,7 @@ export function usePageMode(): [PageMode, (mode: PageMode) => void] {
   useEffect(() => watchPageMode(setMode), []);
   const choose = (value: PageMode) => {
     setMode(value);
-    void savePageMode(value);
+    detach(savePageMode(value), '存 Page Mode');
   };
   return [mode, choose];
 }
@@ -110,7 +115,7 @@ function Backup() {
 
   return (
     <div class="backup">
-      <Button onClick={() => void exportFile()}>匯出 JSON</Button>
+      <Button onClick={() => detach(exportFile(), '匯出 JSON')}>匯出 JSON</Button>
       {/* 跟「匯出 JSON」一樣的按鈕：原生的選檔按鈕藏起來（仍可聚焦、讀屏念得到），點 label 就打開選檔 */}
       <label class="naru-btn naru-btn--secondary backup__import">
         匯入 JSON
@@ -120,7 +125,7 @@ function Backup() {
           accept="application/json,.json"
           onChange={(e) => {
             const file = e.currentTarget.files?.[0];
-            if (file) void importFile(file);
+            if (file) detach(importFile(file), '匯入 JSON');
             e.currentTarget.value = '';
           }}
         />
@@ -219,15 +224,15 @@ function OwnKey() {
         <>
           <p>已設定 Claude API key（末四碼 {suffix}）</p>
           <div class="actions">
-            <Button onClick={() => void test()}>測試連線</Button>
-            <Button onClick={() => void remove()}>刪除</Button>
+            <Button onClick={() => detach(test(), '測試 API key 的連線')}>測試連線</Button>
+            <Button onClick={() => detach(remove(), '刪除 API key')}>刪除</Button>
           </div>
         </>
       ) : (
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            detach(save(), '存 API key');
           }}
         >
           <label>
@@ -280,7 +285,7 @@ function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAcco
           title="內建翻譯"
           description="用 email 帳號，Naruhodo 代為翻譯，有頁數限制"
           checked={mode === 'hosted'}
-          onSelect={() => void saveTranslationMode('hosted')}
+          onSelect={() => detach(saveTranslationMode('hosted'), '切換到內建翻譯')}
         >
           {account}
         </RadioCard>
@@ -289,7 +294,7 @@ function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAcco
           title="自備金鑰"
           description="用你自己的 Anthropic API key，費用直接付給 Anthropic，沒有頁數限制"
           checked={mode === 'ownKey'}
-          onSelect={() => void saveTranslationMode('ownKey')}
+          onSelect={() => detach(saveTranslationMode('ownKey'), '切換到自備金鑰')}
         >
           <OwnKey />
         </RadioCard>
@@ -317,7 +322,7 @@ function SidePanelOnActivation() {
       checked={open}
       onChange={(checked) => {
         setOpen(checked);
-        void saveSidePanelOnActivation(checked);
+        detach(saveSidePanelOnActivation(checked), '存「點圖示時也打開側邊欄」');
       }}
     />
   );

@@ -3,6 +3,7 @@
  * 不記的詞（#214）、接受／忽略建議修改、手動清除這部 Series 的快取、刪除這部作品。寫入都交給 SW（跟翻譯時套用 notes_changes 排在同一個 ledger）。
  */
 import { useEffect, useState } from 'preact/hooks';
+import { detach } from '../shared/errors.ts';
 import type { Message, NotesResponse } from '../shared/messages.ts';
 import type { EditableFields, NotesSuggestion } from '../shared/series-notes.ts';
 import type { NotesEntry } from '../shared/translator.ts';
@@ -82,10 +83,10 @@ function SuggestionItem({ suggestion, current, tabId }: { suggestion: NotesSugge
     <li>
       <span lang="ja">{suggestion.原文}</span>：{current} → {suggestion.建議譯文}
       {suggestion.理由 && <span class="hint">（{suggestion.理由}）</span>}
-      <Button onClick={() => void send({ type: 'panel:acceptSuggestion', tabId, suggestion: ref })}>
+      <Button onClick={() => detach(send({ type: 'panel:acceptSuggestion', tabId, suggestion: ref }), '採用建議的條目')}>
         接受
       </Button>
-      <Button onClick={() => void send({ type: 'panel:ignoreSuggestion', tabId, suggestion: ref })}>
+      <Button onClick={() => detach(send({ type: 'panel:ignoreSuggestion', tabId, suggestion: ref }), '忽略建議的條目')}>
         忽略
       </Button>
     </li>
@@ -103,7 +104,7 @@ function ExcludedTerms({ excluded, tabId }: { excluded: string[]; tabId: number 
         {excluded.map((原文) => (
           <li key={原文}>
             <span lang="ja">{原文}</span>
-            <Button aria-label={`恢復 ${原文}`} onClick={() => void send({ type: 'panel:restoreExcluded', tabId, 原文 })}>
+            <Button aria-label={`恢復 ${原文}`} onClick={() => detach(send({ type: 'panel:restoreExcluded', tabId, 原文 }), '恢復不記的詞')}>
               恢復
             </Button>
           </li>
@@ -123,7 +124,7 @@ export function DeleteSeries({ tabId, name }: { tabId: number; name: string }) {
       <Callout tone="danger" class="naru-callout--stack" role="group" aria-label="確認刪除作品">
         確定刪除『{name}』？翻譯快取、角色與用語、不記的詞都會一起刪掉，無法復原。之後再讀這部作品要重新翻譯（要花費用）。
         <div class="naru-row">
-          <Button variant="danger" onClick={() => void send({ type: 'panel:deleteSeries', tabId })}>
+          <Button variant="danger" onClick={() => detach(send({ type: 'panel:deleteSeries', tabId }), '刪除作品')}>
             刪除
           </Button>
           <Button onClick={() => setConfirming(false)}>取消</Button>
@@ -146,7 +147,7 @@ export function ClearCache({ tabId }: { tabId: number }) {
     return (
       <Callout tone="warn">
         確定清除這部作品的翻譯快取？角色與用語會保留，之後的頁會重新翻譯（要花費用）。
-        <Button variant="primary" onClick={() => void send({ type: 'panel:clearCache', tabId }).then(() => setState('done'))}>
+        <Button variant="primary" onClick={() => detach(send({ type: 'panel:clearCache', tabId }).then(() => setState('done')), '清除翻譯快取')}>
           清除
         </Button>
         <Button onClick={() => setState('idle')}>取消</Button>
@@ -168,10 +169,13 @@ export function SeriesNotesSection({ tabId }: { tabId: number }) {
   useEffect(() => {
     let seriesId: string | undefined;
     const refresh = () =>
-      void send<NotesResponse>({ type: 'panel:getNotes', tabId }).then((r) => {
-        seriesId = r.seriesId;
-        setNotes(r);
-      });
+      detach(
+        send<NotesResponse>({ type: 'panel:getNotes', tabId }).then((r) => {
+          seriesId = r.seriesId;
+          setNotes(r);
+        }),
+        '讀作品的角色與用語',
+      );
     const onMessage = (message: Message) => {
       if (message.type === 'notes:changed' && message.seriesId === seriesId) refresh();
       if ((message.type === 'series:changed' || message.type === 'status:changed') && message.tabId === tabId) refresh();
@@ -220,11 +224,11 @@ export function SeriesNotesSection({ tabId }: { tabId: number }) {
                       entry={entry}
                       onDone={(fields) => {
                         setEditing(undefined);
-                        if (fields) void send({ type: 'panel:editNote', tabId, 原文: entry.原文, fields });
+                        if (fields) detach(send({ type: 'panel:editNote', tabId, 原文: entry.原文, fields }), '編輯條目');
                       }}
                       onDelete={(exclude) => {
                         setEditing(undefined);
-                        void send({ type: 'panel:deleteNote', tabId, 原文: entry.原文, exclude });
+                        detach(send({ type: 'panel:deleteNote', tabId, 原文: entry.原文, exclude }), '刪除條目');
                       }}
                     />
                   </td>

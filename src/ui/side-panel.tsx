@@ -9,6 +9,7 @@ import { FREE_PAGES, pageCount, type BillingPeriod, type Quota } from '../shared
 import type { LineRef, ModelStatus, PageView, StripStatus } from '../shared/messages.ts';
 import { megabytes } from '../shared/model-download.ts';
 import type { PageMode } from '../shared/page-mode.ts';
+import { detach } from '../shared/errors.ts';
 import { loadPunctuationFont } from '../shared/punctuation-face.ts';
 import type { StaleReason } from '../shared/series-notes.ts';
 import { currentDisplay, lineDisplay, type LineDisplay, type TranscriptDisplay } from '../shared/transcript-display.ts';
@@ -751,7 +752,7 @@ function ReportProblem({ copy, open }: NonNullable<SidePanelProps['reportProblem
       return false;
     }
   };
-  const copyThenOpen = () => void copyReport().then((ok) => ok && open());
+  const copyThenOpen = () => detach(copyReport().then((ok) => ok && open()), '複製問題回報，再打開回報頁');
   return (
     <section class="report-problem" aria-label="回報翻譯問題">
       {copied === undefined && (
@@ -763,7 +764,7 @@ function ReportProblem({ copy, open }: NonNullable<SidePanelProps['reportProblem
         <Callout role="status" class="naru-callout--stack">
           <p>報告已複製。請貼到 GitHub 表單最下面的「報告」欄位，再用自己的話寫哪一頁、哪裡有問題。</p>
           <div class="naru-row">
-            <Button variant="ghost" onClick={() => void copyReport()}>
+            <Button variant="ghost" onClick={() => detach(copyReport(), '複製問題回報')}>
               再複製一次
             </Button>
             <Button variant="ghost" onClick={open}>
@@ -793,7 +794,7 @@ export function SidePanel(props: SidePanelProps) {
   const [page, setPage] = useState<PanelPage | undefined>(undefined);
   const turn = useRef<PageTurn>({ hashes: [], turn: 0 });
   // 逐字稿譯文的標點字型（side-panel.css 的 .translation）；外掛、產品網站的展示都 render 這個元件，所以在這裡載入
-  useEffect(() => void loadPunctuationFont(), []);
+  useEffect(() => detach(loadPunctuationFont(), '載入譯文的標點字型'), []);
 
   // 作品頁跟著已啟動的 tab：停用了（停止、作品被刪掉，#214）就回到主畫面，之後再啟動也不會停在舊的作品頁
   const onSeriesPage = page === 'series' || page === 'seriesPick';

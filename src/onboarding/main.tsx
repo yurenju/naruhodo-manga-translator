@@ -27,7 +27,7 @@ import { SignIn } from '../ui/sign-in.tsx';
 import { billingPeriodOffer } from '../ui/pricing.ts';
 import { OfferText } from '../ui/subscribe-button.tsx';
 import { DEFAULT_PLAN_CHOICE, PLAN_CHOICES, planChoiceView, type PlanChoice } from './plan-choice.ts';
-import { installErrorBoundary } from '../shared/errors.ts';
+import { detach, installErrorBoundary, reportUnexpected } from '../shared/errors.ts';
 
 installErrorBoundary('onboarding');
 
@@ -168,11 +168,14 @@ function Plan({
     // active：離開第 3 步（上一步、自備金鑰）之後才回來的結果不再改設定；paying：付款中（重新整理）交給付款狀態處理
     let active = true;
     let paying = false;
-    void subscribedLimit().then((limit) => {
-      if (!active || paying) return;
-      if (limit !== undefined) showSubscribed(limit, false);
-      else setState((s) => (s.kind === 'loading' ? { kind: 'choose' } : s));
-    });
+    detach(
+      subscribedLimit().then((limit) => {
+        if (!active || paying) return;
+        if (limit !== undefined) showSubscribed(limit, false);
+        else setState((s) => (s.kind === 'loading' ? { kind: 'choose' } : s));
+      }),
+      '打開第 3 步時查是不是已經訂閱',
+    );
 
     let previous: PendingPayment | undefined;
     const stop = watchPendingPayment((next) => {
@@ -182,11 +185,14 @@ function Plan({
         setState((s) => (s.kind === 'choose' || s.kind === 'loading' ? { kind: 'waitingPayment', url: '', billingPeriod: next!.billingPeriod } : s));
       }
       if (action === 'settled')
-        void subscribedLimit().then((limit) => {
-          if (!active) return;
-          if (limit !== undefined) showSubscribed(limit, true);
-          else setState((s) => (s.kind === 'waitingPayment' ? { kind: 'choose' } : s));
-        });
+        detach(
+          subscribedLimit().then((limit) => {
+            if (!active) return;
+            if (limit !== undefined) showSubscribed(limit, true);
+            else setState((s) => (s.kind === 'waitingPayment' ? { kind: 'choose' } : s));
+          }),
+          '付款有結果了，查訂閱成功了沒',
+        );
       previous = mine;
       setPending(mine);
     });
@@ -283,7 +289,7 @@ function Plan({
         ))}
       </fieldset>
       <div class="ob-choice-action">
-        <Button variant="primary" class="ob-big" onClick={() => (view.billingPeriod ? void subscribe(view.billingPeriod) : free())}>
+        <Button variant="primary" class="ob-big" onClick={() => (view.billingPeriod ? detach(subscribe(view.billingPeriod), '選了付費方案，打開付款頁') : free())}>
           {view.button}
         </Button>
         <p class="hint">{view.note}</p>
@@ -303,7 +309,7 @@ function Plan({
  */
 function useReadingDefaults() {
   useEffect(() => {
-    void savePageMode('read');
+    detach(savePageMode('read'), '新讀者的 Page Mode 從「閱讀」開始');
   }, []);
 }
 
@@ -317,10 +323,14 @@ function ReturnToManga({ from }: { from: number }) {
         variant="primary"
         class="ob-big"
         onClick={() =>
-          void chrome.runtime
-            .sendMessage({ type: 'onboarding:return', tabId: from } satisfies Message)
-            .catch(() => {})
-            .then(() => window.close())
+          detach(
+            chrome.runtime
+              .sendMessage({ type: 'onboarding:return', tabId: from } satisfies Message)
+              // 送不到也照樣關掉這一頁（改成顯示錯誤畫面是另一個 UX 決定），只是先留下紀錄
+              .catch((e: unknown) => reportUnexpected('onboarding', e, '「回到漫畫」的訊息沒送到 SW'))
+              .then(() => window.close()),
+            '「回到漫畫」',
+          )
         }
       >
         回到漫畫
@@ -365,7 +375,7 @@ function TryPractice() {
       <h2 class="ob-h2">設定完成，來試翻一頁吧</h2>
       <p>我們準備了一張試翻頁的日文漫畫，這一頁不會用到額度。</p>
       <div class="naru-row">
-        <Button variant="primary" class="ob-big" onClick={() => void chrome.tabs.create({ url: PRACTICE_URL })}>
+        <Button variant="primary" class="ob-big" onClick={() => detach(chrome.tabs.create({ url: PRACTICE_URL }), '打開試翻頁')}>
           到試翻頁試試看
         </Button>
         <Button class="ob-big" onClick={() => window.close()}>
@@ -430,15 +440,18 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
   const [consent, setConsent] = useState<ConsentState>('none');
 
   useEffect(() => {
-    void Promise.all([loadOnboarding(), loadHostedSession(), loadConsentState('hosted'), loadTranslationMode()]).then(([stored, saved, consentState, mode]) => {
-      const again = isReauth(stored, mode);
-      setProgress(stored);
-      setSession(saved ?? null);
-      setReauth(again);
-      setConsent(consentState);
-      // 已登入但沒同意（同意的版本更新了）：只補同意，不重收驗證碼
-      setStep(startStep(stored, { signedIn: Boolean(saved), consented: consentState === 'agreed', reauth: again }, requested));
-    });
+    detach(
+      Promise.all([loadOnboarding(), loadHostedSession(), loadConsentState('hosted'), loadTranslationMode()]).then(([stored, saved, consentState, mode]) => {
+        const again = isReauth(stored, mode);
+        setProgress(stored);
+        setSession(saved ?? null);
+        setReauth(again);
+        setConsent(consentState);
+        // 已登入但沒同意（同意的版本更新了）：只補同意，不重收驗證碼
+        setStep(startStep(stored, { signedIn: Boolean(saved), consented: consentState === 'agreed', reauth: again }, requested));
+      }),
+      '讀 onboarding 進度、登入、同意與翻譯模式，決定從哪一步開始',
+    );
   }, []);
 
   // 模型狀態跟 side panel 一樣：先問一次，再聽 offscreen 的廣播
@@ -447,10 +460,13 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
       if (message.type === 'models:status') setModelStatus(message.status);
     };
     chrome.runtime.onMessage.addListener(listener);
-    void chrome.runtime.sendMessage<Message, ModelStatusResponse>({ type: 'panel:getModelStatus' }).then((r) => {
-      setModelStatus(r.status);
-      setDownloadBytes(r.downloadBytes);
-    });
+    detach(
+      chrome.runtime.sendMessage<Message, ModelStatusResponse>({ type: 'panel:getModelStatus' }).then((r) => {
+        setModelStatus(r.status);
+        setDownloadBytes(r.downloadBytes);
+      }),
+      '問 SW 模型下載到哪了',
+    );
     return () => chrome.runtime.onMessage.removeListener(listener);
   }, []);
 
@@ -458,7 +474,7 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
   function startDownload() {
     if (downloadStarted || modelStatus.state !== 'idle') return;
     setDownloadStarted(true);
-    void chrome.runtime.sendMessage({ type: 'onboarding:prefetchModels' } satisfies Message).catch(() => {});
+    detach(chrome.runtime.sendMessage({ type: 'onboarding:prefetchModels' } satisfies Message), '請 SW 在背景下載辨識模型');
   }
 
   /** 換到下一步，並記下停在哪裡（side panel 的「完成設定」回到這裡）；設定早就完成的（例如從設定頁來登入）不改回未完成。 */
@@ -466,7 +482,7 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
     setStep(next);
     if (progress !== 'done' && (next === 'intro' || next === 'signIn' || next === 'plan')) {
       setProgress(next);
-      void saveOnboarding(next);
+      detach(saveOnboarding(next), '記下 onboarding 停在哪一步');
     }
   }
 
@@ -522,7 +538,7 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
             onSignedIn={async (signedIn) => {
               await saveHostedSession(signedIn);
               // side panel 重新讀 session；SW 接著翻已啟動分頁裡還沒翻的頁
-              void chrome.runtime.sendMessage({ type: 'session:changed' } satisfies Message).catch(() => {});
+              detach(chrome.runtime.sendMessage({ type: 'session:changed' } satisfies Message), '通知 SW 與 side panel 登入了');
               setSession(signedIn);
               // 設定早就完成、在用內建翻譯（只是登出過）：登入就解決了
               go(afterAccess());
@@ -536,7 +552,10 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
             onAccept={() => {
               startDownload();
               // 同意寫進 chrome.storage 時 SW 就接著翻已啟動分頁裡還沒翻的頁
-              void grantDataConsent('hosted').then(() => go(afterAccess()));
+              detach(
+                grantDataConsent('hosted').then(() => go(afterAccess())),
+                '記下內建翻譯的同意，往下一步',
+              );
             }}
           />
         )}
@@ -545,9 +564,9 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
             <Plan
               session={session}
               onChoose={startDownload}
-              onFree={() => void saveTranslationMode('hosted').then(finish)}
+              onFree={() => detach(saveTranslationMode('hosted').then(finish), '選了免費方案，完成設定')}
               // 付款完成或本來就訂閱就算設定完成，就算沒按「下一步」就關掉分頁也一樣
-              onSubscribed={() => void saveTranslationMode('hosted').then(complete)}
+              onSubscribed={() => detach(saveTranslationMode('hosted').then(complete), '已經訂閱，完成設定')}
               onNext={() => setStep(afterSetup())}
             />
             {back('signIn')}
@@ -560,11 +579,14 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
             onSaved={(key) => {
               startDownload();
               // key 先存好，同意與模式寫進 chrome.storage 時 SW 才翻得了已啟動的分頁
-              void apiKeys
-                .set(key)
-                .then(() => grantDataConsent('ownKey'))
-                .then(() => saveTranslationMode('ownKey'))
-                .then(finish);
+              detach(
+                apiKeys
+                  .set(key)
+                  .then(() => grantDataConsent('ownKey'))
+                  .then(() => saveTranslationMode('ownKey'))
+                  .then(finish),
+                '存自備金鑰、同意與翻譯模式，完成設定',
+              );
             }}
             onBack={() => go('intro')}
           />

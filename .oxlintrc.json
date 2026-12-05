@@ -5,11 +5,11 @@
     "correctness": "error"
   },
   "rules": {
-    // ignoreVoid 第一階段先放行 `void x()`；舊的 void 換成 detach／ignoreFailure 後改成 false。
+    // ignoreVoid: false：`void x()` 也算沒人接，要寫成 detach／ignoreFailure（#354）。
     // ignoreFailure 永遠不會 reject，單獨一行呼叫（不要它的值）不算沒人接
     "typescript/no-floating-promises": [
       "error",
-      { "ignoreVoid": true, "allowForKnownSafeCalls": [{ "from": "file", "name": "ignoreFailure", "path": "src/shared/errors.ts" }] }
+      { "ignoreVoid": false, "allowForKnownSafeCalls": [{ "from": "file", "name": "ignoreFailure", "path": "src/shared/errors.ts" }] }
     ],
     "typescript/no-misused-promises": "error",
     "typescript/only-throw-error": "error",
