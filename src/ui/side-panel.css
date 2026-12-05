@@ -105,7 +105,7 @@
 :where(.naru-side-panel) .transcript li.hl { background: var(--naru-accent-weak); }
 :where(.naru-side-panel) .transcript li.hl::before { background: var(--naru-brand); color: var(--naru-ink); }
 /*
- * 每句右上角的旗子（回報這一句的設計稿 A）：滑過那句、或鍵盤 focus 到旗子時才出現；
+ * 每句右上角的旗子（回報這一句的設計稿 A）：滑過那句、或鍵盤 focus 在那句裡面（旗子或「顯示譯文」）時才出現；
  * 白底小陰影蓋在文字上面，出現時文字不跳。提示（data-tip）在旗子上方，hover 或 focus 旗子時出現。
  */
 :where(.naru-side-panel) .report-flag {
@@ -114,8 +114,7 @@
   background: var(--naru-surface); color: var(--naru-ink-2); box-shadow: var(--naru-shadow-1); cursor: pointer;
   opacity: 0;
 }
-:where(.naru-side-panel) .transcript li:hover .report-flag,
-:where(.naru-side-panel) .report-flag:focus-visible { opacity: 1; }
+:where(.naru-side-panel) .transcript li:is(:hover, :focus-within) .report-flag { opacity: 1; }
 :where(.naru-side-panel) .report-flag:hover { color: var(--naru-ink); }
 :where(.naru-side-panel) .report-flag:focus-visible { outline: 2px solid var(--naru-ink); outline-offset: 2px; }
 :where(.naru-side-panel) .report-flag::after {

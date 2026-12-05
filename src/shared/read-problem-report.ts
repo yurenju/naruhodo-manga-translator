@@ -7,9 +7,10 @@
  * 只要求用得到的欄位。Discussion 內文是使用者輸入：只當資料讀。
  */
 import type { Orientation } from './page-text.ts';
-import type { TranslateInput, UsedNote } from './translator.ts';
+import type { NotesEntry, TranslateInput, UsedNote } from './translator.ts';
 
-export interface ReportedLine {
+/** 讀報告成功：被回報那一句與重翻需要的資料。 */
+export interface ReadReportOk {
   ok: true;
   /** 報告裡的 Line id（`P<頁>-L<順序>`）。 */
   lineId: string;
@@ -24,6 +25,8 @@ export interface ReportedLine {
   extensionVersion?: string;
   /** 原文出現在這一句裡的 Notes Entry（只有原文與譯名）；報告裡沒有就是空的。 */
   notes: UsedNote[];
+  /** 報告的 pages 裡找不到這一句（讀者刪掉了），kind、orientation 用了預設值（balloon、vertical）。 */
+  defaulted: ('kind' | 'orientation')[];
 }
 
 export interface MissingReportData {
@@ -32,19 +35,19 @@ export interface MissingReportData {
   reason: string;
 }
 
-export type ReadReport = ReportedLine | MissingReportData;
+export type ReadReport = ReadReportOk | MissingReportData;
 
 type Json = Record<string, unknown>;
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+const asString = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
 /** reportedLine.notes：原文與譯名都是文字的才收，讀者改壞的那筆略過。 */
 function notesOf(value: unknown): UsedNote[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isObject).flatMap((n) => {
-    const 原文 = str(n.original);
-    const 譯文 = str(n.translation);
+    const 原文 = asString(n.original);
+    const 譯文 = asString(n.translation);
     return 原文 && 譯文 !== undefined ? [{ 原文, 譯文 }] : [];
   });
 }
@@ -76,8 +79,8 @@ export function readProblemReport(body: string): ReadReport {
   }
   const reported = report.reportedLine;
   if (!isObject(reported)) return missing('報告裡沒有 reportedLine（被回報那一句）');
-  const lineId = str(reported.id);
-  const original = str(reported.original);
+  const lineId = asString(reported.id);
+  const original = asString(reported.original);
   if (!lineId || original === undefined) return missing('reportedLine 缺少 Line id 或原文');
   if (reported.translation !== null && typeof reported.translation !== 'string') return missing('reportedLine 的譯文不是文字也不是 null');
 
@@ -86,29 +89,51 @@ export function readProblemReport(body: string): ReadReport {
   const lines = Array.isArray(pageOf?.lines) ? pageOf.lines.filter(isObject) : [];
   const line = lines.find((l) => l.id === lineId);
   const translation = isObject(pageOf?.translation) ? pageOf.translation : undefined;
+  const kind = line?.kind === 'loose' || line?.kind === 'balloon' ? line.kind : undefined;
+  const orientation = line?.orientation === 'horizontal' || line?.orientation === 'vertical' ? line.orientation : undefined;
 
   return {
     ok: true,
     lineId,
-    kind: line?.kind === 'loose' ? 'loose' : 'balloon',
-    orientation: line?.orientation === 'horizontal' ? 'horizontal' : 'vertical',
+    kind: kind ?? 'balloon',
+    orientation: orientation ?? 'vertical',
     original,
     translation: reported.translation,
-    model: str(translation?.model),
-    promptVersion: str(pageOf?.promptVersion),
-    extensionVersion: str(report.extensionVersion),
+    model: asString(translation?.model),
+    promptVersion: asString(pageOf?.promptVersion),
+    extensionVersion: asString(report.extensionVersion),
     notes: notesOf(reported.notes),
+    defaulted: [...(kind ? [] : ['kind' as const]), ...(orientation ? [] : ['orientation' as const])],
   };
 }
 
+/** 重翻一句時當成 Series Notes 的條目：原文與譯名必填；讀音、類別沒給就留空。 */
+export type SingleLineNote = Pick<NotesEntry, '原文' | '譯文'> & Partial<Pick<NotesEntry, '讀音' | '類別'>>;
+
 /**
- * report:replay 重翻那一句的輸入：只放那一句，報告裡的 Notes Entry 當成 Series Notes，交給跟外掛 Own API Key 一樣的組法（translateRequest）。
- * 報告只有原文與譯名，讀音與類別留空（外掛翻譯時會送整份條目，這是重現條件裡唯一不同的地方）；沒有 Prior Pages。
+ * 重翻一句的翻譯請求輸入：那一句單獨一頁，給的條目當成 Series Notes，交給跟外掛 Own API Key 一樣的組法（translateRequest）；
+ * 沒有 Prior Pages。report:replay 與翻譯回歸測試集（src/testing/translation-regression.ts）共用。
  */
-export function replayInput(line: ReportedLine): TranslateInput {
+export function singleLineInput(line: Omit<TranslateInput['items'][number], 'id'>, notes: readonly SingleLineNote[]): TranslateInput {
   return {
-    seriesNotes: line.notes.map(({ 原文, 譯文 }) => ({ seriesId: 'report', 原文, 讀音: '', 譯文, 類別: '', locked: false })),
+    seriesNotes: notes.map((n) => ({ seriesId: 'replay', 讀音: '', 類別: '', locked: false, ...n })),
     priorPages: [],
-    items: [{ id: 't1', kind: line.kind, 原文: line.original, orientation: line.orientation }],
+    items: [{ id: 't1', ...line }],
   };
+}
+
+/** report:replay 重翻那一句的輸入：只放那一句，報告裡的 Notes Entry（只有原文與譯名）當成 Series Notes。 */
+export function replayInput(report: ReadReportOk): TranslateInput {
+  return singleLineInput({ 原文: report.original, kind: report.kind, orientation: report.orientation }, report.notes);
+}
+
+/** report:replay 跟外掛翻譯時不同的重現條件，給開發者看的提示；條件一樣時是空的。 */
+export function replayConditionNotes(report: ReadReportOk): string[] {
+  const notes: string[] = [];
+  if (report.notes.length > 0) notes.push('報告裡的條目只有原文與譯名：重翻時讀音、類別是空的（外掛翻譯時會送整份條目）');
+  if (report.defaulted.length > 0) {
+    const defaults = { kind: 'balloon', orientation: 'vertical' };
+    notes.push(`報告裡沒有這一句的 ${report.defaulted.join('、')}，重翻時用預設值（${report.defaulted.map((f) => defaults[f]).join('、')}）`);
+  }
+  return notes;
 }

@@ -906,6 +906,10 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
     });
   });
 
+  it('翻好的頁：「這個畫面」沒有回報翻譯問題（回報一律從逐字稿某一句的旗子出發）', () => {
+    expect(Object.keys(layout([translated()]).end!)).toEqual(['summary', 'quota', 'strip', 'retranslate']);
+  });
+
   const untranslatedPage: Transcript = { state: 'done', text: TEXT, translated: false };
 
   it('有辨識好、還沒翻的頁：固定列是「N 頁還沒翻譯」＋「翻譯此頁」，沒有「重新翻譯」', () => {

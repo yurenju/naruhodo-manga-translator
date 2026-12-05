@@ -10,7 +10,7 @@ import type { LineRef, ModelStatus, PageView, StripStatus } from '../shared/mess
 import { megabytes } from '../shared/model-download.ts';
 import type { PageMode } from '../shared/page-mode.ts';
 import { detach } from '../shared/errors.ts';
-import { reportedNotes, seenTranslation } from '../shared/problem-report.ts';
+import { findReportedLine, reportedNotes } from '../shared/problem-report.ts';
 import { loadPunctuationFont } from '../shared/punctuation-face.ts';
 import type { StaleReason } from '../shared/series-notes.ts';
 import { currentDisplay, lineDisplay, type LineDisplay, type TranscriptDisplay } from '../shared/transcript-display.ts';
@@ -673,7 +673,7 @@ export interface SidePanelProps {
    * notes 讀這部作品的 Series Notes（「回報這一句」預覽裡的「這一句用到的角色與用語」，只列原文出現在那一句裡的）。
    * 沒給就沒有旗子（網站上的展示）。
    */
-  reportProblem?: { copy: (line: LineRef) => Promise<void>; open: () => void; notes: () => Promise<readonly UsedNote[] | undefined> };
+  reportProblem?: { copy: (line: LineRef) => Promise<ReportCopyResult>; open: () => void; notes: () => Promise<readonly UsedNote[] | undefined> };
   /** 條漫計頁的說明按過「知道了」（U14）：不再顯示。 */
   stripNoticeSeen?: boolean;
   onDismissStripNotice?: () => void;
@@ -737,6 +737,9 @@ function PanelPageView({ title, onBack, children }: { title: string; onBack: () 
   );
 }
 
+/** 「複製報告」的結果：lineGone＝讀者按下去時那一句已經不在畫面上（翻了頁、重新翻譯過），要回逐字稿重選。 */
+export type ReportCopyResult = 'copied' | 'lineGone';
+
 /** 「回報這一句」畫面要顯示的那一句。 */
 interface ReportTarget {
   line: LineRef;
@@ -749,12 +752,9 @@ interface ReportTarget {
 
 /** 從畫面上的 Page 找回旗子點的那一句；翻了頁、重新翻譯後找不到就是 undefined（回到逐字稿）。 */
 function reportTarget(entries: readonly PageEntry[], line: LineRef): ReportTarget | undefined {
-  const entry = entries.find((e) => e.page.pageHash === line.pageHash);
-  const transcript = entry?.page.transcript;
-  if (!entry || transcript?.state !== 'done') return undefined;
-  const text = [...transcript.text.balloons, ...transcript.text.looseText].find((t) => t.id === line.lineId);
-  if (!text) return undefined;
-  return { line, where: `${entry.heading.title} · 第 ${text.order} 句`, original: text.原文, translation: seenTranslation(transcript.translated, text) };
+  const found = findReportedLine(entries.map((e) => e.page), line);
+  if (!found.found) return undefined;
+  return { line, where: `${entries[found.pageIndex]!.heading.title} · 第 ${found.order} 句`, original: found.original, translation: found.translation };
 }
 
 /**
@@ -764,16 +764,16 @@ function reportTarget(entries: readonly PageEntry[], line: LineRef): ReportTarge
  * 讀者到 GitHub 之前可能又複製了別的東西。
  */
 function ReportLineView({ target, copy, open, notes: loadNotes, onBack }: { target: ReportTarget; onBack: () => void } & NonNullable<SidePanelProps['reportProblem']>) {
-  const [copied, setCopied] = useState<'copied' | 'failed' | undefined>(undefined);
+  const [copied, setCopied] = useState<ReportCopyResult | 'failed' | undefined>(undefined);
   // 這一句用到的 Notes Entry：跟報告用同一個挑法（reportedNotes）；讀不到就不顯示那一列，報告照樣產生。
   // 只在進到這個畫面時讀一次：換一句會用新的 key 重新掛載，而 loadNotes 每次 render 都是新的函式
   const [notes, setNotes] = useState<UsedNote[]>([]);
   useEffect(() => detach(loadNotes().then((all) => setNotes(reportedNotes(all, target.original))), '讀這一句用到的角色與用語'), []);
   const copyReport = async () => {
     try {
-      await copy(target.line);
-      setCopied('copied');
-      return true;
+      const result = await copy(target.line);
+      setCopied(result);
+      return result === 'copied';
     } catch (e) {
       console.warn('copy problem report failed', e);
       setCopied('failed');
@@ -838,6 +838,16 @@ function ReportLineView({ target, copy, open, notes: loadNotes, onBack }: { targ
                 </Button>
                 <Button variant="ghost" onClick={open}>
                   打開回報表單
+                </Button>
+              </div>
+            </Callout>
+          )}
+          {copied === 'lineGone' && (
+            <Callout role="alert" class="naru-callout--stack">
+              <p>那一句已經不在畫面上，請回逐字稿重選。</p>
+              <div class="naru-row">
+                <Button variant="ghost" onClick={onBack}>
+                  回到逐字稿
                 </Button>
               </div>
             </Callout>

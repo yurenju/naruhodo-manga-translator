@@ -299,7 +299,7 @@ export function Transcript({ text, translated, show, hoveredId, onHover, onRepor
 }
 
 /**
- * 每句右上角的旗子（回報這一句的設計稿 A）：滑過那句或 focus 到旗子時才出現，hover、focus 時上方有「回報翻譯問題」的提示。
+ * 每句右上角的旗子（回報這一句的設計稿 A）：滑過那句或 focus 在那句裡面時才出現，hover、focus 時上方有「回報翻譯問題」的提示。
  * 提示是 CSS 用 data-tip 畫的，不放進 DOM 文字：逐字稿那一行的文字只有原文與譯文。
  */
 function ReportFlag({ onClick }: { onClick: () => void }) {

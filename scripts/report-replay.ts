@@ -12,12 +12,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { CLAUDE_MODEL, COMPATIBLE_PROMPT_VERSIONS, PROMPT_VERSION } from '../src/shared/claude-request.ts';
-import { readProblemReport, replayInput, type ReportedLine } from '../src/shared/read-problem-report.ts';
+import { readProblemReport, replayConditionNotes, replayInput, type ReadReportOk } from '../src/shared/read-problem-report.ts';
 import { createClaudeTranslator } from '../src/offscreen/claude-translator.ts';
+import { nodeClaudeDeps } from '../src/testing/node-claude.ts';
 import { readTestApiKey } from '../src/testing/test-api-key.ts';
+import { DEFAULT_TIMES } from '../src/testing/translation-regression.ts';
 import { OP_ENV_FILE, opEnvProblem, runWithOp } from './with-op.ts';
 
-const DEFAULT_TIMES = 10;
 const USAGE = '用法：npm run report:replay -- <Discussion 編號> [--times N]\n　　　npm run report:replay -- --file <報告檔> [--times N]';
 
 function fail(message: string, code = 1): never {
@@ -35,7 +36,7 @@ function discussionBody(number: number): string {
 }
 
 /** 報告的模型或 promptVersion 跟現在不同時，重現的條件已經不一樣。 */
-function versionWarnings(line: ReportedLine): string[] {
+function versionWarnings(line: ReadReportOk): string[] {
   const warnings: string[] = [];
   if (line.model === undefined) warnings.push(`報告裡沒有模型（那一頁沒翻譯）；現在用 ${CLAUDE_MODEL}`);
   else if (line.model !== CLAUDE_MODEL) warnings.push(`報告的模型是 ${line.model}，現在是 ${CLAUDE_MODEL}`);
@@ -47,13 +48,8 @@ function versionWarnings(line: ReportedLine): string[] {
   return warnings;
 }
 
-async function replay(line: ReportedLine, times: number, apiKey: string): Promise<void> {
-  const translator = createClaudeTranslator({
-    apiKey,
-    fetch: (url, init) => fetch(url, init),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    now: () => performance.now(),
-  });
+async function replay(line: ReadReportOk, times: number, apiKey: string): Promise<void> {
+  const translator = createClaudeTranslator(nodeClaudeDeps(apiKey));
   const input = replayInput(line);
   let cost = 0;
   for (let i = 1; i <= times; i++) {
@@ -94,6 +90,7 @@ async function main(): Promise<void> {
   console.log(`原文：${report.original}`);
   console.log(`Notes Entry：${report.notes.length ? report.notes.map((n) => `${n.原文} → ${n.譯文}`).join('、') : '（這一句沒有用到）'}`);
   for (const warning of versionWarnings(report)) console.warn(`⚠ ${warning}`);
+  for (const note of replayConditionNotes(report)) console.warn(`⚠ ${note}`);
   console.log(`\n用 ${CLAUDE_MODEL}、${PROMPT_VERSION} 重翻 ${times} 次：`);
   await replay(report, times, apiKey);
 }

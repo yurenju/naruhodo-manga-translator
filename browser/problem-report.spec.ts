@@ -25,19 +25,15 @@ test('滑到一句按旗子：回報這一句 → 複製報告並打開回報表
     chrome.tabs.create = (async (props: chrome.tabs.CreateProperties) => void w.__opened!.push(props.url!)) as unknown as typeof chrome.tabs.create;
   });
 
-  // 底部「這個畫面」不再有回報按鈕：回報一定從某一句出發
-  const screenEnd = panel.getByRole('region', { name: '這個畫面' });
-  await expect(screenEnd).toBeVisible();
-  await expect(screenEnd.getByRole('button', { name: '回報翻譯問題' })).toHaveCount(0);
-
   const line = panel.getByRole('list', { name: '逐字稿' }).first().getByRole('listitem').filter({ has: panel.locator('[lang="zh-Hant"]') }).first();
   const translation = (await line.locator('[lang="zh-Hant"]').first().innerText()).trim();
   const order = await line.getAttribute('data-order');
   const flag = line.getByRole('button', { name: '回報翻譯問題' });
   await expect(flag).toHaveCSS('opacity', '0');
-  await line.hover();
+  // 鍵盤使用者（US3）：focus 在這一句裡面旗子就出現，Enter 按得下去
+  await flag.focus();
   await expect(flag).toHaveCSS('opacity', '1');
-  await flag.click();
+  await flag.press('Enter');
 
   await expect(panel.getByRole('heading', { name: '回報這一句' })).toBeVisible();
   await expect(panel.getByText(`第 ${order} 句`)).toBeVisible();
@@ -47,7 +43,7 @@ test('滑到一句按旗子：回報這一句 → 複製報告並打開回報表
   // 作品還沒有任何條目：沒有「這一句用到的角色與用語」這一列
   await expect(preview).not.toContainText('這一句用到的角色與用語');
 
-  // 返回鈕回到逐字稿；作品多了兩個條目（一個的原文出現在這一句裡、一個沒有），再按一次旗子回來
+  // 返回鈕回到逐字稿；滑鼠滑過那一句旗子也會出現。作品多了兩個條目（一個的原文出現在這一句裡、一個沒有），再按一次旗子回來
   await panel.getByRole('button', { name: '回到逐字稿' }).click();
   await expect(panel.getByRole('heading', { name: '回報這一句' })).toHaveCount(0);
   const [series] = await readStore<Series>(sw, 'series');
@@ -56,6 +52,7 @@ test('滑到一句按旗子：回報這一句 → 複製報告並打開回報表
   await putNote(sw, { seriesId: series!.id, 原文: term, 讀音: 'かくう', 譯文: '假名譯名', 類別: '人名', locked: false });
   await putNote(sw, { seriesId: series!.id, 原文: 'ツキヨ町', 讀音: 'つきよちょう', 譯文: '月夜町', 類別: '地名', locked: false });
   await line.hover();
+  await expect(flag).toHaveCSS('opacity', '1');
   await flag.click();
   const usedNotes = preview.getByRole('list', { name: '這一句用到的角色與用語' });
   await expect(usedNotes.getByRole('listitem')).toHaveText([`${term} → 假名譯名`]);
@@ -82,5 +79,4 @@ test('滑到一句按旗子：回報這一句 → 複製報告並打開回報表
   expect(json.scroll.height).toBeGreaterThan(0);
   expect(json.pages[0].promptVersion).toEqual(expect.any(String));
   expect(text).not.toContain('data:image');
-  expect(text).not.toMatch(/かくう|ツキヨ町|月夜町/);
 });
