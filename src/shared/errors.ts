@@ -77,8 +77,9 @@ export function reportUnexpected(ctx: TraceContext, e: unknown, label: string): 
  * 每個 context 的入口最先呼叫：註冊 error 與 unhandledrejection，沒人接的錯誤交給 reportUnexpected；
  * 之後這個 realm 裡 detach 的失敗也標上 ctx。target 預設是這個 realm 的全域物件（self／window），測試才換掉。
  * content script 跑在 isolated world，Chrome 只把同一個 world 的錯誤事件派給它，不會收到頁面自己的錯誤。
+ * 預設值要轉型：Worker 也會 import 這個檔案（為了 ignoreFailure），Workers 的型別裡 globalThis 不是 EventTarget。
  */
-export function installErrorBoundary(ctx: TraceContext, target: EventTarget = globalThis): void {
+export function installErrorBoundary(ctx: TraceContext, target: EventTarget = globalThis as EventTarget): void {
   boundary = ctx;
   target.addEventListener('error', (event) => {
     const { error, message } = event as ErrorEvent;

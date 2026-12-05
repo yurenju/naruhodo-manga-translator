@@ -6,6 +6,7 @@
 import { SYNTHETIC_GROUND_TRUTH } from '../../src/background/synthetic-ground-truth.ts';
 import { createClaudeTranslator } from '../../src/offscreen/claude-translator.ts';
 import { BilledFailure } from '../../src/shared/claude-request.ts';
+import { ignoreFailure } from '../../src/shared/errors.ts';
 import { createFakeTranslator } from '../../src/shared/fake-translator.ts';
 import { isPracticeSpreadPage, type PracticeSpreadText } from '../../src/shared/practice-spread.ts';
 import { stripPages, stripPagesAdded } from '../../src/shared/strip.ts';
@@ -86,7 +87,7 @@ function parseEmail(value: unknown): string | undefined {
 }
 
 /** request 的 JSON body；不是 JSON 就是 undefined（各端點再當成格式不符）。 */
-const jsonBody = (request: Request): Promise<unknown> => request.json().catch(() => undefined);
+const jsonBody = (request: Request): Promise<unknown> => ignoreFailure(request.json(), '後面的驗證會擋');
 
 const field = (body: unknown, key: string): unknown => (typeof body === 'object' && body !== null ? (body as Record<string, unknown>)[key] : undefined);
 
@@ -476,11 +477,25 @@ async function handle(request: Request, env: Env): Promise<Response> {
   return route({ request: limited, env, now: Date.now() });
 }
 
+/**
+ * 最外層的錯誤邊界：route 丟出沒人接的例外時，Cloudflare 會回它自己的錯誤頁、沒有 CORS 標頭，外掛只看得到網路錯誤。
+ * 這裡接住、印進 Workers Logs（`npm run prod:logs` 查得到），回一般的 500 HostedError。
+ * 不加 HostedErrorReason：沒有接收端要依它分支，舊版外掛遇到不認識的 reason 會怎樣也還沒確認（spec #348）。
+ */
+async function handleOrFail(request: Request, env: Env): Promise<Response> {
+  try {
+    return await handle(request, env);
+  } catch (e) {
+    console.error(`${request.method} ${new URL(request.url).pathname} 非預期的例外:`, e);
+    return error(500, '伺服器發生非預期的錯誤');
+  }
+}
+
 export default {
   async fetch(request, env) {
     const cors = corsHeaders(request.headers.get('origin'));
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    const response = await handle(request, env);
+    const response = await handleOrFail(request, env);
     if (Object.keys(cors).length === 0) return response;
     const withCors = new Response(response.body, response);
     for (const [name, value] of Object.entries(cors)) withCors.headers.set(name, value);

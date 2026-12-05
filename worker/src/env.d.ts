@@ -2,6 +2,8 @@
 declare const __FAKE_ANTHROPIC__: boolean;
 /** 同上：env.test 是 true，Paddle API 換成 paddle.ts 的假實作。 */
 declare const __FAKE_PADDLE__: boolean;
+/** src/shared/trace.ts 用的；Worker 一律 false，debug-trace.ts 不會打包進 Worker（src/shared/errors.ts 會 import 到）。 */
+declare const __DEBUG__: boolean;
 
 declare namespace Cloudflare {
   interface Env {
