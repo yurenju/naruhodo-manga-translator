@@ -102,6 +102,7 @@ export function detach(p: Promise<unknown>, label: string): void {
  * 明確忽略失敗：失敗時拿到 undefined，永遠不會 reject。reason 寫為什麼可以忽略；runtime 用不到它，
  * 是給 review 看、給 grep 找的。
  */
+// oxlint-disable-next-line eslint/no-unused-vars -- reason 只給 review 與 grep 看，runtime 不用
 export function ignoreFailure<T>(p: Promise<T>, _reason: string): Promise<T | undefined> {
   return p.catch(() => undefined);
 }
