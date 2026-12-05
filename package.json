@@ -29,6 +29,7 @@
     "record:ocr": "npm run build:e2e && playwright test --config playwright.record.config.ts",
     "smoke": "node scripts/with-op.ts npm run smoke:run",
     "smoke:run": "vitest run --config vitest.smoke.config.ts && npm run build:e2e && playwright test --config playwright.smoke.config.ts",
+    "smoke:regressions": "node scripts/with-op.ts node node_modules/vitest/vitest.mjs run --config vitest.smoke.config.ts src/offscreen/translation-regressions.smoke.ts",
     "report:replay": "node scripts/report-replay.ts",
     "worker:dev": "node scripts/with-op.ts node scripts/worker-dev.ts",
     "prod:connect": "node scripts/prod-connect.ts",

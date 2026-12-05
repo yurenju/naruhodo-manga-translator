@@ -40,6 +40,8 @@ Done means the CI `browser` job is green: before reporting a PR done (or marking
 
 `npm run smoke` and `npm run worker:dev` (the local Worker on `env.dev`, real Anthropic and Paddle sandbox) run under `op run` (`scripts/with-op.ts`): the 1Password CLI resolves the key once when the command starts, puts it in `NARUHODO_ANTHROPIC_KEY` for every process underneath, and it is gone when the command ends. The key is never written to disk: not in `~/.config`, not in `worker/.dev.vars`, not in a temporary file. The local Worker gets it as `CLAUDE_API_KEY` in its environment; `env.dev`'s `secrets.required` in `worker/wrangler.jsonc` is what makes wrangler read secrets from the environment.
 
+The translation regression suite (`src/offscreen/translation-regressions.smoke.ts`) is part of `npm run smoke`: one rewritten case per fixed Translation Report, each re-translated 10 times and passing at 9 (`src/testing/translation-regression.ts`, unit-tested with a fake translator). `npm run smoke:regressions` runs only that file (add `-- -t "<case name>"` for one case).
+
 `npm run report:replay -- <Discussion number>` (`scripts/report-replay.ts`) re-translates the Line a Problem Report names, 10 times by default (`--times N`; `--file <path>` reads a report from disk instead): it parses the report first and goes through `op run` only when the report has the Line's text, so an old report fails without asking for the key.
 
 Each run asks for 1Password approval once. That prompt is on purpose: it is how the developer sees that an agent is spending the key. An agent runs these commands only when the developer is there to approve; a denied or timed-out approval fails the command, it does not skip.
