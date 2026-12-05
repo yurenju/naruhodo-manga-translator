@@ -190,6 +190,8 @@ export interface TranscriptProps {
   hoveredId: string | undefined;
   /** 滑過這行（null＝離開）→ 頁面上那句高亮。 */
   onHover: (lineId: string | null) => void;
+  /** 每句右上角的旗子「回報翻譯問題」（Problem Report）；沒給就沒有旗子（網站上的展示）。 */
+  onReport?: (lineId: string) => void;
 }
 
 /**
@@ -197,7 +199,7 @@ export interface TranscriptProps {
  * 框外文字裡無法辨識的段收到這頁最後的收合列（U17，規則在 transcript-rows.ts）；每頁從收起開始。
  * 編號直接顯示閱讀順序（order），行被收走也不會重編，跟頁面上的編號一致（U10）。
  */
-export function Transcript({ text, translated, show, hoveredId, onHover }: TranscriptProps) {
+export function Transcript({ text, translated, show, hoveredId, onHover, onReport }: TranscriptProps) {
   const { ruby: showRuby, translationOnly, hideTranslation } = show;
   const [expanded, setExpanded] = useState(false);
   const [word, setWord] = useState<HoveredWord>();
@@ -262,6 +264,7 @@ export function Transcript({ text, translated, show, hoveredId, onHover }: Trans
           ) : (
             <span class="untranslated">未翻譯</span>
           ))}
+        {onReport && <ReportFlag onClick={() => onReport(line.id)} />}
       </li>
     );
   };
@@ -288,10 +291,25 @@ export function Transcript({ text, translated, show, hoveredId, onHover }: Trans
           <ol id={foldedId} aria-label="無法辨識的框外文字">
             {rows.revealed.map(renderLine)}
           </ol>
-          {expanded && <p class="transcript-fold__hint">這裡面有該翻的字？可以用最下面的「回報翻譯問題」告訴我們。</p>}
+          {expanded && onReport && <p class="transcript-fold__hint">這裡面有該翻的字？滑到那一段，按右上角的旗子告訴我們。</p>}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 每句右上角的旗子（回報這一句的設計稿 A）：滑過那句或 focus 在那句裡面時才出現，hover、focus 時上方有「回報翻譯問題」的提示。
+ * 提示是 CSS 用 data-tip 畫的，不放進 DOM 文字：逐字稿那一行的文字只有原文與譯文。
+ */
+function ReportFlag({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" class="report-flag" aria-label="回報翻譯問題" data-tip="回報翻譯問題" onClick={onClick}>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 14V2.5" />
+        <path d="M3.5 3h8l-1.8 3 1.8 3h-8" />
+      </svg>
+    </button>
   );
 }
 

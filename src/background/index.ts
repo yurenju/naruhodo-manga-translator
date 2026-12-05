@@ -528,7 +528,8 @@ const backupRepo = indexedDbBackupRepo();
 const backup = createBackup({ repo: backupRepo, updateNotes: (seriesId, change) => transcriber.updateNotes(seriesId, change), now: () => Date.now() });
 
 /**
- * Problem Report（GLOSSARY）裡 side panel 拿不到的：網址（只留 origin＋path）、縮放、畫面大小與捲動位置、快取裡這幾頁的紀錄。
+ * Problem Report（GLOSSARY）裡 side panel 拿不到的：網址（只留 origin＋path）、縮放、畫面大小與捲動位置、快取裡這幾頁的紀錄、
+ * 這部作品的 Series Notes。
  * 每一項都是盡量拿：拿不到（content script 已經不在、分頁關了）就省略，報告照樣產生。
  */
 async function problemReportContext(tabId: number): Promise<ProblemReportContext> {
@@ -543,6 +544,8 @@ async function problemReportContext(tabId: number): Promise<ProblemReportContext
     optional(chrome.tabs.sendMessage<Message, ProblemReportView>(tabId, { type: 'content:problemReportView' })),
     optional(activation.getSeriesId(tabId)),
   ]);
+  // 整份 Series Notes：報告與「回報這一句」的預覽只挑原文出現在那一句裡的、只留原文與譯名（problem-report.ts 的 reportedNotes）
+  const notes = seriesId === undefined ? undefined : (await optional(notesStore.load(seriesId)))?.entries;
   const cached = seriesId === undefined ? [] : await Promise.all(
     transcriber.get(tabId).map(async (page): Promise<CachedPageInfo | undefined> => {
       const entry = await optional(page.stripes ? pageCache.findLong(seriesId, page.stripes) : pageCache.find(seriesId, page.pageHash));
@@ -554,6 +557,7 @@ async function problemReportContext(tabId: number): Promise<ProblemReportContext
     zoom,
     view,
     pages: cached.filter((c) => c !== undefined),
+    notes,
   };
 }
 

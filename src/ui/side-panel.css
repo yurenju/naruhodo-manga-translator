@@ -104,6 +104,26 @@
 :where(.naru-side-panel) .transcript li:has(> .original.with-ruby:first-child)::before { top: 13px; }
 :where(.naru-side-panel) .transcript li.hl { background: var(--naru-accent-weak); }
 :where(.naru-side-panel) .transcript li.hl::before { background: var(--naru-brand); color: var(--naru-ink); }
+/*
+ * 每句右上角的旗子（回報這一句的設計稿 A）：滑過那句、或鍵盤 focus 在那句裡面（旗子或「顯示譯文」）時才出現；
+ * 白底小陰影蓋在文字上面，出現時文字不跳。提示（data-tip）在旗子上方，hover 或 focus 旗子時出現。
+ */
+:where(.naru-side-panel) .report-flag {
+  position: absolute; top: 6px; right: 6px; width: 32px; height: 32px;
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--naru-radius-sm);
+  background: var(--naru-surface); color: var(--naru-ink-2); box-shadow: var(--naru-shadow-1); cursor: pointer;
+  opacity: 0;
+}
+:where(.naru-side-panel) .transcript li:is(:hover, :focus-within) .report-flag { opacity: 1; }
+:where(.naru-side-panel) .report-flag:hover { color: var(--naru-ink); }
+:where(.naru-side-panel) .report-flag:focus-visible { outline: 2px solid var(--naru-ink); outline-offset: 2px; }
+:where(.naru-side-panel) .report-flag::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0;
+  padding: 4px 8px; border-radius: var(--naru-radius-sm); white-space: nowrap; pointer-events: none;
+  font-size: var(--naru-text-caption); line-height: 1.5; color: var(--naru-tooltip-ink); background: var(--naru-tooltip-bg); box-shadow: var(--naru-shadow-2);
+  visibility: hidden;
+}
+:where(.naru-side-panel) .report-flag:is(:hover, :focus-visible)::after { visibility: visible; }
 :where(.naru-side-panel) .original { font-size: var(--naru-text-ja); line-height: 1.6; }
 /* 加上讀音時行高放大，ルビ才不會壓到上一行 */
 :where(.naru-side-panel) .original.with-ruby { line-height: 2; }
@@ -224,7 +244,7 @@
 
 /*
  * 逐字稿最下面的「這個畫面」（按鈕放置方案）：秒數、平常的剩餘頁數、條漫計頁合成一塊淺底的資訊；
- * 下面「回報翻譯問題」「重新翻譯」並排、一樣寬，扣多少的小字在按鈕列下面
+ * 下面是「重新翻譯」，扣多少的小字在按鈕下面（回報翻譯問題改在每一句的旗子）
  */
 :where(.naru-side-panel) .screen-end {
   display: flex; flex-direction: column; gap: 10px;
@@ -241,16 +261,39 @@
 :where(.naru-side-panel) .screen-end__actions { display: flex; flex-wrap: wrap; gap: var(--naru-space-2); }
 :where(.naru-side-panel) .screen-end__actions > * { flex: 1 1 0; min-width: 0; }
 :where(.naru-side-panel) .screen-end__actions .naru-btn { width: 100%; }
-/* 「報告已複製」的說明展開時佔滿一整行，「重新翻譯」換到下一行 */
-:where(.naru-side-panel) .screen-end__actions > .report-problem:has(.naru-callout) { flex-basis: 100%; }
-:where(.naru-side-panel) .screen-end__actions .naru-callout .naru-btn { width: auto; }
 /* 重翻要扣多少：按鈕下面的小字（不另外確認） */
 :where(.naru-side-panel) .charge-note { flex-basis: 100%; font-size: var(--naru-text-caption); line-height: 1.5; color: var(--naru-ink-3); }
 :where(.naru-side-panel) .naru-callout--warn .charge-note { color: inherit; }
 
-/* 「回報翻譯問題」（Problem Report），在「這個畫面」區塊裡 */
-:where(.naru-side-panel) .report-problem p { margin: 0; }
-:where(.naru-side-panel) .report-problem .naru-callout { margin: 0; }
+/*
+ * 「回報這一句」（Problem Report；設計稿「按下旗子之後」）：整個取代逐字稿，頂部「←」＋標題＋右邊的頁與句。
+ * 主要按鈕與小字貼在最下面。
+ */
+:where(.naru-side-panel) .report-line { display: flex; flex-direction: column; gap: var(--naru-space-4); }
+:where(.naru-side-panel) .report-line__header { padding-bottom: var(--naru-space-2); border-bottom: 1px solid var(--naru-line); }
+:where(.naru-side-panel) .report-line__where { margin-left: auto; font-size: var(--naru-text-caption); color: var(--naru-ink-3); white-space: nowrap; }
+:where(.naru-side-panel) .report-line__lead { margin: 0; line-height: 1.6; }
+:where(.naru-side-panel) .report-line__preview {
+  display: flex; flex-direction: column; gap: 10px; padding: var(--naru-space-3);
+  border-radius: var(--naru-radius-md); background: var(--naru-surface-2);
+}
+:where(.naru-side-panel) .report-line__preview > div { display: flex; flex-direction: column; gap: 2px; }
+:where(.naru-side-panel) .report-line__key { font-size: var(--naru-text-caption); font-weight: 700; color: var(--naru-ink-2); }
+:where(.naru-side-panel) .report-line__original { font-family: var(--naru-font-ja); font-size: var(--naru-text-ja); line-height: 1.6; color: var(--naru-ink); }
+:where(.naru-side-panel) .report-line__translation { line-height: 1.5; color: var(--naru-ink); }
+:where(.naru-side-panel) .report-line__none { color: var(--naru-ink-3); }
+:where(.naru-side-panel) .report-line__notes { display: flex; flex-direction: column; gap: var(--naru-space-1); margin: 2px 0 0; padding: 0; list-style: none; font-size: var(--naru-text-small); }
+:where(.naru-side-panel) .report-line__more {
+  margin: 0; padding-top: var(--naru-space-2); border-top: 1px solid var(--naru-line);
+  font-size: var(--naru-text-caption); line-height: 1.5; color: var(--naru-ink-2);
+}
+:where(.naru-side-panel) .report-line__actions {
+  display: flex; flex-direction: column; gap: var(--naru-space-2);
+  margin-top: auto; padding: 14px 0 var(--naru-space-3); border-top: 1px solid var(--naru-line);
+}
+:where(.naru-side-panel) .report-line__actions p { margin: 0; }
+:where(.naru-side-panel) .report-line__actions .naru-callout { margin: 0; }
+:where(.naru-side-panel) .report-line__note { font-size: var(--naru-text-caption); line-height: 1.5; color: var(--naru-ink-3); }
 
 /* 底部固定列（#77；按鈕放置方案）：有事才出現。任何寬度都不撐出水平捲軸——每個彈性子項都要 min-width: 0 才縮得下去 */
 :where(.naru-side-panel) footer {

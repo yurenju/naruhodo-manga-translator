@@ -10,11 +10,13 @@ import type { LineRef, ModelStatus, PageView, StripStatus } from '../shared/mess
 import { megabytes } from '../shared/model-download.ts';
 import type { PageMode } from '../shared/page-mode.ts';
 import { detach } from '../shared/errors.ts';
+import { findReportedLine, reportedNotes } from '../shared/problem-report.ts';
 import { loadPunctuationFont } from '../shared/punctuation-face.ts';
 import type { StaleReason } from '../shared/series-notes.ts';
 import { currentDisplay, lineDisplay, type LineDisplay, type TranscriptDisplay } from '../shared/transcript-display.ts';
 import { DEFAULT_DISPLAY_SETTINGS, type DisplaySettings } from '../shared/display-settings.ts';
 import type { TranslationMode } from '../shared/translation-mode.ts';
+import type { UsedNote } from '../shared/translator.ts';
 import { Button, Callout, PageHeader, SegmentedControl, type SegmentOption } from './components.tsx';
 import type { ConsentState } from '../shared/data-consent.ts';
 import { ConsentDisclosure } from './data-flow.tsx';
@@ -162,12 +164,15 @@ function PageItem({
   onRetranslate,
   staleCharge,
   sync,
+  onReport,
 }: {
   entry: PageEntry;
   onRetry: () => void;
   onRetranslate: () => void;
   staleCharge: Charge;
   sync: TranscriptSync;
+  /** 某一句的旗子：進到「回報這一句」。 */
+  onReport: ((line: LineRef) => void) | undefined;
 }) {
   const { transcript } = page;
   const { lines, hovered, onLineHover } = sync;
@@ -210,6 +215,7 @@ function PageItem({
           show={lines}
           hoveredId={hovered?.pageHash === page.pageHash ? hovered.lineId : undefined}
           onHover={(lineId) => onLineHover(lineId === null ? null : { pageHash: page.pageHash, lineId })}
+          onReport={onReport && ((lineId) => onReport({ pageHash: page.pageHash, lineId }))}
         />
       )}
     </li>
@@ -377,17 +383,15 @@ function PanelFooter({ footer, onTranslate, onViewPlans }: { footer: FooterView;
 
 /**
  * 逐字稿最下面的「這個畫面」（按鈕放置方案）：秒數（自備金鑰加模型、費用）、平常的剩餘頁數、條漫計頁合成一塊資訊，
- * 下面「回報翻譯問題」「重新翻譯」並排。「重新翻譯」會從辨識整個重來、扣頁，平常很少用，所以不放固定列；
- * 扣多少寫在按鈕列下面的小字，不另外確認。
+ * 下面是「重新翻譯」（回報翻譯問題改在每一句的旗子）。「重新翻譯」會從辨識整個重來、扣頁，平常很少用，所以不放固定列；
+ * 扣多少寫在按鈕下面的小字，不另外確認。
  */
 function ScreenEnd({
   end,
-  report,
   onRetranslate,
   onViewPlans,
 }: {
   end: EndView;
-  report: ComponentChildren;
   onRetranslate: () => void;
   onViewPlans: (() => void) | undefined;
 }) {
@@ -412,14 +416,11 @@ function ScreenEnd({
           )}
         </div>
       )}
-      {(end.report || retranslate) && (
+      {retranslate && (
         <div class="screen-end__actions">
-          {end.report && report}
-          {retranslate && (
-            <Button variant="secondary" onClick={onRetranslate} disabled={retranslate.disabled} aria-describedby={retranslate.note && noteId}>
-              重新翻譯
-            </Button>
-          )}
+          <Button variant="secondary" onClick={onRetranslate} disabled={retranslate.disabled} aria-describedby={retranslate.note && noteId}>
+            重新翻譯
+          </Button>
         </div>
       )}
       {retranslate?.note && (
@@ -668,10 +669,11 @@ export interface SidePanelProps {
   subscribedNotice?: BillingPeriod;
   onDismissSubscribedNotice?: () => void;
   /**
-   * 「回報翻譯問題」（Problem Report，GLOSSARY）：copy 把報告寫進剪貼簿，open 打開 Discussions 的回報表單。
-   * 沒給就不顯示按鈕（網站上的展示）。
+   * 逐字稿每一句的旗子「回報翻譯問題」（Problem Report，GLOSSARY）：copy 把那一句的報告寫進剪貼簿，open 打開 Discussions 的回報表單，
+   * notes 讀這部作品的 Series Notes（「回報這一句」預覽裡的「這一句用到的角色與用語」，只列原文出現在那一句裡的）。
+   * 沒給就沒有旗子（網站上的展示）。
    */
-  reportProblem?: { copy: () => Promise<void>; open: () => void };
+  reportProblem?: { copy: (line: LineRef) => Promise<ReportCopyResult>; open: () => void; notes: () => Promise<readonly UsedNote[] | undefined> };
   /** 條漫計頁的說明按過「知道了」（U14）：不再顯示。 */
   stripNoticeSeen?: boolean;
   onDismissStripNotice?: () => void;
@@ -735,17 +737,43 @@ function PanelPageView({ title, onBack, children }: { title: string; onBack: () 
   );
 }
 
+/** 「複製報告」的結果：lineGone＝讀者按下去時那一句已經不在畫面上（翻了頁、重新翻譯過），要回逐字稿重選。 */
+export type ReportCopyResult = 'copied' | 'lineGone';
+
+/** 「回報這一句」畫面要顯示的那一句。 */
+interface ReportTarget {
+  line: LineRef;
+  /** 右上角的「右頁 · 第 3 句」。 */
+  where: string;
+  original: string;
+  /** 讀者畫面上的譯文（shared/problem-report.ts 的 seenTranslation）；null＝沒有譯文。 */
+  translation: string | null;
+}
+
+/** 從畫面上的 Page 找回旗子點的那一句；翻了頁、重新翻譯後找不到就是 undefined（回到逐字稿）。 */
+function reportTarget(entries: readonly PageEntry[], line: LineRef): ReportTarget | undefined {
+  const found = findReportedLine(entries.map((e) => e.page), line);
+  if (!found.found) return undefined;
+  return { line, where: `${entries[found.pageIndex]!.heading.title} · 第 ${found.order} 句`, original: found.original, translation: found.translation };
+}
+
 /**
- * 逐字稿最下面的「回報翻譯問題」：先複製再開分頁（開了分頁 side panel 就失去焦點，剪貼簿寫不進去）。
- * 複製好之後留著說明與「再複製一次」：讀者到 GitHub 之前可能又複製了別的東西。
+ * 按下旗子之後的「回報這一句」（設計稿「按下旗子之後」）：說明、報告內容的預覽、「複製報告並打開回報表單」。
+ * 沒有勾選框，文字一律附上；學習模式也顯示看到的譯文。
+ * 先複製再開分頁（開了分頁 side panel 就失去焦點，剪貼簿寫不進去）。複製好之後留著說明與「再複製一次」：
+ * 讀者到 GitHub 之前可能又複製了別的東西。
  */
-function ReportProblem({ copy, open }: NonNullable<SidePanelProps['reportProblem']>) {
-  const [copied, setCopied] = useState<'copied' | 'failed' | undefined>(undefined);
+function ReportLineView({ target, copy, open, notes: loadNotes, onBack }: { target: ReportTarget; onBack: () => void } & NonNullable<SidePanelProps['reportProblem']>) {
+  const [copied, setCopied] = useState<ReportCopyResult | 'failed' | undefined>(undefined);
+  // 這一句用到的 Notes Entry：跟報告用同一個挑法（reportedNotes）；讀不到就不顯示那一列，報告照樣產生。
+  // 只在進到這個畫面時讀一次：換一句會用新的 key 重新掛載，而 loadNotes 每次 render 都是新的函式
+  const [notes, setNotes] = useState<UsedNote[]>([]);
+  useEffect(() => detach(loadNotes().then((all) => setNotes(reportedNotes(all, target.original))), '讀這一句用到的角色與用語'), []);
   const copyReport = async () => {
     try {
-      await copy();
-      setCopied('copied');
-      return true;
+      const result = await copy(target.line);
+      setCopied(result);
+      return result === 'copied';
     } catch (e) {
       console.warn('copy problem report failed', e);
       setCopied('failed');
@@ -754,36 +782,90 @@ function ReportProblem({ copy, open }: NonNullable<SidePanelProps['reportProblem
   };
   const copyThenOpen = () => detach(copyReport().then((ok) => ok && open()), '複製問題回報，再打開回報頁');
   return (
-    <section class="report-problem" aria-label="回報翻譯問題">
-      {copied === undefined && (
-        <Button variant="secondary" onClick={copyThenOpen}>
-          回報翻譯問題
-        </Button>
-      )}
-      {copied === 'copied' && (
-        <Callout role="status" class="naru-callout--stack">
-          <p>報告已複製。請貼到 GitHub 表單最下面的「報告」欄位，再用自己的話寫哪一頁、哪裡有問題。</p>
-          <div class="naru-row">
-            <Button variant="ghost" onClick={() => detach(copyReport(), '複製問題回報')}>
-              再複製一次
-            </Button>
-            <Button variant="ghost" onClick={open}>
-              打開回報表單
-            </Button>
+    <div class="naru-side-panel">
+      <main class="report-line">
+        <div class="panel-header report-line__header">
+          <Button variant="icon" aria-label="回到逐字稿" onClick={onBack}>
+            ←
+          </Button>
+          <h1 class="title">回報這一句</h1>
+          <span class="report-line__where">{target.where}</span>
+        </div>
+        <p class="report-line__lead">按下面的按鈕會複製一份報告，貼到 GitHub 的回報表單就好。報告裡有我們修這一句需要的資訊：</p>
+        <section class="report-line__preview" aria-label="報告裡的內容">
+          <div>
+            <span class="report-line__key">原文</span>
+            <span lang="ja" class="report-line__original">
+              {target.original}
+            </span>
           </div>
-        </Callout>
-      )}
-      {copied === 'failed' && (
-        <Callout role="alert" class="naru-callout--stack">
-          <p>沒辦法複製報告，請再按一次。</p>
-          <div class="naru-row">
-            <Button variant="ghost" onClick={copyThenOpen}>
-              再試一次
-            </Button>
+          <div>
+            <span class="report-line__key">你看到的譯文</span>
+            {target.translation === null ? (
+              <span class="report-line__none">沒有譯文</span>
+            ) : (
+              <span lang="zh-Hant" class="report-line__translation">
+                {target.translation}
+              </span>
+            )}
           </div>
-        </Callout>
-      )}
-    </section>
+          {notes.length > 0 && (
+            <div>
+              <span class="report-line__key">這一句用到的角色與用語</span>
+              <ul class="report-line__notes" aria-label="這一句用到的角色與用語">
+                {notes.map((n) => (
+                  <li key={n.原文}>
+                    <span lang="ja">{n.原文}</span> → {n.譯文}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p class="report-line__more">另外還有這一句在頁面上的位置，以及外掛的版本和設定。</p>
+        </section>
+        <div class="report-line__actions">
+          {copied === undefined && (
+            <Button variant="primary" onClick={copyThenOpen}>
+              複製報告並打開回報表單
+            </Button>
+          )}
+          {copied === 'copied' && (
+            <Callout role="status" class="naru-callout--stack">
+              <p>報告已複製。請貼到 GitHub 表單最下面的「報告」欄位。</p>
+              <div class="naru-row">
+                <Button variant="ghost" onClick={() => detach(copyReport(), '複製問題回報')}>
+                  再複製一次
+                </Button>
+                <Button variant="ghost" onClick={open}>
+                  打開回報表單
+                </Button>
+              </div>
+            </Callout>
+          )}
+          {copied === 'lineGone' && (
+            <Callout role="alert" class="naru-callout--stack">
+              <p>那一句已經不在畫面上，請回逐字稿重選。</p>
+              <div class="naru-row">
+                <Button variant="ghost" onClick={onBack}>
+                  回到逐字稿
+                </Button>
+              </div>
+            </Callout>
+          )}
+          {copied === 'failed' && (
+            <Callout role="alert" class="naru-callout--stack">
+              <p>沒辦法複製報告，請再按一次。</p>
+              <div class="naru-row">
+                <Button variant="ghost" onClick={copyThenOpen}>
+                  再試一次
+                </Button>
+              </div>
+            </Callout>
+          )}
+          <p class="report-line__note">請貼到表單最下面的「報告」欄位。表單送出後是公開的。</p>
+        </div>
+      </main>
+    </div>
   );
 }
 
@@ -792,6 +874,8 @@ export function SidePanel(props: SidePanelProps) {
   const saved = props.transcriptDisplay;
   const display = currentDisplay(pageMode, saved);
   const [page, setPage] = useState<PanelPage | undefined>(undefined);
+  // 旗子點的那一句（「回報這一句」畫面）；undefined＝逐字稿
+  const [reporting, setReporting] = useState<LineRef | undefined>(undefined);
   const turn = useRef<PageTurn>({ hashes: [], turn: 0 });
   // 逐字稿譯文的標點字型（side-panel.css 的 .translation）；外掛、產品網站的展示都 render 這個元件，所以在這裡載入
   useEffect(() => detach(loadPunctuationFont(), '載入譯文的標點字型'), []);
@@ -801,6 +885,12 @@ export function SidePanel(props: SidePanelProps) {
   useEffect(() => {
     if (!running && onSeriesPage) setPage(undefined);
   }, [running, onSeriesPage]);
+  // 回報的那一句不在畫面上了（翻頁、重新翻譯、停止）：回到逐字稿
+  const view = sidePanelView(pages, access.mode);
+  const target = running && reporting && props.reportProblem ? reportTarget(view.pages, reporting) : undefined;
+  useEffect(() => {
+    if (reporting && !target) setReporting(undefined);
+  }, [reporting, target]);
 
   const close = () => setPage(undefined);
   const screen = sidePanelScreen({ setupComplete: props.setupComplete ?? true, page: !running && onSeriesPage ? undefined : page });
@@ -911,8 +1001,8 @@ export function SidePanel(props: SidePanelProps) {
         </main>
       </div>
     );
+  if (target && props.reportProblem) return <ReportLineView key={`${target.line.pageHash}/${target.line.lineId}`} target={target} {...props.reportProblem} onBack={() => setReporting(undefined)} />;
   const translate = () => onTranslate();
-  const view = sidePanelView(pages, access.mode);
   // 沒登入、沒 key、還沒同意時按了也送不出去：不放「翻譯此頁」，由上面的設定提示帶路
   const layout = panelLayout({ pages, access, translatable: canTranslate(access, consent === 'agreed'), quota: props.quota, strip, modelStatus });
   const staleCharge = chargeNote(access, props.quota, strip !== undefined, 1);
@@ -943,16 +1033,13 @@ export function SidePanel(props: SidePanelProps) {
               onRetranslate={() => onTranslate(entry.page.pageHash)}
               staleCharge={staleCharge}
               sync={sync}
+              onReport={props.reportProblem && setReporting}
             />
           ))}
         </ul>
         {layout.end && (
           <ScreenEnd
             end={layout.end}
-            report={
-              // 翻頁、換了畫面上的 Page：「報告已複製」是上一個畫面的，回到按鈕
-              props.reportProblem && <ReportProblem key={done.map((p) => p.pageHash).join()} {...props.reportProblem} />
-            }
             onRetranslate={props.onRetranslate}
             onViewPlans={props.onViewPlans}
           />

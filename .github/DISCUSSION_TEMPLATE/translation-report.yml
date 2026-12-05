@@ -1,14 +1,14 @@
 # 「Translation Report」分類的表單。檔名要跟分類的 slug 一樣（src/ui/links.ts 的 PROBLEM_REPORT_CATEGORY），
-# GitHub 只讀 main 上的這個檔。side panel 的「回報翻譯問題」把 Problem Report 複製到剪貼簿後打開這裡。
-# 報告只有除錯用的數字，沒有對白：哪一頁、哪裡有問題由讀者自己寫。
+# GitHub 只讀 main 上的這個檔。讀者在 side panel 逐字稿某一句按旗子「回報翻譯問題」，把 Problem Report 複製到剪貼簿後打開這裡。
+# 報告附上被回報那一句的原文、讀者看到的譯文與那一句用到的角色與用語（JSON 的 reportedLine），其他都是除錯用的數字，沒有其他句子的文字。
 title: '[翻譯問題] '
 body:
   - type: markdown
     attributes:
       value: |
-        謝謝你回報！按下外掛的「回報翻譯問題」後，**報告已經複製到剪貼簿**了，請貼到最下面的「報告」欄位。
+        謝謝你回報！在外掛側邊欄的某一句按下旗子、再按「複製報告並打開回報表單」後，**報告已經複製到剪貼簿**了，請貼到最下面的「報告」欄位。
 
-        報告是給開發者除錯用的：每一句在頁面上的位置、辨識的數字、頁面網址和外掛的設定，**沒有對白、譯文，也沒有圖片**。所以請在下面用你自己的話告訴我們是哪一頁、哪裡有問題。
+        報告裡有**你回報的那一句的原文、你看到的譯文，和這一句用到的角色與用語**，以及給開發者除錯用的數字：每一句在頁面上的位置、辨識的數字、頁面網址和外掛的設定。**沒有其他句子的文字，也沒有圖片**。請在下面用你自己的話告訴我們哪裡有問題。
 
         **送出後這篇討論是公開的。**
   - type: dropdown
@@ -27,16 +27,14 @@ body:
   - type: textarea
     id: where
     attributes:
-      label: 哪一頁、哪個位置
-      description: 照側邊欄由上往下數是第幾頁，再說是頁面上哪個位置。
-      placeholder: 第 2 頁，右上角的對話框
-    validations:
-      required: true
+      label: 哪一頁、哪個位置（選填）
+      description: 報告已經寫了你回報的是哪一句。問題不只在那一句時（例如框的位置、排版），再補充是頁面上哪個位置。
+      placeholder: 同一頁右上角的對話框也一樣
   - type: textarea
     id: expected
     attributes:
       label: 哪裡怪、應該是什麼
-      description: 例如讀錯或翻錯成什麼、你覺得應該是什麼，或是畫面哪裡看起來怪。引用原文時只寫有問題的那一句就好。
+      description: 那一句的原文和你看到的譯文報告裡都有了，寫你覺得哪裡不對、應該是什麼就好。
   - type: textarea
     id: report
     attributes:
