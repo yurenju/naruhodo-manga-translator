@@ -25,8 +25,8 @@ import type { NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, Translat
 
 export { CLAUDE_MODEL, PROMPT_VERSION, costUsd, type ApiUsage } from '../shared/claude-request.ts';
 
-const API_URL = 'https://api.anthropic.com/v1/messages';
-const API_VERSION = '2026-10-21';
+export const API_URL = 'https://api.anthropic.com/v1/messages';
+export const API_VERSION = '2026-10-21';
 /** spec 第 3.4 節：429 最多重試 3 次。529／5xx 同樣處理。 */
 const MAX_RETRIES = 3;
 
