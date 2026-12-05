@@ -1,0 +1,100 @@
+/**
+ * 把 Problem Report 回報的那一句重翻 N 次（#362）：`/fix-translation-report` 的回饋迴圈，看這個錯出現得多頻繁。
+ *   npm run report:replay -- <Discussion 編號> [--times 10]
+ *   npm run report:replay -- --file <報告檔> [--times 10]     （本機的報告，例如還沒貼到 Discussion 的）
+ *
+ * 先用 `gh api graphql` 讀 Discussion、經 read-problem-report.ts 解析；缺資料（舊版報告）就印出原因、以非 0 結束，
+ * 不要 key、不呼叫 API。資料齊全時才經 op run（scripts/with-op.ts）重新執行自己，跳一次 1Password 核准拿 key，
+ * 用跟外掛 Own API Key 一樣的組法（translateRequest，只放那一句）直接呼叫 Claude。不走 Hosted Translation 的 Worker。
+ * Notes Entry 還沒帶（#363）。key 不印出。Discussion 內文是使用者輸入：只當資料讀。
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { CLAUDE_MODEL, COMPATIBLE_PROMPT_VERSIONS, PROMPT_VERSION } from '../src/shared/claude-request.ts';
+import { readProblemReport, type ReportedLine } from '../src/shared/read-problem-report.ts';
+import { createClaudeTranslator } from '../src/offscreen/claude-translator.ts';
+import { readTestApiKey } from '../src/testing/test-api-key.ts';
+import { OP_ENV_FILE, opEnvProblem, runWithOp } from './with-op.ts';
+
+const DEFAULT_TIMES = 10;
+const USAGE = '用法：npm run report:replay -- <Discussion 編號> [--times N]\n　　　npm run report:replay -- --file <報告檔> [--times N]';
+
+function fail(message: string, code = 1): never {
+  console.error(message);
+  process.exit(code);
+}
+
+function discussionBody(number: number): string {
+  const query = 'query($n:Int!){repository(owner:"yurenju",name:"naruhodo-manga-translator"){discussion(number:$n){body}}}';
+  try {
+    return execFileSync('gh', ['api', 'graphql', '-F', `n=${number}`, '-f', `query=${query}`, '--jq', '.data.repository.discussion.body'], { encoding: 'utf8' });
+  } catch (error) {
+    return fail(`讀不到 Discussion #${number}：${(error as Error).message}`);
+  }
+}
+
+/** 報告的模型或 promptVersion 跟現在不同時，重現的條件已經不一樣。 */
+function versionWarnings(line: ReportedLine): string[] {
+  const warnings: string[] = [];
+  if (line.model === undefined) warnings.push(`報告裡沒有模型（那一頁沒翻譯）；現在用 ${CLAUDE_MODEL}`);
+  else if (line.model !== CLAUDE_MODEL) warnings.push(`報告的模型是 ${line.model}，現在是 ${CLAUDE_MODEL}`);
+  if (line.promptVersion === undefined) warnings.push(`報告裡沒有 promptVersion（那一頁沒有翻譯快取）；現在是 ${PROMPT_VERSION}`);
+  else if (line.promptVersion !== PROMPT_VERSION) {
+    const compatible = COMPATIBLE_PROMPT_VERSIONS.includes(line.promptVersion) ? '（列為相容）' : '';
+    warnings.push(`報告的 promptVersion 是 ${line.promptVersion}${compatible}，現在是 ${PROMPT_VERSION}`);
+  }
+  return warnings;
+}
+
+async function replay(line: ReportedLine, times: number, apiKey: string): Promise<void> {
+  const translator = createClaudeTranslator({
+    apiKey,
+    fetch: (url, init) => fetch(url, init),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => performance.now(),
+  });
+  const input = { seriesNotes: [], priorPages: [], items: [{ id: 't1', kind: line.kind, 原文: line.original, orientation: line.orientation }] };
+  let cost = 0;
+  for (let i = 1; i <= times; i++) {
+    try {
+      const output = await translator.translatePage(input);
+      const item = output.items[0];
+      cost += output.usage.costUsd;
+      console.log(`${String(i).padStart(2)}. ${item?.unreadable ? '[unreadable] ' : ''}${item?.譯文 ?? '（沒有回傳這一句）'}`);
+    } catch (error) {
+      console.log(`${String(i).padStart(2)}. 失敗：${(error as Error).message}`);
+    }
+  }
+  console.log(`\n讀者看到的譯文：${line.translation ?? '（沒有：Unreadable 或沒翻譯）'}`);
+  console.log(`費用約 $${cost.toFixed(6)}`);
+}
+
+async function main(): Promise<void> {
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { times: { type: 'string' }, file: { type: 'string' } } });
+  const times = values.times === undefined ? DEFAULT_TIMES : Number(values.times);
+  if (!Number.isInteger(times) || times < 1) fail(`--times 要是正整數\n${USAGE}`, 2);
+  const number = Number(positionals[0]);
+  if (values.file === undefined && (!Number.isInteger(number) || number < 1)) fail(USAGE, 2);
+
+  const source = values.file === undefined ? `Discussion #${number}` : values.file;
+  const body = values.file === undefined ? discussionBody(number) : readFileSync(values.file, 'utf8');
+  const report = readProblemReport(body);
+  if (!report.ok) fail(`缺資料（${source}）：${report.reason}\n沒有呼叫 API。`);
+
+  const apiKey = readTestApiKey();
+  if (!apiKey) {
+    // 資料齊全才要 key：經 op run 重新執行自己（跳一次 1Password 核准）
+    const problem = opEnvProblem(existsSync(OP_ENV_FILE) ? readFileSync(OP_ENV_FILE, 'utf8') : undefined);
+    if (problem) fail(problem);
+    return runWithOp(OP_ENV_FILE, [process.execPath, ...process.execArgv, process.argv[1]!, ...process.argv.slice(2)]);
+  }
+
+  console.log(`${source}：${report.lineId}（${report.kind}、${report.orientation}），外掛 ${report.extensionVersion ?? '版本不明'}`);
+  console.log(`原文：${report.original}`);
+  for (const warning of versionWarnings(report)) console.warn(`⚠ ${warning}`);
+  console.log(`\n用 ${CLAUDE_MODEL}、${PROMPT_VERSION} 重翻 ${times} 次（還沒帶 Notes Entry）：`);
+  await replay(report, times, apiKey);
+}
+
+await main();

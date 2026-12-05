@@ -1,53 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PageView } from './messages.ts';
-import type { BalloonText, LooseText, PageText } from './page-text.ts';
-import { problemReport, type ProblemReportInput } from './problem-report.ts';
-
-const box = { x: 0.1, y: 0.2, w: 0.3, h: 0.1 };
-
-function balloon(order: number, 原文: string, 譯文: string, more: Partial<BalloonText> = {}): BalloonText {
-  return {
-    id: `b${order}`,
-    order,
-    balloonBbox: box,
-    textBbox: box,
-    orientation: 'vertical',
-    原文,
-    讀音: '',
-    讀音來源: 'kuromoji',
-    譯文,
-    unreadable: false,
-    ...more,
-  };
-}
-
-function loose(order: number, 原文: string, 譯文: string, more: Partial<LooseText> = {}): LooseText {
-  return { id: `l${order}`, order, bbox: box, orientation: 'horizontal', 原文, 讀音: '', 讀音來源: 'kuromoji', 譯文, unreadable: false, ...more };
-}
-
-function page(pageHash: string, text: PageText, more: Partial<PageView> = {}): PageView {
-  return {
-    anchorId: 'a1',
-    pageHash,
-    rect: { x: 0, y: 0, width: 800, height: 1200 },
-    thumbnail: 'data:image/jpeg;base64,THUMB',
-    transcript: { state: 'done', text, translated: true, translation: { source: 'translated', model: 'claude-test', latencyMs: 1200, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, costUsd: 0.001 } } },
-    ...more,
-  };
-}
-
-const input = (pages: PageView[], more: Partial<ProblemReportInput> = {}): ProblemReportInput => ({
-  extensionVersion: '0.2.5',
-  userAgent: 'Mozilla/5.0 Test',
-  translationMode: 'hosted',
-  pageMode: 'read',
-  displaySettings: { learnShowsTranslation: false, romaji: true },
-  modelStatus: { state: 'ready', executionProvider: 'webgpu', threads: 4 },
-  pages,
-  context: { pages: [] },
-  reported: { pageHash: 'h1', lineId: 'b1' },
-  ...more,
-});
+import { balloon, box, loose, page, reportInput as input } from '../testing/problem-report-fixtures.ts';
+import { problemReport } from './problem-report.ts';
 
 /** 報告裡的 JSON 區塊（一行一行的原樣）。 */
 function jsonBlock(report: string): string {
