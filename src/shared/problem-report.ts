@@ -1,16 +1,19 @@
 import type { DisplaySettings } from './display-settings.ts';
-import type { ModelStatus, PageView, ProblemReportView } from './messages.ts';
+import type { LineRef, ModelStatus, PageView, ProblemReportView } from './messages.ts';
 import type { PageMode } from './page-mode.ts';
 import type { BalloonText, LooseText, RatioRect } from './page-text.ts';
 import type { TranslationMode } from './translation-mode.ts';
 
 /**
- * Problem Report（問題回報，GLOSSARY）：side panel 的「回報翻譯問題」把畫面上的 Page 寫成一份給開發者除錯的 JSON，
- * 讀者自己貼到公開的 Discussions，哪一頁、哪裡有問題由讀者在表單上用自己的話寫。
+ * Problem Report（問題回報，GLOSSARY）：讀者在 side panel 逐字稿的某一句按旗子，把畫面上的 Page 寫成一份給開發者除錯的 JSON，
+ * 讀者自己貼到公開的 Discussions。
  *
- * 報告裡只有數字，沒有作品內容（PRIVACY.md「Reporting a problem」）：沒有圖片（縮圖、擦除小圖都是截圖切出來的），
- * 也沒有對白、讀音、譯文、Series Notes 的內容和作品名稱，只記字數。貼到公開的地方，對白加上翻譯就是在散布別人的作品。
+ * 報告裡的文字只有被回報的那一句（reportedLine）：它的 Line id、原文、讀者畫面上的譯文，由回報者選擇公開
+ * （PRIVACY.md「Reporting a problem」）。其他都只有數字：同一頁其他句子、其他 Page 只記位置、字數與辨識數字，
+ * 沒有它們的原文、譯文，也沒有讀音、Series Notes 的內容、作品名稱和圖片（縮圖、擦除小圖都是截圖切出來的）。
+ * 貼到公開的地方，整頁的對白加上翻譯就是在散布別人的作品；只帶一句，相當於引用一小句當證據。
  * 所以每句的欄位是一個一個挑出來的，不展開整個物件；之後 PageText 多了欄位也不會自己跑進報告。
+ * 讀報告的一方靠 formatVersion 分辨舊版（PROBLEM_REPORT_FORMAT_VERSION）。
  *
  * 找回讀者看的那一頁：在 debug Chrome 打開 pageUrl、捲到 scroll.y，再用 findSamePage 比 pageHash。
  * pageHash 是 perceptual hash，視窗大小不同算出來會差幾個 bit，不能用 === 比。
@@ -27,7 +30,15 @@ export interface ProblemReportInput {
   pages: PageView[];
   /** SW 補上 side panel 拿不到的（ProblemReportContext）。 */
   context: ProblemReportContext;
+  /** 讀者按旗子回報的那一句：報告只附上這一句的文字。 */
+  reported: LineRef;
 }
+
+/**
+ * 報告的格式版本（JSON 的 formatVersion）。讀報告的一方靠它分辨舊版：沒有這個欄位的是第 1 版，只有數字、沒有任何文字。
+ * 第 2 版加上 reportedLine（被回報那一句的 Line id、原文、讀者看到的譯文）。
+ */
+export const PROBLEM_REPORT_FORMAT_VERSION = 2;
 
 /** panel:problemReport 的回應：SW 與 content script 才知道的。 */
 export interface ProblemReportContext {
@@ -62,7 +73,7 @@ function linesOf(page: PageView): ReportLine[] {
 
 /** P1 是畫面上第 1 頁，P1-L3 是它閱讀順序第 3 句。 */
 const pageId = (pageIndex: number) => `P${pageIndex + 1}`;
-const lineId = (pageIndex: number, order: number) => `${pageId(pageIndex)}-L${order}`;
+const reportLineId = (pageIndex: number, order: number) => `${pageId(pageIndex)}-L${order}`;
 
 /** 比例座標留三位小數就夠看出框歪在哪，報告短一點（Discussion 內文上限約 65 KB）。 */
 const round = (n: number) => Math.round(n * 1000) / 1000;
@@ -72,7 +83,7 @@ function lineJson(pageIndex: number, line: ReportLine) {
   const t = line.text;
   const boxes = line.kind === 'balloon' ? { balloonBbox: ratioBox(line.text.balloonBbox), textBbox: ratioBox(line.text.textBbox) } : { bbox: ratioBox(line.text.bbox) };
   return {
-    id: lineId(pageIndex, t.order),
+    id: reportLineId(pageIndex, t.order),
     kind: line.kind,
     orientation: t.orientation,
     ...boxes,
@@ -107,13 +118,14 @@ function pageJson(page: PageView, pageIndex: number, cached: CachedPageInfo | un
 }
 
 /**
- * 把 `obj` 寫成一行 JSON，最後加上陣列 `key`，陣列每個元素各一行（元素已是 JSON 字串）。
+ * 把 `obj` 寫成一行 JSON，`fields` 的每個欄位（`"key":value`）各一行，最後加上陣列 `key`，陣列每個元素各一行（元素已是 JSON 字串）。
  * 報告的 JSON 一句一行：不縮排會擠成一長行，整份縮排又會把 bbox 拆成一個數字一行、長度翻倍。
  */
-function withRows(obj: object, key: string, rows: string[]): string {
+function withRows(obj: object, key: string, rows: string[], fields: string[] = []): string {
   const head = JSON.stringify(obj);
   const open = head === '{}' ? '{' : `${head.slice(0, -1)},`;
-  return `${open}${JSON.stringify(key)}:[${rows.length ? `\n${rows.join(',\n')}\n` : ''}]}`;
+  const lead = fields.length ? `\n${fields.join(',\n')},\n` : '';
+  return `${open}${lead}${JSON.stringify(key)}:[${rows.length ? `\n${rows.join(',\n')}\n` : ''}]}`;
 }
 
 function pageRows(page: PageView, pageIndex: number, cached: CachedPageInfo | undefined): string {
@@ -122,9 +134,28 @@ function pageRows(page: PageView, pageIndex: number, cached: CachedPageInfo | un
   return withRows(info, 'lines', linesOf(page).map((line) => JSON.stringify(lineJson(pageIndex, line))));
 }
 
+/**
+ * 讀者畫面上那一句的譯文：沒翻譯、Unreadable（逐字稿不顯示譯文）或譯文是空的都是 null，報告明確寫「沒有」。
+ * 學習模式收起來的譯文也算看得到（點開就有）。「回報這一句」的預覽也用這個，畫面跟報告一致。
+ */
+export function seenTranslation(translated: boolean, text: BalloonText | LooseText): string | null {
+  if (!translated || text.unreadable || text.譯文 === '') return null;
+  return text.譯文;
+}
+
+/** 被回報那一句：只有它的原文與譯文進報告。找不到（翻頁、重新翻譯後那一句不在了）就丟錯，讓讀者回逐字稿重選。 */
+function reportedLine(pages: PageView[], { pageHash, lineId }: LineRef) {
+  const pageIndex = pages.findIndex((p) => p.pageHash === pageHash);
+  const page = pages[pageIndex];
+  const line = page && linesOf(page).find((l) => l.text.id === lineId);
+  if (!page || page.transcript.state !== 'done' || !line) throw new Error('回報的那一句已經不在畫面上');
+  return { id: reportLineId(pageIndex, line.text.order), original: line.text.原文, translation: seenTranslation(page.transcript.translated, line.text) };
+}
+
 export function problemReport(input: ProblemReportInput): string {
   const { context } = input;
   const data = {
+    formatVersion: PROBLEM_REPORT_FORMAT_VERSION,
     extensionVersion: input.extensionVersion,
     userAgent: input.userAgent,
     translationMode: input.translationMode,
@@ -138,5 +169,11 @@ export function problemReport(input: ProblemReportInput): string {
     scroll: context.view?.scroll,
   };
   const pages = input.pages.map((page, i) => pageRows(page, i, context.pages.find((c) => c.pageHash === page.pageHash)));
-  return ['給開發者除錯用：畫面上每一頁、每一句的位置和辨識數字，沒有對白和圖片。', '```json\n' + withRows(data, 'pages', pages) + '\n```'].join('\n\n');
+  const reported = reportedLine(input.pages, input.reported);
+  const json = withRows(data, 'pages', pages, [`"reportedLine":${JSON.stringify(reported)}`]);
+  return [
+    `給開發者除錯用：畫面上每一頁、每一句的位置和辨識數字，以及回報的那一句（${reported.id}）的原文與譯文。沒有圖片，也沒有其他句子的文字。`,
+    `以下文字由回報者選擇公開：${reported.id} 的原文與回報者看到的譯文（JSON 的 reportedLine）。`,
+    '```json\n' + json + '\n```',
+  ].join('\n\n');
 }

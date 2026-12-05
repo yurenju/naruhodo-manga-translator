@@ -901,7 +901,6 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
         summary: '已翻譯 2 頁 · 6.5 秒',
         quota: { text: '免費額度剩 80 頁', warn: false, plansLink: true },
         strip: undefined,
-        report: true,
         retranslate: { note: '從辨識開始重來、不用快取；會再用掉 2 頁免費額度（剩 80 頁）', disabled: false },
       },
     });
@@ -930,12 +929,11 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
     expect(layout([]).end).toBeUndefined();
   });
 
-  it('辨識好、還沒翻：「這個畫面」只有剩餘額度，沒有回報與重新翻譯', () => {
+  it('辨識好、還沒翻：「這個畫面」只有剩餘額度，沒有重新翻譯', () => {
     expect(layout([untranslatedPage]).end).toEqual({
       summary: undefined,
       quota: { text: '免費額度剩 80 頁', warn: false, plansLink: true },
       strip: undefined,
-      report: false,
       retranslate: undefined,
     });
   });
@@ -974,7 +972,6 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
         summary: '已翻譯 1 頁 · claude-x · 1.2 秒 · $0.00123',
         quota: undefined,
         strip: undefined,
-        report: true,
         retranslate: { note: '從辨識開始重來、不用快取；會再呼叫一次 API，費用另計', disabled: false },
       },
     });

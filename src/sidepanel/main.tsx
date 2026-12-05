@@ -489,7 +489,7 @@ function App({ tabId }: { tabId: number | undefined }) {
           ? undefined
           : {
               // 每次按都重新讀：讀者可能翻了頁、重新翻譯過
-              async copy() {
+              async copy(reported) {
                 const context = await send<ProblemReportContext>({ type: 'panel:problemReport', tabId });
                 const report = problemReport({
                   extensionVersion: chrome.runtime.getManifest().version,
@@ -500,6 +500,7 @@ function App({ tabId }: { tabId: number | undefined }) {
                   modelStatus,
                   pages,
                   context,
+                  reported,
                 });
                 await navigator.clipboard.writeText(report);
               },
