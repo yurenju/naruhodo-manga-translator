@@ -5,6 +5,7 @@
  *   失敗就跳過、不重試，只記在 trace，譯文不受影響。
  * 查快取時判斷過時（#38）。排程、每個 tab 的畫面狀態與 Prior Pages 在 transcribe.ts。
  */
+import { readerMessage } from '../shared/errors.ts';
 import { matchingStripe, type Stripe } from '../shared/long-page.ts';
 import type { HostedErrorReason } from '../shared/hosted-api.ts';
 import type { PageView, QuotaExhausted } from '../shared/messages.ts';
@@ -214,7 +215,7 @@ export function createPageTranslation({ cache, ledger, getSeries, translatorVers
       if (e instanceof QuotaExhaustedError) return { state: 'done', text: whole(text), translated: false, quotaExhausted: QUOTA_EXHAUSTED_BY_REASON[e.reason] ?? 'free' };
       // 429／5xx 的重試在 Translator 裡（claude-translator.ts）；這裡是重試後仍失敗
       console.warn('translate failed', e);
-      return { state: 'done', text: whole(text), translated: false, translateError: e instanceof Error ? e.message : String(e) };
+      return { state: 'done', text: whole(text), translated: false, translateError: readerMessage(e) };
     }
     const strip = long?.strip;
     const stripCharge = strip && stripChargeOf(strip.charge, output);

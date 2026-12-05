@@ -105,7 +105,7 @@ function Backup() {
       return;
     }
     const r = await send<ImportResponse>({ type: 'panel:import', data });
-    setResult(r.ok ? '匯入完成' : `匯入失敗：${r.error}`);
+    setResult(r.ok ? '匯入完成' : `匯入失敗：${r.error.message}`);
   }
 
   return (
@@ -210,7 +210,7 @@ function OwnKey() {
   async function test() {
     setConnection('測試中…');
     const r = await send<TestConnectionResponse>({ type: 'panel:testConnection' });
-    setConnection(r.ok ? `連線成功（${r.model}）` : `連線失敗：${r.error}`);
+    setConnection(r.ok ? `連線成功（${r.model}）` : `連線失敗：${r.error.message}`);
   }
 
   return (

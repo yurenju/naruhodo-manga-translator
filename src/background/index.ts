@@ -69,7 +69,8 @@ import { createSeriesCatalog } from './series-catalog.ts';
 import { indexedDbBackupRepo, indexedDbNotesStore, indexedDbSeriesRepo } from './series-store.ts';
 import { indexedDbTabStore } from './tab-store.ts';
 import { createTranscriber } from './transcribe.ts';
-import { installErrorBoundary } from '../shared/errors.ts';
+import { installErrorBoundary, toFailure } from '../shared/errors.ts';
+import { unwrap } from '../shared/offscreen-response.ts';
 
 installErrorBoundary('sw');
 
@@ -128,8 +129,7 @@ const scanner = createScanner({
   async crop(request) {
     await ensureOffscreenDocument();
     const startedAt = Date.now();
-    const response = await chrome.runtime.sendMessage<Message, CropResponse>({ type: 'offscreen:crop', ...request });
-    if ('error' in response) throw new Error(`crop failed: ${response.error}`);
+    const response = unwrap(await chrome.runtime.sendMessage<Message, CropResponse>({ type: 'offscreen:crop', ...request }), '切頁');
     trace('crop', { ms: Date.now() - startedAt, frame: response.frame, pages: response.pages });
     return response;
   },
@@ -166,8 +166,7 @@ const offscreenTranslator: Translator = {
       input,
       ...(__E2E__ && fakeTranslator ? { fake: fakeTranslator } : {}),
     });
-    if ('error' in response) throw new Error(response.error);
-    return response.output;
+    return unwrap(response, '翻譯').output;
   },
   async proposeNotes(input) {
     if (__E2E__ && fakeTranslator) (globalThis.__notesInputs ??= []).push(input);
@@ -177,8 +176,7 @@ const offscreenTranslator: Translator = {
       input,
       ...(__E2E__ && fakeTranslator ? { fake: fakeTranslator } : {}),
     });
-    if ('error' in response) throw new Error(response.error);
-    return response.output;
+    return unwrap(response, '整理 Notes').output;
   },
   async guessSeries(input) {
     await ensureOffscreenDocument();
@@ -187,8 +185,7 @@ const offscreenTranslator: Translator = {
       input,
       ...(__E2E__ && fakeTranslator ? { fake: fakeTranslator } : {}),
     });
-    if ('error' in response) throw new Error(response.error);
-    return response.output;
+    return unwrap(response, '猜作品原名').output;
   },
 };
 
@@ -293,19 +290,20 @@ const pageCache = indexedDbPageCache();
 const transcriber = createTranscriber({
   async analyze(request) {
     await ensureOffscreenDocument();
-    const response = await chrome.runtime.sendMessage<Message, AnalyzeResponse>({
-      type: 'offscreen:analyze',
-      ...request,
-      ...(__E2E__ ? { pipeline: pipelineConfig } : {}),
-    });
-    if ('error' in response) throw new Error(response.error);
+    const response = unwrap(
+      await chrome.runtime.sendMessage<Message, AnalyzeResponse>({
+        type: 'offscreen:analyze',
+        ...request,
+        ...(__E2E__ ? { pipeline: pipelineConfig } : {}),
+      }),
+      '辨識文字',
+    );
     return response.waiting ? { ...response.text, waiting: response.waiting } : response.text;
   },
   async kuromojiReadings(texts) {
     await ensureOffscreenDocument();
     const response = await chrome.runtime.sendMessage<Message, KuromojiReadingsResponse>({ type: 'offscreen:kuromojiReadings', texts });
-    if ('error' in response) throw new Error(response.error);
-    return response.readings;
+    return unwrap(response, 'kuromoji 讀音').readings;
   },
   getTranslator,
   translatorVersion,
@@ -1102,14 +1100,14 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
         })
         .catch((e: unknown): ImportResponse => {
           trace('panel:import', { ok: false, error: e });
-          return { ok: false, error: e instanceof Error ? e.message : String(e) };
+          return { ok: false, error: toFailure(e) };
         })
         .then(sendResponse);
       return true;
     case 'panel:testConnection':
       void ensureOffscreenDocument()
         .then(() => chrome.runtime.sendMessage<Message, TestConnectionResponse>({ type: 'offscreen:testConnection' }))
-        .catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }) satisfies TestConnectionResponse)
+        .catch((e: unknown) => ({ ok: false, error: toFailure(e) }) satisfies TestConnectionResponse)
         .then(sendResponse);
       return true;
     case 'panel:getSeries':

@@ -42,7 +42,8 @@ import { detectExecutionProvider } from './models/model-files.ts';
 import { pageRgba } from './page-image.ts';
 import type { SegmentNameFix } from './pipeline/name-fix.ts';
 import { cropImage, splitSpread } from './spread.ts';
-import { installErrorBoundary } from '../shared/errors.ts';
+import { detach, installErrorBoundary, toFailure } from '../shared/errors.ts';
+import { respond } from '../shared/offscreen-response.ts';
 
 installErrorBoundary('offscreen');
 
@@ -517,58 +518,44 @@ async function guessSeries(input: TitleSignals, fake: FakeTranslatorConfig | und
 async function testConnection(): Promise<TestConnectionResponse> {
   try {
     const translator = await claude();
-    if (!translator) return { ok: false, error: '尚未設定 API key' };
+    if (!translator) return { ok: false, error: toFailure(new NoApiKeyError('尚未設定 API key')) };
     return { ok: true, ...(await translator.testConnection()) };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: toFailure(e) };
   }
 }
 
 chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) => {
+  // 失敗時回傳 Failure（保留 name 與 stack），SW 用 unwrap 接回 cause（shared/offscreen-response.ts）
   if (message.type === 'offscreen:crop') {
-    crop(message).then(
-      (result) => sendResponse(result satisfies CropResponse),
-      (e: unknown) => sendResponse({ error: String(e) } satisfies CropResponse),
-    );
+    detach(respond(crop(message), (result): CropResponse => result, sendResponse), 'offscreen 回應');
     return true;
   }
   if (message.type === 'offscreen:analyze') {
-    analyze(message).then(
-      (result) => sendResponse(result satisfies AnalyzeResponse),
-      (e: unknown) => sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies AnalyzeResponse),
-    );
+    detach(respond(analyze(message), (result): AnalyzeResponse => result, sendResponse), 'offscreen 回應');
     return true;
   }
   if (message.type === 'offscreen:kuromojiReadings') {
-    createKuromojiReading(chrome.runtime.getURL('kuromoji/dict/')).then(
-      (reading) => sendResponse({ readings: message.texts.map(reading) } satisfies KuromojiReadingsResponse),
-      (e: unknown) => sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies KuromojiReadingsResponse),
+    detach(
+      respond(
+        createKuromojiReading(chrome.runtime.getURL('kuromoji/dict/')),
+        (reading): KuromojiReadingsResponse => ({ readings: message.texts.map(reading) }),
+        sendResponse,
+      ),
+      'offscreen 回應',
     );
     return true;
   }
   if (message.type === 'offscreen:translate') {
-    translate(message.input, message.fake).then(
-      (output) => sendResponse({ output } satisfies TranslateResponse),
-      (e: unknown) =>
-        sendResponse({
-          error: e instanceof Error ? e.message : String(e),
-          ...(e instanceof NoApiKeyError ? { noApiKey: true as const } : {}),
-        } satisfies TranslateResponse),
-    );
+    detach(respond(translate(message.input, message.fake), (output): TranslateResponse => ({ output }), sendResponse), 'offscreen 回應');
     return true;
   }
   if (message.type === 'offscreen:proposeNotes') {
-    proposeNotes(message.input, message.fake).then(
-      (output) => sendResponse({ output } satisfies ProposeNotesResponse),
-      (e: unknown) => sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies ProposeNotesResponse),
-    );
+    detach(respond(proposeNotes(message.input, message.fake), (output): ProposeNotesResponse => ({ output }), sendResponse), 'offscreen 回應');
     return true;
   }
   if (message.type === 'offscreen:guessSeries') {
-    guessSeries(message.input, message.fake).then(
-      (output) => sendResponse({ output } satisfies GuessSeriesResponse),
-      (e: unknown) => sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies GuessSeriesResponse),
-    );
+    detach(respond(guessSeries(message.input, message.fake), (output): GuessSeriesResponse => ({ output }), sendResponse), 'offscreen 回應');
     return true;
   }
   if (message.type === 'offscreen:prefetchModels') {
