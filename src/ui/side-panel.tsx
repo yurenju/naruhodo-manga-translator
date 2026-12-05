@@ -10,12 +10,13 @@ import type { LineRef, ModelStatus, PageView, StripStatus } from '../shared/mess
 import { megabytes } from '../shared/model-download.ts';
 import type { PageMode } from '../shared/page-mode.ts';
 import { detach } from '../shared/errors.ts';
-import { seenTranslation } from '../shared/problem-report.ts';
+import { reportedNotes, seenTranslation } from '../shared/problem-report.ts';
 import { loadPunctuationFont } from '../shared/punctuation-face.ts';
 import type { StaleReason } from '../shared/series-notes.ts';
 import { currentDisplay, lineDisplay, type LineDisplay, type TranscriptDisplay } from '../shared/transcript-display.ts';
 import { DEFAULT_DISPLAY_SETTINGS, type DisplaySettings } from '../shared/display-settings.ts';
 import type { TranslationMode } from '../shared/translation-mode.ts';
+import type { UsedNote } from '../shared/translator.ts';
 import { Button, Callout, PageHeader, SegmentedControl, type SegmentOption } from './components.tsx';
 import type { ConsentState } from '../shared/data-consent.ts';
 import { ConsentDisclosure } from './data-flow.tsx';
@@ -668,10 +669,11 @@ export interface SidePanelProps {
   subscribedNotice?: BillingPeriod;
   onDismissSubscribedNotice?: () => void;
   /**
-   * 逐字稿每一句的旗子「回報翻譯問題」（Problem Report，GLOSSARY）：copy 把那一句的報告寫進剪貼簿，open 打開 Discussions 的回報表單。
+   * 逐字稿每一句的旗子「回報翻譯問題」（Problem Report，GLOSSARY）：copy 把那一句的報告寫進剪貼簿，open 打開 Discussions 的回報表單，
+   * notes 讀這部作品的 Series Notes（「回報這一句」預覽裡的「這一句用到的角色與用語」，只列原文出現在那一句裡的）。
    * 沒給就沒有旗子（網站上的展示）。
    */
-  reportProblem?: { copy: (line: LineRef) => Promise<void>; open: () => void };
+  reportProblem?: { copy: (line: LineRef) => Promise<void>; open: () => void; notes: () => Promise<readonly UsedNote[] | undefined> };
   /** 條漫計頁的說明按過「知道了」（U14）：不再顯示。 */
   stripNoticeSeen?: boolean;
   onDismissStripNotice?: () => void;
@@ -761,8 +763,12 @@ function reportTarget(entries: readonly PageEntry[], line: LineRef): ReportTarge
  * 先複製再開分頁（開了分頁 side panel 就失去焦點，剪貼簿寫不進去）。複製好之後留著說明與「再複製一次」：
  * 讀者到 GitHub 之前可能又複製了別的東西。
  */
-function ReportLineView({ target, copy, open, onBack }: { target: ReportTarget; onBack: () => void } & NonNullable<SidePanelProps['reportProblem']>) {
+function ReportLineView({ target, copy, open, notes: loadNotes, onBack }: { target: ReportTarget; onBack: () => void } & NonNullable<SidePanelProps['reportProblem']>) {
   const [copied, setCopied] = useState<'copied' | 'failed' | undefined>(undefined);
+  // 這一句用到的 Notes Entry：跟報告用同一個挑法（reportedNotes）；讀不到就不顯示那一列，報告照樣產生。
+  // 只在進到這個畫面時讀一次：換一句會用新的 key 重新掛載，而 loadNotes 每次 render 都是新的函式
+  const [notes, setNotes] = useState<UsedNote[]>([]);
+  useEffect(() => detach(loadNotes().then((all) => setNotes(reportedNotes(all, target.original))), '讀這一句用到的角色與用語'), []);
   const copyReport = async () => {
     try {
       await copy(target.line);
@@ -803,6 +809,18 @@ function ReportLineView({ target, copy, open, onBack }: { target: ReportTarget; 
               </span>
             )}
           </div>
+          {notes.length > 0 && (
+            <div>
+              <span class="report-line__key">這一句用到的角色與用語</span>
+              <ul class="report-line__notes" aria-label="這一句用到的角色與用語">
+                {notes.map((n) => (
+                  <li key={n.原文}>
+                    <span lang="ja">{n.原文}</span> → {n.譯文}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p class="report-line__more">另外還有這一句在頁面上的位置，以及外掛的版本和設定。</p>
         </section>
         <div class="report-line__actions">

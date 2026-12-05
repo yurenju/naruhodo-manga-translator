@@ -2,15 +2,18 @@ import type { DisplaySettings } from './display-settings.ts';
 import type { LineRef, ModelStatus, PageView, ProblemReportView } from './messages.ts';
 import type { PageMode } from './page-mode.ts';
 import type { BalloonText, LooseText, RatioRect } from './page-text.ts';
+import { usedNotes } from './series-notes.ts';
 import type { TranslationMode } from './translation-mode.ts';
+import type { NotesEntry, UsedNote } from './translator.ts';
 
 /**
  * Problem Report（問題回報，GLOSSARY）：讀者在 side panel 逐字稿的某一句按旗子，把畫面上的 Page 寫成一份給開發者除錯的 JSON，
  * 讀者自己貼到公開的 Discussions。
  *
- * 報告裡的文字只有被回報的那一句（reportedLine）：它的 Line id、原文、讀者畫面上的譯文，由回報者選擇公開
- * （PRIVACY.md「Reporting a problem」）。其他都只有數字：同一頁其他句子、其他 Page 只記位置、字數與辨識數字，
- * 沒有它們的原文、譯文，也沒有讀音、Series Notes 的內容、作品名稱和圖片（縮圖、擦除小圖都是截圖切出來的）。
+ * 報告裡的文字只有被回報的那一句（reportedLine）：它的 Line id、原文、讀者畫面上的譯文，以及原文出現在這一句裡的
+ * Notes Entry（只有原文與譯名），由回報者選擇公開（PRIVACY.md「Reporting a problem」）。其他都只有數字：同一頁其他句子、
+ * 其他 Page 只記位置、字數與辨識數字，沒有它們的原文、譯文，也沒有讀音、這一句沒用到的 Notes Entry、條目的其他欄位、
+ * 作品名稱和圖片（縮圖、擦除小圖都是截圖切出來的）。
  * 貼到公開的地方，整頁的對白加上翻譯就是在散布別人的作品；只帶一句，相當於引用一小句當證據。
  * 所以每句的欄位是一個一個挑出來的，不展開整個物件；之後 PageText 多了欄位也不會自己跑進報告。
  * 讀報告的一方靠 formatVersion 分辨舊版（PROBLEM_REPORT_FORMAT_VERSION）。
@@ -36,7 +39,7 @@ export interface ProblemReportInput {
 
 /**
  * 報告的格式版本（JSON 的 formatVersion）。讀報告的一方靠它分辨舊版：沒有這個欄位的是第 1 版，只有數字、沒有任何文字。
- * 第 2 版加上 reportedLine（被回報那一句的 Line id、原文、讀者看到的譯文）。
+ * 第 2 版加上 reportedLine（被回報那一句的 Line id、原文、讀者看到的譯文，以及 notes：這一句用到的 Notes Entry 的原文與譯名）。
  */
 export const PROBLEM_REPORT_FORMAT_VERSION = 2;
 
@@ -49,6 +52,19 @@ export interface ProblemReportContext {
   view?: ProblemReportView;
   /** 翻譯快取裡這幾頁的紀錄；沒有快取的頁不列。 */
   pages: CachedPageInfo[];
+  /**
+   * 這個 tab 的作品目前的 Series Notes；沒啟動、沒有作品就沒有。整份送給 side panel，
+   * 報告與「回報這一句」的預覽只挑原文出現在那一句裡的、只留原文與譯名（reportedNotes）。
+   */
+  notes?: readonly NotesEntry[];
+}
+
+/**
+ * 被回報那一句用到的 Notes Entry：原文出現在這一句的原文裡的（跟外掛翻譯時記 usedNotes 用同一套比對），只留原文與譯名。
+ * 讀音、類別、說話方式都不放：報告是公開的，只附修這一句需要的最少文字。
+ */
+export function reportedNotes(notes: readonly UsedNote[] | undefined, original: string): UsedNote[] {
+  return usedNotes(notes ?? [], [original]);
 }
 
 export interface CachedPageInfo {
@@ -144,12 +160,17 @@ export function seenTranslation(translated: boolean, text: BalloonText | LooseTe
 }
 
 /** 被回報那一句：只有它的原文與譯文進報告。找不到（翻頁、重新翻譯後那一句不在了）就丟錯，讓讀者回逐字稿重選。 */
-function reportedLine(pages: PageView[], { pageHash, lineId }: LineRef) {
+function reportedLine(pages: PageView[], { pageHash, lineId }: LineRef, notes: readonly UsedNote[] | undefined) {
   const pageIndex = pages.findIndex((p) => p.pageHash === pageHash);
   const page = pages[pageIndex];
   const line = page && linesOf(page).find((l) => l.text.id === lineId);
   if (!page || page.transcript.state !== 'done' || !line) throw new Error('回報的那一句已經不在畫面上');
-  return { id: reportLineId(pageIndex, line.text.order), original: line.text.原文, translation: seenTranslation(page.transcript.translated, line.text) };
+  return {
+    id: reportLineId(pageIndex, line.text.order),
+    original: line.text.原文,
+    translation: seenTranslation(page.transcript.translated, line.text),
+    notes: reportedNotes(notes, line.text.原文).map((n) => ({ original: n.原文, translation: n.譯文 })),
+  };
 }
 
 export function problemReport(input: ProblemReportInput): string {
@@ -169,11 +190,11 @@ export function problemReport(input: ProblemReportInput): string {
     scroll: context.view?.scroll,
   };
   const pages = input.pages.map((page, i) => pageRows(page, i, context.pages.find((c) => c.pageHash === page.pageHash)));
-  const reported = reportedLine(input.pages, input.reported);
+  const reported = reportedLine(input.pages, input.reported, context.notes);
   const json = withRows(data, 'pages', pages, [`"reportedLine":${JSON.stringify(reported)}`]);
   return [
-    `給開發者除錯用：畫面上每一頁、每一句的位置和辨識數字，以及回報的那一句（${reported.id}）的原文與譯文。沒有圖片，也沒有其他句子的文字。`,
-    `以下文字由回報者選擇公開：${reported.id} 的原文與回報者看到的譯文（JSON 的 reportedLine）。`,
+    `給開發者除錯用：畫面上每一頁、每一句的位置和辨識數字，以及回報的那一句（${reported.id}）的原文、譯文與用到的角色與用語。沒有圖片，也沒有其他句子的文字。`,
+    `以下文字由回報者選擇公開：${reported.id} 的原文、回報者看到的譯文與這一句用到的角色與用語（JSON 的 reportedLine）。`,
     '```json\n' + json + '\n```',
   ].join('\n\n');
 }

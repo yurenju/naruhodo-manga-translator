@@ -1,14 +1,15 @@
 /**
  * Problem Report（GLOSSARY）：逐字稿某一句的旗子 →「回報這一句」→ 報告進剪貼簿、打開 Discussions 的回報表單。
  * 報告長什麼樣（JSON 欄位、只有被回報那一句的文字）是 shared/problem-report.test.ts 的 unit；這裡看 unit 看不到的接線：
- * 旗子帶著哪一句進到回報畫面，side panel → SW → content script 補上網址、畫面大小、捲動位置與快取紀錄，
- * 真的寫進剪貼簿，並開了新分頁。
+ * 旗子帶著哪一句進到回報畫面，side panel → SW → content script 補上網址、畫面大小、捲動位置、快取紀錄與 Series Notes，
+ * 真的寫進剪貼簿，並開了新分頁。Notes Entry 的名字與譯名是測試用的虛構字。
  */
-import { activateOnMockSite, expect, test } from './fixtures.ts';
+import type { Series } from '../src/shared/series.ts';
+import { activateOnMockSite, expect, putNote, readStore, test } from './fixtures.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
 
-test('滑到一句按旗子：回報這一句 → 複製報告並打開回報表單，剪貼簿裡有那一句的 Line id、原文與譯文', async ({ context, sw, extensionId, mockSite }) => {
+test('滑到一句按旗子：回報這一句 → 複製報告並打開回報表單，剪貼簿裡有那一句的 Line id、原文、譯文與用到的 Notes Entry', async ({ context, sw, extensionId, mockSite }) => {
   const { panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
   type Recorded = { __copied?: string; __opened?: string[] };
   await panel.evaluate(() => {
@@ -43,12 +44,21 @@ test('滑到一句按旗子：回報這一句 → 複製報告並打開回報表
   const preview = panel.getByRole('region', { name: '報告裡的內容' });
   await expect(preview).toContainText(translation);
   const original = (await preview.locator('[lang="ja"]').innerText()).trim();
+  // 作品還沒有任何條目：沒有「這一句用到的角色與用語」這一列
+  await expect(preview).not.toContainText('這一句用到的角色與用語');
 
-  // 返回鈕回到逐字稿，再按一次旗子回來
+  // 返回鈕回到逐字稿；作品多了兩個條目（一個的原文出現在這一句裡、一個沒有），再按一次旗子回來
   await panel.getByRole('button', { name: '回到逐字稿' }).click();
   await expect(panel.getByRole('heading', { name: '回報這一句' })).toHaveCount(0);
+  const [series] = await readStore<Series>(sw, 'series');
+  // 這一句原文裡的兩個字當成條目的原文（取假名或漢字：標點在比對時會被拿掉）
+  const term = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]{2}/u.exec(original)![0];
+  await putNote(sw, { seriesId: series!.id, 原文: term, 讀音: 'かくう', 譯文: '假名譯名', 類別: '人名', locked: false });
+  await putNote(sw, { seriesId: series!.id, 原文: 'ツキヨ町', 讀音: 'つきよちょう', 譯文: '月夜町', 類別: '地名', locked: false });
   await line.hover();
   await flag.click();
+  const usedNotes = preview.getByRole('list', { name: '這一句用到的角色與用語' });
+  await expect(usedNotes.getByRole('listitem')).toHaveText([`${term} → 假名譯名`]);
 
   // 剪貼簿只寫得進有焦點的頁面：真的 side panel 被點的時候就有焦點
   await panel.bringToFront();
@@ -65,11 +75,12 @@ test('滑到一句按旗子：回報這一句 → 複製報告並打開回報表
   const json = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(text)![1]!);
   expect(json.formatVersion).toBe(2);
   // 頁序是 PageView 的順序（Spread 的右頁不一定是 P1），句序就是逐字稿上的編號
-  expect(json.reportedLine).toEqual({ id: expect.stringMatching(new RegExp(`^P\\d+-L${order}$`)), original, translation });
+  expect(json.reportedLine).toEqual({ id: expect.stringMatching(new RegExp(`^P\\d+-L${order}$`)), original, translation, notes: [{ original: term, translation: '假名譯名' }] });
   expect(json.pageUrl).toBe(new URL(mockSite.canvasSiteUrl).origin + new URL(mockSite.canvasSiteUrl).pathname);
   expect(json.viewport.width).toBeGreaterThan(0);
   expect(json.devicePixelRatio).toBeGreaterThan(0);
   expect(json.scroll.height).toBeGreaterThan(0);
   expect(json.pages[0].promptVersion).toEqual(expect.any(String));
   expect(text).not.toContain('data:image');
+  expect(text).not.toMatch(/かくう|ツキヨ町|月夜町/);
 });

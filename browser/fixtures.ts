@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from '@playwright/test';
 import type { Message, PagesResponse, PipelineConfig, TestConfig } from '../src/shared/messages.ts';
+import type { NotesEntry } from '../src/shared/translator.ts';
 import { startMockSite, type MockSite } from './mock-site/server.ts';
 
 const EXTENSION_DIR = fileURLToPath(new URL('../dist/e2e', import.meta.url));
@@ -307,5 +308,23 @@ export function readStore<T>(sw: Worker, store: string): Promise<T[]> {
         };
       }),
     store,
+  );
+}
+
+/** 直接寫一個 Notes 條目進外掛的 IndexedDB（只是測試的前置資料；side panel 沒有新增條目的入口）。 */
+export function putNote(sw: Worker, entry: NotesEntry): Promise<void> {
+  return sw.evaluate(
+    (entry) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('naruhodo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('seriesNotes', 'readwrite');
+          tx.objectStore('seriesNotes').put(entry);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    entry,
   );
 }
