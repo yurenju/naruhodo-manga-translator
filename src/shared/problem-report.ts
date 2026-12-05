@@ -134,13 +134,13 @@ function pageJson(page: PageView, pageIndex: number, cached: CachedPageInfo | un
 }
 
 /**
- * 把 `obj` 寫成一行 JSON，`fields` 的每個欄位（`"key":value`）各一行，最後加上陣列 `key`，陣列每個元素各一行（元素已是 JSON 字串）。
+ * 把 `obj` 寫成一行 JSON，`encodedEntries` 的每個欄位（已編好的 `"key":value`）各一行，最後加上陣列 `key`，陣列每個元素各一行（元素已是 JSON 字串）。
  * 報告的 JSON 一句一行：不縮排會擠成一長行，整份縮排又會把 bbox 拆成一個數字一行、長度翻倍。
  */
-function withRows(obj: object, key: string, rows: string[], fields: string[] = []): string {
+function withRows(obj: object, key: string, rows: string[], encodedEntries: string[] = []): string {
   const head = JSON.stringify(obj);
   const open = head === '{}' ? '{' : `${head.slice(0, -1)},`;
-  const lead = fields.length ? `\n${fields.join(',\n')},\n` : '';
+  const lead = encodedEntries.length ? `\n${encodedEntries.join(',\n')},\n` : '';
   return `${open}${lead}${JSON.stringify(key)}:[${rows.length ? `\n${rows.join(',\n')}\n` : ''}]}`;
 }
 
@@ -159,22 +159,32 @@ export function seenTranslation(translated: boolean, text: BalloonText | LooseTe
   return text.譯文;
 }
 
-/** 被回報那一句：只有它的原文與譯文進報告。找不到（翻頁、重新翻譯後那一句不在了）就丟錯，讓讀者回逐字稿重選。 */
-function reportedLine(pages: PageView[], { pageHash, lineId }: LineRef, notes: readonly UsedNote[] | undefined) {
+/** 旗子點的那一句在畫面上的哪裡（findReportedLine）；翻了頁、重新翻譯後那一句不在了就是 found: false。 */
+export type ReportedLineLookup = { found: true; pageIndex: number; order: number; original: string; translation: string | null } | { found: false };
+
+/** 從畫面上的 Page 找回被回報那一句：頁序（Line id 的 P）、閱讀順序、原文與讀者看到的譯文。報告與「回報這一句」畫面共用。 */
+export function findReportedLine(pages: readonly PageView[], { pageHash, lineId }: LineRef): ReportedLineLookup {
   const pageIndex = pages.findIndex((p) => p.pageHash === pageHash);
   const page = pages[pageIndex];
   const line = page && linesOf(page).find((l) => l.text.id === lineId);
-  if (!page || page.transcript.state !== 'done' || !line) throw new Error('回報的那一句已經不在畫面上');
-  return {
-    id: reportLineId(pageIndex, line.text.order),
-    original: line.text.原文,
-    translation: seenTranslation(page.transcript.translated, line.text),
-    notes: reportedNotes(notes, line.text.原文).map((n) => ({ original: n.原文, translation: n.譯文 })),
-  };
+  if (!page || page.transcript.state !== 'done' || !line) return { found: false };
+  return { found: true, pageIndex, order: line.text.order, original: line.text.原文, translation: seenTranslation(page.transcript.translated, line.text) };
 }
 
-export function problemReport(input: ProblemReportInput): string {
+/** problemReport 的結果：那一句已經不在畫面上（lineGone）是預期中會發生的，讓讀者回逐字稿重選。 */
+export type ProblemReportResult = { ok: true; text: string } | { ok: false; reason: 'lineGone' };
+
+export function problemReport(input: ProblemReportInput): ProblemReportResult {
   const { context } = input;
+  const found = findReportedLine(input.pages, input.reported);
+  if (!found.found) return { ok: false, reason: 'lineGone' };
+  // 被回報那一句：只有它的原文與譯文進報告
+  const reported = {
+    id: reportLineId(found.pageIndex, found.order),
+    original: found.original,
+    translation: found.translation,
+    notes: reportedNotes(context.notes, found.original).map((n) => ({ original: n.原文, translation: n.譯文 })),
+  };
   const data = {
     formatVersion: PROBLEM_REPORT_FORMAT_VERSION,
     extensionVersion: input.extensionVersion,
@@ -190,11 +200,11 @@ export function problemReport(input: ProblemReportInput): string {
     scroll: context.view?.scroll,
   };
   const pages = input.pages.map((page, i) => pageRows(page, i, context.pages.find((c) => c.pageHash === page.pageHash)));
-  const reported = reportedLine(input.pages, input.reported, context.notes);
   const json = withRows(data, 'pages', pages, [`"reportedLine":${JSON.stringify(reported)}`]);
-  return [
+  const text = [
     `給開發者除錯用：畫面上每一頁、每一句的位置和辨識數字，以及回報的那一句（${reported.id}）的原文、譯文與用到的角色與用語。沒有圖片，也沒有其他句子的文字。`,
     `以下文字由回報者選擇公開：${reported.id} 的原文、回報者看到的譯文與這一句用到的角色與用語（JSON 的 reportedLine）。`,
     '```json\n' + json + '\n```',
   ].join('\n\n');
+  return { ok: true, text };
 }

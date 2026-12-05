@@ -502,7 +502,9 @@ function App({ tabId }: { tabId: number | undefined }) {
                   context,
                   reported,
                 });
-                await navigator.clipboard.writeText(report);
+                if (!report.ok) return 'lineGone';
+                await navigator.clipboard.writeText(report.text);
+                return 'copied';
               },
               open: () => detach(chrome.tabs.create({ url: PROBLEM_REPORT_URL }), '打開回報問題的頁面'),
               notes: async () => (await send<ProblemReportContext>({ type: 'panel:problemReport', tabId })).notes,

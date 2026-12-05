@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { balloon, loose, page, reportInput } from '../testing/problem-report-fixtures.ts';
-import { problemReport } from './problem-report.ts';
+import { balloon, loose, page, reportInput, reportText } from '../testing/problem-report-fixtures.ts';
 import { translateRequest } from './claude-request.ts';
-import { readProblemReport, replayInput } from './read-problem-report.ts';
+import { readProblemReport, replayConditionNotes, replayInput } from './read-problem-report.ts';
 
 const cached = (pageHash: string, promptVersion: string) => ({ pageHash, promptVersion, translatedAt: Date.UTC(2026, 10, 1), usedNoteCount: 0 });
 
 describe('讀 Problem Report：來回', () => {
   it('產生的報告解析回來：被回報那一句的 Line id、原文、譯文、模型、promptVersion、外掛版本都一致', () => {
-    const report = problemReport(
+    const report = reportText(
       reportInput(
         [
           page('h1', { balloons: [balloon(1, 'あさがきた', '早上了')], looseText: [] }),
@@ -29,11 +28,12 @@ describe('讀 Problem Report：來回', () => {
       promptVersion: 'p-test',
       extensionVersion: '0.2.5',
       notes: [],
+      defaulted: [],
     });
   });
 
   it('這一句用到的 Notes Entry 解析回來：原文與譯名一致', () => {
-    const report = problemReport(
+    const report = reportText(
       reportInput([page('h1', { balloons: [balloon(1, 'クロエとカナタ', '克蘿伊和彼方')], looseText: [] })], {
         context: {
           pages: [],
@@ -56,7 +56,7 @@ describe('讀 Problem Report：來回', () => {
   });
 
   it('Unreadable 的 Loose Text：沒有譯文是 null，句子的種類與方向跟報告一致', () => {
-    const report = problemReport(
+    const report = reportText(
       reportInput([page('h1', { balloons: [balloon(1, 'あさがきた', '早上了')], looseText: [loose(2, 'ぉゎゅ', '', { unreadable: true })] })], {
         reported: { pageHash: 'h1', lineId: 'l2' },
       }),
@@ -66,13 +66,13 @@ describe('讀 Problem Report：來回', () => {
   });
 
   it('沒有翻譯快取的頁：promptVersion 是 undefined，其他照樣讀得到', () => {
-    const result = readProblemReport(problemReport(reportInput([page('h1', { balloons: [balloon(1, 'あさがきた', '早上了')], looseText: [] })])));
+    const result = readProblemReport(reportText(reportInput([page('h1', { balloons: [balloon(1, 'あさがきた', '早上了')], looseText: [] })])));
 
     expect(result).toMatchObject({ ok: true, lineId: 'P1-L1', model: 'claude-test', promptVersion: undefined });
   });
 });
 
-const report = problemReport(reportInput([page('h1', { balloons: [balloon(1, 'あさがきた', '早上了')], looseText: [] })]));
+const report = reportText(reportInput([page('h1', { balloons: [balloon(1, 'あさがきた', '早上了')], looseText: [] })]));
 
 describe('讀 Problem Report：讀者貼到 Discussion 之後', () => {
   it('表單的其他欄位與讀者的說明在報告前後：照樣解析', () => {
@@ -127,7 +127,7 @@ function sentNotes(input: Parameters<typeof translateRequest>[0]): unknown {
 describe('report:replay 的翻譯請求', () => {
   it('只放被回報那一句，這一句用到的 Notes Entry 當成 Series Notes 一起送出', () => {
     const read = readProblemReport(
-      problemReport(
+      reportText(
         reportInput([page('h1', { balloons: [balloon(1, 'あさがきた', '早上了'), balloon(2, 'シオンのぼうし', '紫苑的帽子')], looseText: [] })], {
           reported: { pageHash: 'h1', lineId: 'b2' },
           context: { pages: [], notes: [{ seriesId: 's1', 原文: 'シオン', 讀音: 'しおん', 譯文: '紫苑', 類別: '人名', locked: false }] },
@@ -149,5 +149,39 @@ describe('report:replay 的翻譯請求', () => {
     if (!read.ok) throw new Error(read.reason);
 
     expect(sentNotes(replayInput(read))).toBeUndefined();
+  });
+});
+
+describe('report:replay 跟外掛翻譯時不同的重現條件', () => {
+  it('報告裡有 kind 與 orientation、這一句沒用到條目：條件一樣，沒有提示', () => {
+    const read = readProblemReport(report);
+    if (!read.ok) throw new Error(read.reason);
+
+    expect(read.defaulted).toEqual([]);
+    expect(replayConditionNotes(read)).toEqual([]);
+  });
+
+  it('讀者把那一句在 pages 裡的那行刪掉了：kind、orientation 用預設值，提示說出來', () => {
+    const body = report.replace(/\n\{"id":"P1-L1"[^\n]*\n/, '\n');
+    expect(body).toContain('"reportedLine":{"id":"P1-L1"');
+    expect(body).not.toContain('"kind"');
+    const read = readProblemReport(body);
+    if (!read.ok) throw new Error(read.reason);
+
+    expect(read).toMatchObject({ kind: 'balloon', orientation: 'vertical', defaulted: ['kind', 'orientation'] });
+    expect(replayConditionNotes(read)).toEqual(['報告裡沒有這一句的 kind、orientation，重翻時用預設值（balloon、vertical）']);
+  });
+
+  it('這一句用到條目：提示重翻時條目的讀音與類別是空的', () => {
+    const read = readProblemReport(
+      reportText(
+        reportInput([page('h1', { balloons: [balloon(1, 'シオンのぼうし', '紫苑的帽子')], looseText: [] })], {
+          context: { pages: [], notes: [{ seriesId: 's1', 原文: 'シオン', 讀音: 'しおん', 譯文: '紫苑', 類別: '人名', locked: false }] },
+        }),
+      ),
+    );
+    if (!read.ok) throw new Error(read.reason);
+
+    expect(replayConditionNotes(read)).toEqual(['報告裡的條目只有原文與譯名：重翻時讀音、類別是空的（外掛翻譯時會送整份條目）']);
   });
 });

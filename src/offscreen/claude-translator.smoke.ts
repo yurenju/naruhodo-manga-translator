@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { applyNotesChanges } from '../shared/series-notes.ts';
 import type { TranslatedLine, TranslateInput } from '../shared/translator.ts';
 import { readGroundTruth } from '../testing/synthetic.ts';
+import { nodeClaudeDeps } from '../testing/node-claude.ts';
 import { readTestApiKey, TEST_API_KEY_ENV } from '../testing/test-api-key.ts';
 import { CLAUDE_MODEL, createClaudeTranslator, type ApiUsage } from './claude-translator.ts';
 
@@ -26,16 +27,13 @@ const page2 = items('p01-basic');
 describe.skipIf(!apiKey)('真的 Claude API（smoke）', () => {
   it('p02 → p01：Notes 從空的開始；回傳每一句的譯文；套用第 1 頁 ② 的 notes_changes 後第 2 頁仍吃到 prompt cache', { timeout: 120_000 }, async () => {
     const usages: ApiUsage[] = [];
-    const translator = createClaudeTranslator({
-      apiKey: apiKey!,
-      async fetch(url, init) {
+    const translator = createClaudeTranslator(
+      nodeClaudeDeps(apiKey!, async (url, init) => {
         const response = await fetch(url, init);
         if (response.ok) usages.push(((await response.clone().json()) as { usage: ApiUsage }).usage);
         return response;
-      },
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      now: () => performance.now(),
-    });
+      }),
+    );
 
     const first = await translator.translatePage({ seriesNotes: [], priorPages: [], items: page });
     const lines: TranslatedLine[] = first.items.flatMap((item, i) => (item.unreadable ? [] : [{ kind: page[i]!.kind, 原文: page[i]!.原文, 譯文: item.譯文 }]));

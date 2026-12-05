@@ -25,8 +25,8 @@ import type { NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, Translat
 
 export { CLAUDE_MODEL, PROMPT_VERSION, costUsd, type ApiUsage } from '../shared/claude-request.ts';
 
-export const API_URL = 'https://api.anthropic.com/v1/messages';
-export const API_VERSION = '2026-10-21';
+const API_URL = 'https://api.anthropic.com/v1/messages';
+const API_VERSION = '2026-10-21';
 /** spec 第 3.4 節：429 最多重試 3 次。529／5xx 同樣處理。 */
 const MAX_RETRIES = 3;
 
@@ -45,22 +45,28 @@ const HEADERS = (apiKey: string) => ({
   'anthropic-dangerous-direct-browser-access': 'true',
 });
 
-export function createClaudeTranslator(deps: ClaudeDeps): Translator & { testConnection(): Promise<{ model: string }> } {
-  async function post(body: unknown, signal?: AbortSignal): Promise<ApiResponse> {
-    for (let attempt = 0; ; attempt++) {
-      const response = await deps.fetch(API_URL, {
-        method: 'POST',
-        headers: HEADERS(deps.apiKey),
-        body: JSON.stringify(body),
-        signal,
-      });
-      if (response.ok) return (await response.json()) as ApiResponse;
-      const retryable = response.status === 429 || response.status >= 500;
-      if (!retryable || attempt >= MAX_RETRIES) throw new Error(`Claude API ${response.status}：${await errorMessage(response)}`);
-      const retryAfter = Number(response.headers.get('retry-after'));
-      await deps.sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 2 ** attempt * 2000, signal);
-    }
+/**
+ * 送一個 Messages API request：header、429／5xx 重試都在這裡。翻譯（createClaudeTranslator）與
+ * 翻譯回歸測試集的 LLM 判斷（claude-judge.ts）共用，endpoint 與 API 版本不外流。
+ */
+export async function postMessages(deps: ClaudeDeps, body: unknown, signal?: AbortSignal): Promise<ApiResponse> {
+  for (let attempt = 0; ; attempt++) {
+    const response = await deps.fetch(API_URL, {
+      method: 'POST',
+      headers: HEADERS(deps.apiKey),
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (response.ok) return (await response.json()) as ApiResponse;
+    const retryable = response.status === 429 || response.status >= 500;
+    if (!retryable || attempt >= MAX_RETRIES) throw new Error(`Claude API ${response.status}：${await errorMessage(response)}`);
+    const retryAfter = Number(response.headers.get('retry-after'));
+    await deps.sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 2 ** attempt * 2000, signal);
   }
+}
+
+export function createClaudeTranslator(deps: ClaudeDeps): Translator & { testConnection(): Promise<{ model: string }> } {
+  const post = (body: unknown, signal?: AbortSignal) => postMessages(deps, body, signal);
 
   /** 送出並量延遲；回應的檢查與轉換交給 parse。 */
   async function call<T>(body: unknown, parse: (json: ApiResponse) => T, signal?: AbortSignal): Promise<T & { latencyMs: number }> {

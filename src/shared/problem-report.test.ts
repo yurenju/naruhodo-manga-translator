@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { balloon, box, loose, page, reportInput as input } from '../testing/problem-report-fixtures.ts';
-import { problemReport } from './problem-report.ts';
+import { balloon, box, loose, page, reportInput as input, reportText } from '../testing/problem-report-fixtures.ts';
+import { findReportedLine, problemReport } from './problem-report.ts';
 
 /** 報告裡的 JSON 區塊（一行一行的原樣）。 */
 function jsonBlock(report: string): string {
@@ -12,7 +12,7 @@ const reportJson = (report: string) => JSON.parse(jsonBlock(report));
 
 describe('被回報的那一句', () => {
   it('報告帶格式版本，被回報那一句的 Line id、原文、讀者看到的譯文放在 JSON 裡', () => {
-    const report = problemReport(
+    const report = reportText(
       input([page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍'), balloon(2, 'かぜがつよい', '風好大')], looseText: [] })], {
         reported: { pageHash: 'h1', lineId: 'b2' },
       }),
@@ -26,7 +26,7 @@ describe('被回報的那一句', () => {
 
   it('Unreadable 的句子也能回報：原文照附，畫面上沒有譯文就寫 null', () => {
     const json = reportJson(
-      problemReport(
+      reportText(
         input([page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [loose(2, 'ぁぃぅ', '', { unreadable: true })] })], {
           reported: { pageHash: 'h1', lineId: 'l2' },
         }),
@@ -37,7 +37,7 @@ describe('被回報的那一句', () => {
   });
 
   it('原文出現在這一句裡的 Notes Entry 附上原文與譯名；讀音、類別、說話方式與這一句沒用到的條目都不附', () => {
-    const report = problemReport(
+    const report = reportText(
       input([page('h1', { balloons: [balloon(1, 'ミナセさんはどこ', '水瀨小姐在哪'), balloon(2, 'ホシノがきた', '星野來了')], looseText: [] })], {
         context: {
           pages: [],
@@ -55,7 +55,7 @@ describe('被回報的那一句', () => {
   });
 
   it('這一句沒有用到任何 Notes Entry：notes 是空的', () => {
-    const json = reportJson(problemReport(input([page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [] })])));
+    const json = reportJson(reportText(input([page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [] })])));
 
     expect(json.reportedLine.notes).toEqual([]);
   });
@@ -65,12 +65,12 @@ describe('被回報的那一句', () => {
       transcript: { state: 'done', text: { balloons: [balloon(1, 'そらがあおい', '')], looseText: [] }, translated: false },
     });
 
-    expect(reportJson(problemReport(input([notTranslated]))).reportedLine).toEqual({ id: 'P1-L1', original: 'そらがあおい', translation: null, notes: [] });
+    expect(reportJson(reportText(input([notTranslated]))).reportedLine).toEqual({ id: 'P1-L1', original: 'そらがあおい', translation: null, notes: [] });
   });
 
   it('第二頁的句子：Line id 用它在畫面上的頁序', () => {
     const json = reportJson(
-      problemReport(
+      reportText(
         input([page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [] }), page('h2', { balloons: [balloon(1, 'あめがふる', '下雨了')], looseText: [] })], {
           reported: { pageHash: 'h2', lineId: 'b1' },
         }),
@@ -80,14 +80,27 @@ describe('被回報的那一句', () => {
     expect(json.reportedLine).toEqual({ id: 'P2-L1', original: 'あめがふる', translation: '下雨了', notes: [] });
   });
 
-  it('那一句已經不在畫面上（翻了頁、重新翻譯過）：不產生報告', () => {
-    expect(() => problemReport(input([page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [] })], { reported: { pageHash: 'h9', lineId: 'b1' } }))).toThrow();
+  it('那一句已經不在畫面上（翻了頁、重新翻譯過）：不產生報告，回傳 lineGone 讓讀者回逐字稿重選', () => {
+    const pages = [page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [] })];
+
+    expect(problemReport(input(pages, { reported: { pageHash: 'h9', lineId: 'b1' } }))).toEqual({ ok: false, reason: 'lineGone' });
+    expect(problemReport(input(pages, { reported: { pageHash: 'h1', lineId: 'b7' } }))).toEqual({ ok: false, reason: 'lineGone' });
+  });
+
+  it('findReportedLine：找回旗子點的那一句在畫面上的頁序、閱讀順序、原文與讀者看到的譯文（「回報這一句」畫面也用它）', () => {
+    const pages = [
+      page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [] }),
+      page('h2', { balloons: [balloon(1, 'あめがふる', '下雨了')], looseText: [loose(2, 'ざあざあ', '嘩啦嘩啦')] }),
+    ];
+
+    expect(findReportedLine(pages, { pageHash: 'h2', lineId: 'l2' })).toEqual({ found: true, pageIndex: 1, order: 2, original: 'ざあざあ', translation: '嘩啦嘩啦' });
+    expect(findReportedLine(pages, { pageHash: 'h3', lineId: 'b1' })).toEqual({ found: false });
   });
 });
 
 describe('報告裡的文字只有被回報那一句（會貼到公開的 Discussion）', () => {
   it('同一頁其他句子、其他頁的原文與譯文、讀音、羅馬拼音、被丟掉的辨識文字都不在報告裡', () => {
-    const report = problemReport(
+    const report = reportText(
       input(
         [
           page('h1', {
@@ -113,7 +126,7 @@ describe('報告裡的文字只有被回報那一句（會貼到公開的 Discus
 
   it('沒有任何圖片：Page 縮圖、擦除小圖都是截圖切出來的', () => {
     const erase = { box, image: 'data:image/png;base64,ERASE', fit: box };
-    const report = problemReport(
+    const report = reportText(
       input([
         page('h1', {
           balloons: [balloon(1, 'おはよう', '早安', { erase })],
@@ -128,7 +141,7 @@ describe('報告裡的文字只有被回報那一句（會貼到公開的 Discus
 
 describe('給 agent 的 JSON', () => {
   it('環境、找得到這一頁的線索（網址、捲動位置、pageHash）、翻譯紀錄、每句的位置與辨識數字', () => {
-    const report = problemReport(
+    const report = reportText(
       input(
         [
           page('h1', {
@@ -194,7 +207,7 @@ describe('給 agent 的 JSON', () => {
 
   it('一句一行：在 GitHub 上往下掃就找得到某一句，又不像整份縮排那樣把 bbox 拆成一個數字一行', () => {
     const rows = jsonBlock(
-      problemReport(
+      reportText(
         input([
           page('h1', { balloons: [balloon(1, 'おはよう', '早安'), balloon(2, 'またね', '再見')], looseText: [] }),
           page('h2', { balloons: [], looseText: [] }, { transcript: { state: 'analyzing' } }),
@@ -216,7 +229,7 @@ describe('給 agent 的 JSON', () => {
 
   it('還在辨識、出錯的頁也列出來，只有狀態', () => {
     const json = reportJson(
-      problemReport(
+      reportText(
         input(
           [
             page('h1', { balloons: [], looseText: [] }, { transcript: { state: 'error', message: 'OCR 失敗' } }),

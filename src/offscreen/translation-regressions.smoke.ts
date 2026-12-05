@@ -13,8 +13,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { readTestApiKey, TEST_API_KEY_ENV } from '../testing/test-api-key.ts';
-import { formatRegressionResult, runRegressionCase, type RegressionCase, type ReplayJudge } from '../testing/translation-regression.ts';
-import { API_URL, API_VERSION, CLAUDE_MODEL, createClaudeTranslator } from './claude-translator.ts';
+import { nodeClaudeDeps } from '../testing/node-claude.ts';
+import { formatRegressionResult, runRegressionCase, type RegressionCase } from '../testing/translation-regression.ts';
+import { createClaudeJudge } from './claude-judge.ts';
+import { createClaudeTranslator } from './claude-translator.ts';
 
 const CASES: RegressionCase[] = [
   {
@@ -29,58 +31,21 @@ const CASES: RegressionCase[] = [
 const apiKey = readTestApiKey();
 if (!apiKey) console.log(`已跳過：沒有 ${TEST_API_KEY_ENV}（用 npm run smoke 跑）`);
 
-/** LLM 判斷用：跟翻譯同一個模型，只回 pass 與一句理由。 */
-function claudeJudge(key: string): ReplayJudge {
-  return async ({ criterion, original, translation }) => {
-    const response = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': API_VERSION },
-      body: JSON.stringify({
-        model: CLAUDE_MODEL,
-        max_tokens: 512,
-        thinking: { type: 'disabled' },
-        messages: [
-          {
-            role: 'user',
-            content: `日文原文：${original}\n中文譯文：${translation}\n\n這個譯文是否符合下面的標準？只看這個標準，不評其他地方。\n標準：${criterion}`,
-          },
-        ],
-        output_config: {
-          effort: 'low',
-          format: {
-            type: 'json_schema',
-            schema: { type: 'object', properties: { pass: { type: 'boolean' }, reason: { type: 'string' } }, required: ['pass', 'reason'], additionalProperties: false },
-          },
-        },
-      }),
-    });
-    if (!response.ok) throw new Error(`judge：Claude API ${response.status}`);
-    const json = (await response.json()) as { content: { type: string; text?: string }[] };
-    const answer = JSON.parse(json.content.find((b) => b.type === 'text')?.text ?? '{}') as { pass?: boolean };
-    return answer.pass === true;
-  };
-}
-
 describe.skipIf(!apiKey)('翻譯回歸測試集（smoke）', () => {
-  const translator = apiKey
-    ? createClaudeTranslator({
-        apiKey,
-        fetch: (url, init) => fetch(url, init),
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        now: () => performance.now(),
-      })
-    : undefined;
+  const translator = apiKey ? createClaudeTranslator(nodeClaudeDeps(apiKey)) : undefined;
+  // LLM 判斷用：跟翻譯同一個模型
+  const judge = apiKey ? createClaudeJudge(nodeClaudeDeps(apiKey)) : undefined;
 
-  for (const c of CASES) {
-    it(c.name, { timeout: 180_000 }, async () => {
-      const result = await runRegressionCase(c, {
+  for (const regressionCase of CASES) {
+    it(regressionCase.name, { timeout: 180_000 }, async () => {
+      const result = await runRegressionCase(regressionCase, {
         translate: async (input) => {
           const item = (await translator!.translatePage(input)).items[0];
           return { 譯文: item?.譯文 ?? '', unreadable: item?.unreadable ?? false };
         },
-        judge: claudeJudge(apiKey!),
+        judge,
       });
-      console.log(formatRegressionResult(c, result));
+      console.log(formatRegressionResult(regressionCase, result));
       expect(result.passCount).toBeGreaterThanOrEqual(result.minPass);
     });
   }

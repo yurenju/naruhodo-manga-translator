@@ -1,7 +1,7 @@
 /** Problem Report 測試用的假頁面（problem-report.test.ts 與 read-problem-report.test.ts 共用）。字串都是虛構的。 */
 import type { PageView } from '../shared/messages.ts';
 import type { BalloonText, LooseText, PageText } from '../shared/page-text.ts';
-import type { ProblemReportInput } from '../shared/problem-report.ts';
+import { problemReport, type ProblemReportInput } from '../shared/problem-report.ts';
 
 export const box = { x: 0.1, y: 0.2, w: 0.3, h: 0.1 };
 
@@ -48,3 +48,10 @@ export const reportInput = (pages: PageView[], more: Partial<ProblemReportInput>
   reported: { pageHash: 'h1', lineId: 'b1' },
   ...more,
 });
+
+/** 產生報告的全文；那一句不在畫面上（problemReport 回 ok: false）時讓測試失敗。 */
+export function reportText(input: ProblemReportInput): string {
+  const result = problemReport(input);
+  if (!result.ok) throw new Error(`沒有產生報告：${result.reason}`);
+  return result.text;
+}
