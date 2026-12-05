@@ -528,11 +528,11 @@ async function testConnection(): Promise<TestConnectionResponse> {
 chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) => {
   // 失敗時回傳 Failure（保留 name 與 stack），SW 用 unwrap 接回 cause（shared/offscreen-response.ts）
   if (message.type === 'offscreen:crop') {
-    detach(respond(crop(message), (result): CropResponse => result, sendResponse), 'offscreen 回應');
+    detach(respond(crop(message), (result): CropResponse => result, sendResponse), 'offscreen crop 回應');
     return true;
   }
   if (message.type === 'offscreen:analyze') {
-    detach(respond(analyze(message), (result): AnalyzeResponse => result, sendResponse), 'offscreen 回應');
+    detach(respond(analyze(message), (result): AnalyzeResponse => result, sendResponse), 'offscreen analyze 回應');
     return true;
   }
   if (message.type === 'offscreen:kuromojiReadings') {
@@ -542,20 +542,20 @@ chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) =
         (reading): KuromojiReadingsResponse => ({ readings: message.texts.map(reading) }),
         sendResponse,
       ),
-      'offscreen 回應',
+      'offscreen kuromojiReadings 回應',
     );
     return true;
   }
   if (message.type === 'offscreen:translate') {
-    detach(respond(translate(message.input, message.fake), (output): TranslateResponse => ({ output }), sendResponse), 'offscreen 回應');
+    detach(respond(translate(message.input, message.fake), (output): TranslateResponse => ({ output }), sendResponse), 'offscreen translate 回應');
     return true;
   }
   if (message.type === 'offscreen:proposeNotes') {
-    detach(respond(proposeNotes(message.input, message.fake), (output): ProposeNotesResponse => ({ output }), sendResponse), 'offscreen 回應');
+    detach(respond(proposeNotes(message.input, message.fake), (output): ProposeNotesResponse => ({ output }), sendResponse), 'offscreen proposeNotes 回應');
     return true;
   }
   if (message.type === 'offscreen:guessSeries') {
-    detach(respond(guessSeries(message.input, message.fake), (output): GuessSeriesResponse => ({ output }), sendResponse), 'offscreen 回應');
+    detach(respond(guessSeries(message.input, message.fake), (output): GuessSeriesResponse => ({ output }), sendResponse), 'offscreen guessSeries 回應');
     return true;
   }
   if (message.type === 'offscreen:prefetchModels') {

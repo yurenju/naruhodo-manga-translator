@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createPanelOpenTracker } from './side-panel-open.ts';
 
 /** 模擬 storage.session：load 可以卡住，模擬 SW 剛醒來還沒讀到。 */
@@ -46,6 +46,30 @@ describe('每個分頁的側邊欄開著沒（sidePanel.onOpened／onClosed）',
     expect(panels.openNow(1)).toBe(false);
     expect(panels.openNow(2)).toBe(true);
     expect(session.saved()).toEqual([2]);
+  });
+
+  it('存回 storage 失敗時記錄下來，下一次照樣存', async () => {
+    const session = fakeSession([]);
+    let failNext = true;
+    const save = session.store.save;
+    session.store.save = async (tabIds) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error('storage 寫不進去');
+      }
+      await save(tabIds);
+    };
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const panels = createPanelOpenTracker(session.store);
+    await session.loaded();
+
+    panels.opened(1);
+    panels.opened(2);
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(errors).toHaveBeenCalledWith('記下 side panel 開關狀態:', expect.objectContaining({ message: 'storage 寫不進去' }));
+    expect(session.saved()).toEqual([1, 2]);
+    errors.mockRestore();
   });
 
   it('SW 剛醒來還沒讀到 storage：回答等讀到才知道', async () => {

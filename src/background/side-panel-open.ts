@@ -1,4 +1,4 @@
-import { detach } from '../shared/errors.ts';
+import { detach, ignoreFailure } from '../shared/errors.ts';
 
 /**
  * 每個分頁的 side panel 開著沒（ADR 0003）：已啟動時點圖示，關著就打開、開著才停止，所以 SW 要知道。
@@ -50,7 +50,9 @@ export function createPanelOpenTracker(store: PanelOpenStore) {
   function save(): void {
     const tabIds = [...open!];
     // 依序寫，後面的不會被前面慢的蓋掉
-    saving = saving.then(() => store.save(tabIds)).catch((e: unknown) => console.warn('side panel open state save failed', e));
+    const saved = saving.then(() => store.save(tabIds));
+    detach(saved, '記下 side panel 開關狀態');
+    saving = ignoreFailure(saved, '失敗已經交給 detach 記錄，下一次寫入照樣接著做');
   }
 
   function set(tabId: number, isOpen: boolean): void {
