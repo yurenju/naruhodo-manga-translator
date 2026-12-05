@@ -206,7 +206,8 @@ function Plan({
     // 扣款週期照 SW 記的付款分頁（付款頁開著時改選另一種，讀者付的還是那一頁的）
     const billingPeriod = pending?.billingPeriod ?? state.billingPeriod;
     // 付款頁的網址（重新整理後沒有）：沒有的話重新向 Worker 建一個
-    const reopen = () => (state.url ? void openPayment(state.url, 'onboarding', billingPeriod) : void subscribe(billingPeriod));
+    const reopen = () =>
+      state.url ? detach(openPayment(state.url, 'onboarding', billingPeriod), '重新打開付款頁') : detach(subscribe(billingPeriod), '重新向 Worker 建付款頁並打開');
     if (pending?.checkoutTabId === null)
       return (
         <>

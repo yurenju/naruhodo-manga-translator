@@ -421,10 +421,8 @@ function refreshQuotaIndicator(): void {
 const pageStatus = createPageStatusSync({
   send(tabId, panel) {
     const timing = __E2E__ ? statusTimingForTest : undefined;
-    ignoreFailure(
-      chrome.tabs.sendMessage(tabId, { type: 'content:pageStatus', panel, ...(timing && { timing }) } satisfies Message),
-      'content script 不在（換頁、分頁關了）就算了，新的 content script 會再拿到',
-    );
+    // 新的 content script 會再拿到
+    notifyContent(tabId, { type: 'content:pageStatus', panel, ...(timing && { timing }) });
   },
   setBadge(tabId, badge) {
     // 分頁已經關了也沒關係
@@ -448,23 +446,25 @@ const pageStatus = createPageStatusSync({
   isActive: (tabId) => activation.isActive(tabId),
 });
 
+/** 通知分頁裡的 content script，不等回應。 */
+function notifyContent(tabId: number, message: Message): void {
+  ignoreFailure(chrome.tabs.sendMessage(tabId, message), 'content script 不在（換頁、分頁關了）就算了');
+}
+
 const outlineSync = createOutlineSync((tabId, pages) => {
   trace('outlines', { tabId, pages: pages.map(({ anchorId, pageHash, translating, waiting }) => ({ anchorId, pageHash, translating: translating.length, waiting: waiting.length })) });
-  ignoreFailure(chrome.tabs.sendMessage(tabId, { type: 'content:pageOutlines', pages } satisfies Message), 'content script 不在（換頁、分頁關了）就算了');
+  notifyContent(tabId, { type: 'content:pageOutlines', pages });
 });
 
 const overlaySync = createOverlaySync({
   show({ tabId, anchorId, pageHash, subRect, text }) {
-    const message: Message = { type: 'content:showOverlay', anchorId, pageHash, subRect, text };
-    ignoreFailure(chrome.tabs.sendMessage(tabId, message), 'content script 不在（換頁、分頁關了）就算了');
+    notifyContent(tabId, { type: 'content:showOverlay', anchorId, pageHash, subRect, text });
   },
   remove({ tabId, anchorId, pageHashes }) {
-    const message: Message = { type: 'content:removeOverlay', anchorId, pageHashes };
-    ignoreFailure(chrome.tabs.sendMessage(tabId, message), 'content script 不在（換頁、分頁關了）就算了');
+    notifyContent(tabId, { type: 'content:removeOverlay', anchorId, pageHashes });
   },
   confirm({ tabId, anchorId }) {
-    const message: Message = { type: 'content:confirmOverlay', anchorId };
-    ignoreFailure(chrome.tabs.sendMessage(tabId, message), 'content script 不在（換頁、分頁關了）就算了');
+    notifyContent(tabId, { type: 'content:confirmOverlay', anchorId });
   },
 });
 
@@ -521,7 +521,7 @@ if (__E2E__) {
 /** 頁面可能剛好換頁、content script 不在，或截圖失敗；這次掃描就放棄，等下一次觸發。 */
 function scan(tabId: number, options?: ScanOptions): void {
   trace('scan', { tabId });
-  scanner.scan(tabId, options).catch((e: unknown) => console.warn('scan failed', e));
+  detach(scanner.scan(tabId, options), '擷取畫面上的 Page');
 }
 
 const backupRepo = indexedDbBackupRepo();
@@ -646,7 +646,7 @@ const tabPanelOptions = (tabId: number) => ({ tabId, path: `sidepanel.html?tabId
  * 全域 side panel（沒有 tabId）永遠關著（#269）：Chrome 圖示右鍵的「開啟側邊面板」只在 side panel 是 enabled 又有 path 的 tab 出現，
  * 所以只出現在翻譯中的 tab（activation.ts）。沒翻譯的 tab 打開也沒有 activeTab、不會翻譯，乾脆藏起來。
  */
-chrome.sidePanel.setOptions({ enabled: false }).catch((e: unknown) => console.warn('sidePanel.setOptions failed', e));
+detach(chrome.sidePanel.setOptions({ enabled: false }), '關掉全域 side panel');
 
 /**
  * Side Panel on Activation（#185）：點圖示時要同步知道（sidePanel.open 要在第一個 await 之前），所以記在記憶體裡。
@@ -751,7 +751,7 @@ const activation = createActivation({
   openSidePanel(tabId) {
     // 不 await setOptions：await 會讓 open() 離開 user gesture。兩個呼叫會依序送到瀏覽器。
     // 用 tab 專屬的路徑帶上 tabId，side panel 才知道自己跟著哪個分頁。
-    chrome.sidePanel.setOptions(tabPanelOptions(tabId)).catch((e: unknown) => console.warn('sidePanel.setOptions failed', e));
+    detach(chrome.sidePanel.setOptions(tabPanelOptions(tabId)), '設定這個 tab 的 side panel 路徑');
     return chrome.sidePanel.open({ tabId });
   },
   enableSidePanel: (tabId) => chrome.sidePanel.setOptions(tabPanelOptions(tabId)),
@@ -1016,14 +1016,14 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       );
       return true;
     case 'onboarding:prefetchModels':
-      prefetchModels().catch((e: unknown) => console.warn('prefetch failed', e));
+      detach(prefetchModels(), 'onboarding 要求預先下載模型');
       return false;
     case 'panel:stop':
       // 失敗也要回應：side panel 在等
-      activation
-        .stopFromPanel(message.tabId)
-        .catch((e: unknown) => console.warn('panel:stop failed', e))
-        .finally(() => sendResponse());
+      detach(
+        activation.stopFromPanel(message.tabId).finally(() => sendResponse()),
+        'side panel 按停止',
+      );
       return true;
     case 'panel:getStatus':
       detach(activation.isActive(message.tabId).then((active) => sendResponse({ active } satisfies StatusResponse)), 'panel:getStatus 回應');
@@ -1044,7 +1044,7 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       if (tabId !== undefined)
         detach(
           activation.isActive(tabId).then((active) => {
-            if (active) scanner.recordOverlaid(tabId).catch((e: unknown) => console.warn('record overlaid failed', e));
+            if (active) detach(scanner.recordOverlaid(tabId), '記下帶覆蓋層的樣子');
           }),
           '覆蓋層畫好了，已啟動就記下帶覆蓋層的樣子',
         );

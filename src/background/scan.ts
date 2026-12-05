@@ -351,7 +351,7 @@ export function createScanner(deps: ScannerDeps) {
     trace('scan:retryScheduled', { tabId, retry: retry + 1, delay });
     const timer = setTimeout(() => {
       retryTimers.delete(tabId);
-      enqueue(tabId, retry + 1).catch((e: unknown) => trace('scan:retryFailed', { tabId, error: String(e) }));
+      detach(enqueue(tabId, retry + 1), '擷取失敗後的重試');
     }, delay);
     retryTimers.set(tabId, timer);
   }

@@ -260,10 +260,10 @@ if (!globalThis.__naruhodo) {
         // anchor 不在最近一次量到的 Page 裡（已經捲走或換頁）就不覆蓋
         const anchor = anchors.get(message.anchorId);
         if (anchor instanceof HTMLElement)
-          pageModeLoaded
-            .then(() => overlay.show(anchor, message.subRect, message.text, message.pageHash))
-            .then(askToRecordOverlaid)
-            .catch((e: unknown) => console.warn('overlay failed', e));
+          detach(
+            pageModeLoaded.then(() => overlay.show(anchor, message.subRect, message.text, message.pageHash)).then(askToRecordOverlaid),
+            '畫覆蓋層',
+          );
         else trace('overlay:skip', { anchorId: message.anchorId, pageHash: message.pageHash, reason: 'anchor 不在最近一次量到的 Page 裡' });
         return false;
       }

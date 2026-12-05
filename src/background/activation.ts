@@ -141,10 +141,10 @@ export function createActivation(deps: ActivationDeps) {
   function openPanelOnActivation(tabId: number): void {
     const setting = deps.sidePanelOnActivation();
     if (setting === false) {
-      deps.enableSidePanel(tabId).catch((e: unknown) => console.warn('sidePanel.setOptions failed', e));
+      detach(deps.enableSidePanel(tabId), '設定關著時仍讓這個 tab 的 side panel 能從 Chrome 選單打開');
       return;
     }
-    const opened = deps.openSidePanel(tabId).catch((e: unknown) => console.warn('sidePanel.open failed', e));
+    const opened = ignoreFailure(deps.openSidePanel(tabId), '測試入口沒有 user gesture 一定失敗；side panel 打不開不影響啟動');
     if (setting === undefined) detach(closeIfStoredOff(tabId, opened), '讀到設定是關的就關掉剛打開的 side panel');
   }
 
@@ -215,7 +215,7 @@ export function createActivation(deps: ActivationDeps) {
     let started!: () => void;
     const activated = new Promise<void>((resolve) => (started = resolve));
     const onboarding = Promise.all([blocked, activated]).then(async ([step]) => {
-      if (step && (await isActive(tabId))) await deps.openBlockedPage(tabId, step).catch((e: unknown) => console.warn('open blocked page failed', e));
+      if (step && (await isActive(tabId))) await deps.openBlockedPage(tabId, step).catch((e: unknown) => reportUnexpected('sw', e, '打開卡住那一步的 onboarding 頁'));
     });
     await start(tabId, started);
     // 沒啟動成功（注入失敗）就不等 onboarding
@@ -380,7 +380,7 @@ export function createActivation(deps: ActivationDeps) {
         entry.start = undefined;
         return reguess(tabId);
       })
-      .catch((e: unknown) => console.warn('series guess after navigation failed', e))
+      .catch((e: unknown) => reportUnexpected('sw', e, '換頁後重新猜 Series'))
       .finally(() => {
         if (navigating.get(tabId) === entry) navigating.delete(tabId);
       });
