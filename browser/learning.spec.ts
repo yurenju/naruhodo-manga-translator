@@ -293,6 +293,9 @@ test('Page Mode 學習：頁面保留日文；滑過 Balloon 的 tooltip 有原�
 
   // 滑鼠停在 Balloon 上時重新擷取（#356）：截圖前覆蓋層連 tooltip 一起暫時藏起，截完 tooltip 要回來，不必再動滑鼠。
   // 先看到 host 藏起又顯示（確定真的截過一次），再斷言 tooltip 還在
+  // 學習時頁面上不算「顯示著覆蓋」（shownPages 是空的），擷取完 SW 會重送同一頁的譯文、換掉整層：
+  // 也要等到換完（舊的那層被拿掉）再斷言，不然斷言會搶在換層之前就過了
+  await tooltip.evaluate((tip) => (tip.dataset.beforeRescan = ''));
   await page.evaluate(() => {
     const g = globalThis as unknown as { __hostVisibility: string[] };
     g.__hostVisibility = [];
@@ -305,6 +308,7 @@ test('Page Mode 學習：頁面保留日文；滑過 Balloon 的 tooltip 有原�
   await expect
     .poll(() => page.evaluate(() => (globalThis as unknown as { __hostVisibility: string[] }).__hostVisibility.join(';')))
     .toMatch(/hidden.*;(visible,)*visible$/);
+  await expect(page.locator('[data-naruhodo-overlay] .tip[data-before-rescan]')).toHaveCount(0);
   await expect(tooltip).toHaveCount(1);
   await expect(tooltip).toContainText('今日');
   await page.mouse.move(1, 1);

@@ -747,10 +747,9 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     // 換掉同一個範圍上的舊層，以及同一個 Page 在別的範圍上的舊層：視窗大小變了、合成圖重畫後，同一頁量到的
     // subRect 會變，舊的那層不拿掉就會留在舊位置、跟新的疊在一起
     const olds = [...entry.layers].filter(([key, l]) => key === subKey(sub) || (pageHash !== '' && findSamePage([l], pageHash)));
-    for (const [key, old] of olds) {
-      if (hovered?.layer === old) setHovered(undefined);
-      entry.layers.delete(key);
-    }
+    // 滑鼠停在被換掉的那層上：新層放好後照滑鼠位置重找（下面），不在這裡收掉
+    const hoveredReplaced = olds.some(([, old]) => hovered?.layer === old);
+    for (const [key] of olds) entry.layers.delete(key);
     entry.layers.set(subKey(sub), layer);
     // 新的譯文是 SW 依這次截圖送的：anchor 上確實是這一頁
     delete entry.host.dataset.unverified;
@@ -846,6 +845,12 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     orderBadge.style.fontSize = `${NUMBER_SCREEN_PX / screenScale}px`;
     highlight.style.borderRadius = `${(2 * HIGHLIGHT_SCREEN_PX) / screenScale}px`;
     renderHighlights();
+    // 同一頁重送換層（學習時每次擷取完都會重送）時滑鼠停著不動：在新層上照滑鼠位置重找，tooltip 跟著回來，
+    // 不必等下一次 pointermove（#356）
+    if (hoveredReplaced) {
+      if (lastPointer) updateHover(lastPointer.x, lastPointer.y, false);
+      else setHovered(undefined);
+    }
     // 等畫到畫面上才 resolve：呼叫端接著會截「帶覆蓋層的樣子」，太早截會截到還沒畫出來的畫面；淡入的也要等淡完
     // 別的 Page 還在蓋（Spread 的另一頁）也等：那次截圖截的是整個畫面，會把蓋到一半的樣子記成那一頁
     if (revealed.size > 0) revealUntil = Math.max(revealUntil, performance.now() + REVEAL_FADE_MS);
