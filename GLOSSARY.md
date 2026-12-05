@@ -109,7 +109,7 @@ Our own original Spread that a newly installed reader translates for the first t
 _Avoid_: demo (that is the simulated showcase on the homepage), sample page
 
 **Problem Report** (問題回報)
-A report the reader makes from the side panel about the Pages on screen, for debugging: where each Page and Line is and how sure the recognition was, and the setup that produced it. It holds no images and none of the Page's text; the reader says in their own words which Page and Line went wrong. The reader pastes it into Discussions themselves, where it becomes public; the extension sends it nowhere.
+A report the reader makes from the side panel about one Line they pick, for debugging: where each Page and Line on screen is and how sure the recognition was, and the setup that produced it. It also carries the picked Line's original, the translation the reader saw, and the Notes Entries that appear in that Line: the least text that lets the problem be reproduced, quoted as evidence. It holds no images and no other text from the Pages. The reader pastes it into Discussions themselves, where it becomes public; the extension sends it nowhere.
 _Avoid_: bug report, feedback, issue (issues are GitHub Issues, open only to collaborators)
 
 ## Reading sites
