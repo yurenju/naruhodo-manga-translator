@@ -5,7 +5,7 @@
 import { exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLAUDE_MODEL, notesRequest, translateRequest } from '../../src/shared/claude-request.ts';
-import { bearerHeader, HEALTH_PATH, NOTES_PATH, TRANSLATE_PATH } from '../../src/shared/hosted-api.ts';
+import { bearerHeader, CHECKOUT_PATH, HEALTH_PATH, NOTES_PATH, TRANSLATE_PATH } from '../../src/shared/hosted-api.ts';
 import type { NotesInput, TranslateInput } from '../../src/shared/translator.ts';
 import { fakeAnthropic, reply } from './test/anthropic.ts';
 import { get, post as postAs, signIn } from './test/http.ts';
@@ -209,6 +209,29 @@ describe('CORS', () => {
     const response = await exports.default.fetch(new Request(`https://api.test${HEALTH_PATH}`, { headers: { origin: 'https://evil.example' } }));
 
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('非預期的例外', () => {
+  const extension = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+
+  it('route 丟出沒人接的例外：回 500 HostedError、帶 CORS 標頭，例外印進 Workers Logs', async () => {
+    // Paddle 回 200 但 body 不是 JSON：response.json() 丟 SyntaxError，不是 PaddleError，viaPaddle 不接
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('<html>維護中</html>', { status: 200 }));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await exports.default.fetch(
+      new Request(`https://api.test${CHECKOUT_PATH}`, {
+        method: 'POST',
+        headers: { origin: extension, 'content-type': 'application/json', ...bearerHeader(token) },
+        body: JSON.stringify({ locale: 'en', billingPeriod: 'yearly' }),
+      }),
+    );
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get('access-control-allow-origin')).toBe(extension);
+    expect(await response.json()).toEqual({ error: expect.any(String) });
+    expect(logged).toHaveBeenCalledWith(expect.any(String), expect.any(SyntaxError));
   });
 });
 

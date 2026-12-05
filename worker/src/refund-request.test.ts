@@ -175,7 +175,7 @@ describe('申請退款', () => {
     const { token } = await charged(new Date().toISOString());
     const paddle = fakePaddle([adjustmentCreated(), adjustmentCreated('adj_test_2')]);
 
-    const statuses = (await Promise.all([post(REFUND_PATH, {}, { token }), post(REFUND_PATH, {}, { token })])).map((r) => r.status).sort();
+    const statuses = (await Promise.all([post(REFUND_PATH, {}, { token }), post(REFUND_PATH, {}, { token })])).map((r) => r.status).sort((a, b) => a - b);
 
     expect(statuses).toEqual([204, 409]);
     expect(paddle.calls).toHaveLength(1);

@@ -145,7 +145,7 @@ describe('預先下載（#169）', () => {
     expect(prefetched.at(-1)).toEqual({ loaded: 11, total: 11 });
     expect(translating.at(-1)).toEqual({ loaded: 11, total: 11 });
     // 進度只有一份：數字只會往上，不會從 0 重來
-    for (const progress of [prefetched, translating]) expect(progress.map((p) => p.loaded)).toEqual([...progress.map((p) => p.loaded)].sort((a, b) => a - b));
+    for (const progress of [prefetched, translating]) expect(progress.map((p) => p.loaded)).toEqual(progress.map((p) => p.loaded).sort((a, b) => a - b));
   });
 
   it('下載失敗後，下次照常重新下載', async () => {

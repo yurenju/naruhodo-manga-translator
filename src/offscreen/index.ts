@@ -42,6 +42,10 @@ import { detectExecutionProvider } from './models/model-files.ts';
 import { pageRgba } from './page-image.ts';
 import type { SegmentNameFix } from './pipeline/name-fix.ts';
 import { cropImage, splitSpread } from './spread.ts';
+import { detach, ignoreFailure, installErrorBoundary, toFailure } from '../shared/errors.ts';
+import { respond } from '../shared/offscreen-response.ts';
+
+installErrorBoundary('offscreen');
 
 const trace = createTrace('offscreen');
 
@@ -183,7 +187,7 @@ const pipeline = createLocalPipeline({
     if (status.state !== lastTracedModelState) trace('models', { ...status });
     lastTracedModelState = status.state;
     // SW 記下最新狀態給之後打開的 side panel；已開著的 side panel 直接收到。
-    chrome.runtime.sendMessage({ type: 'models:status', status } satisfies Message).catch(() => {});
+    ignoreFailure(chrome.runtime.sendMessage({ type: 'models:status', status } satisfies Message), '可有可無的進度訊號，收訊的一方不在就算了');
   },
 });
 
@@ -514,71 +518,58 @@ async function guessSeries(input: TitleSignals, fake: FakeTranslatorConfig | und
 async function testConnection(): Promise<TestConnectionResponse> {
   try {
     const translator = await claude();
-    if (!translator) return { ok: false, error: '尚未設定 API key' };
+    if (!translator) return { ok: false, error: toFailure(new NoApiKeyError('尚未設定 API key')) };
     return { ok: true, ...(await translator.testConnection()) };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: toFailure(e) };
   }
 }
 
 chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) => {
+  // 失敗時回傳 Failure（保留 name 與 stack），SW 用 unwrap 接回 cause（shared/offscreen-response.ts）
   if (message.type === 'offscreen:crop') {
-    crop(message).then(
-      (result) => sendResponse(result satisfies CropResponse),
-      (e: unknown) => sendResponse({ error: String(e) } satisfies CropResponse),
-    );
+    detach(respond(crop(message), (result): CropResponse => result, sendResponse), 'offscreen crop 回應');
     return true;
   }
   if (message.type === 'offscreen:analyze') {
-    analyze(message).then(
-      (result) => sendResponse(result satisfies AnalyzeResponse),
-      (e: unknown) => sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies AnalyzeResponse),
-    );
+    detach(respond(analyze(message), (result): AnalyzeResponse => result, sendResponse), 'offscreen analyze 回應');
     return true;
   }
   if (message.type === 'offscreen:kuromojiReadings') {
-    createKuromojiReading(chrome.runtime.getURL('kuromoji/dict/')).then(
-      (reading) => sendResponse({ readings: message.texts.map(reading) } satisfies KuromojiReadingsResponse),
-      (e: unknown) => sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies KuromojiReadingsResponse),
+    detach(
+      respond(
+        createKuromojiReading(chrome.runtime.getURL('kuromoji/dict/')),
+        (reading): KuromojiReadingsResponse => ({ readings: message.texts.map(reading) }),
+        sendResponse,
+      ),
+      'offscreen kuromojiReadings 回應',
     );
     return true;
   }
   if (message.type === 'offscreen:translate') {
-    translate(message.input, message.fake).then(
-      (output) => sendResponse({ output } satisfies TranslateResponse),
-      (e: unknown) =>
-        sendResponse({
-          error: e instanceof Error ? e.message : String(e),
-          ...(e instanceof NoApiKeyError ? { noApiKey: true as const } : {}),
-        } satisfies TranslateResponse),
-    );
+    detach(respond(translate(message.input, message.fake), (output): TranslateResponse => ({ output }), sendResponse), 'offscreen translate 回應');
     return true;
   }
   if (message.type === 'offscreen:proposeNotes') {
-    proposeNotes(message.input, message.fake).then(
-      (output) => sendResponse({ output } satisfies ProposeNotesResponse),
-      (e: unknown) => sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies ProposeNotesResponse),
-    );
+    detach(respond(proposeNotes(message.input, message.fake), (output): ProposeNotesResponse => ({ output }), sendResponse), 'offscreen proposeNotes 回應');
     return true;
   }
   if (message.type === 'offscreen:guessSeries') {
-    guessSeries(message.input, message.fake).then(
-      (output) => sendResponse({ output } satisfies GuessSeriesResponse),
-      (e: unknown) => sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies GuessSeriesResponse),
-    );
+    detach(respond(guessSeries(message.input, message.fake), (output): GuessSeriesResponse => ({ output }), sendResponse), 'offscreen guessSeries 回應');
     return true;
   }
   if (message.type === 'offscreen:prefetchModels') {
     if (__E2E__ && message.pipeline) pipeline.configure(message.pipeline);
-    void pipeline.prefetch();
+    detach(pipeline.prefetch(), '預先載入模型');
     return false;
   }
   if (message.type === 'offscreen:detectExecutionProvider') {
-    void detectExecutionProvider().then(sendResponse);
+    detach(detectExecutionProvider().then(sendResponse), '偵測執行環境（WebGPU／WASM）並回應');
     return true;
   }
   if (message.type === 'offscreen:testConnection') {
-    testConnection().then(sendResponse);
+    // 回應靠 sendResponse、listener 要同步回傳 true，所以不能 await
+    detach(testConnection().then(sendResponse), '測試連線並回應');
     return true;
   }
   return false;

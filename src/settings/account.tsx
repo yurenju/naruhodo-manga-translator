@@ -26,6 +26,7 @@ import {
   usePaymentAction,
   useTranslationMode,
 } from '../shared/hosted-account-hooks.ts';
+import { detach, reportUnexpected } from '../shared/errors.ts';
 import { saveHostedSession, type HostedSession } from '../shared/hosted-session.ts';
 import type { Message } from '../shared/messages.ts';
 import { ownPaymentChange, watchPendingPayment, type PendingPayment } from '../shared/payment-return.ts';
@@ -42,10 +43,14 @@ const { from } = accountRequest(location.search);
 
 /** 「回到漫畫」：SW 切回那個分頁、接著翻還沒翻的頁（跟 onboarding 的「回到漫畫」同一個訊息），然後關掉這一頁。 */
 function backToManga(tabId: number) {
-  void chrome.runtime
-    .sendMessage({ type: 'onboarding:return', tabId } satisfies Message)
-    .catch(() => {})
-    .then(() => window.close());
+  detach(
+    chrome.runtime
+      .sendMessage({ type: 'onboarding:return', tabId } satisfies Message)
+      // 送不到也照樣關掉這一頁（改成顯示錯誤畫面是另一個 UX 決定），只是先留下紀錄
+      .catch((e: unknown) => reportUnexpected('settings', e, '「回到漫畫」的訊息沒送到 SW'))
+      .then(() => window.close()),
+    '「回到漫畫」',
+  );
 }
 
 /**
@@ -119,12 +124,15 @@ function Account({ session, mode, justSignedIn }: { session: HostedSession; mode
         onConfirm={() => {
           setDeleting('busy');
           setDeleteFailed(false);
-          void deleteAccount(accountExit, session.token).then((result) => {
-            if (result.ok) return;
-            console.error('刪除帳號失敗', result.message);
-            setDeleting('confirm');
-            setDeleteFailed(true);
-          });
+          detach(
+            deleteAccount(accountExit, session.token).then((result) => {
+              if (result.ok) return;
+              console.error('刪除帳號失敗', result.message);
+              setDeleting('confirm');
+              setDeleteFailed(true);
+            }),
+            '刪除帳號',
+          );
         }}
         onCancel={() => setDeleting(undefined)}
       />
@@ -145,10 +153,13 @@ function Account({ session, mode, justSignedIn }: { session: HostedSession; mode
   const confirmRefund = () => {
     setRefunding('busy');
     setRefundFailed(false);
-    void requestRefund(session).then((ok) => {
-      setRefunding(ok ? undefined : 'confirm');
-      setRefundFailed(!ok);
-    });
+    detach(
+      requestRefund(session).then((ok) => {
+        setRefunding(ok ? undefined : 'confirm');
+        setRefundFailed(!ok);
+      }),
+      '申請退款',
+    );
   };
   /** 打開這個扣款週期的付款頁：付款分頁還開著的話 SW 切過去，不開第二個。 */
   const pay = (billingPeriod: BillingPeriod) => runPayment(() => subscribe(session, 'account', billingPeriod));
@@ -196,7 +207,7 @@ function Account({ session, mode, justSignedIn }: { session: HostedSession; mode
         <h2>登入的帳號</h2>
         <div class="ac-split">
           <strong>{session.email}</strong>
-          <Button onClick={() => void signOut(accountExit, session.token)}>登出</Button>
+          <Button onClick={() => detach(signOut(accountExit, session.token), '登出')}>登出</Button>
         </div>
       </section>
       {view.plan && (

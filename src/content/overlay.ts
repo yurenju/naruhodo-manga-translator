@@ -16,6 +16,7 @@
  *
  * 翻譯中、出問題的全站狀態不在這裡：視窗右上角只有一個（status-panel.ts）。
  */
+import { ignoreFailure } from '../shared/errors.ts';
 import type { LineBox, LineRef, Rect } from '../shared/messages.ts';
 import { ERASE_WHITE, LOOSE_OUTLINE_PAD_PX, onAnchor, staggerRanks, WASH_STAGGER_MS } from '../shared/page-outlines.ts';
 import { findSamePage } from '../shared/page-hash.ts';
@@ -406,7 +407,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       const entry = record.attributeName === 'src' ? entries.get(record.target as HTMLElement) : undefined;
       if (!entry) continue;
       // 外圈也是上一頁的
-      for (const key of [...(entry.outlines?.items.keys() ?? [])]) dropOutline(entry, key);
+      for (const key of Array.from(entry.outlines?.items.keys() ?? [])) dropOutline(entry, key);
       if (entry.layers.size > 0) removeLayers(entry, 'anchor 的 src 換了');
     }
     for (const entry of entries.values()) {
@@ -590,7 +591,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       }
     }
     for (const entry of entries.values()) {
-      for (const [key, outline] of [...(entry.outlines?.items ?? [])]) {
+      for (const [key, outline] of Array.from(entry.outlines?.items ?? [])) {
         if (wanted.get(entry)?.has(key) || outline.leaving) continue;
         if (outline.state === 'waiting') dropOutline(entry, key);
         else outline.retire ??= setTimeout(() => dropOutline(entry, key), OUTLINE_RETIRE_MS);
@@ -739,7 +740,11 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       return { kind, line, regions, erase, box, inner, vertical, originalLines };
     });
     // 擦除小圖解碼完才放上去：之後會截「帶覆蓋層的樣子」，還沒解碼的圖會露出原文
-    await Promise.all(items.map(({ erase }) => (erase instanceof HTMLImageElement ? erase.decode().catch(() => {}) : undefined)));
+    await Promise.all(
+      items.map(({ erase }) =>
+        erase instanceof HTMLImageElement ? ignoreFailure(erase.decode(), '解碼失敗也照樣放上去，頂多截到還沒畫好的擦除底色') : Promise.resolve(),
+      ),
+    );
     if (stopped) return;
     // 擦除底色全部在譯文之前：偵測框重疊時，後一段的底色才不會蓋掉前一段的譯文
     element.append(...items.map((item) => item.erase), ...items.map((item) => item.box), highlight, tip, orderBadge);
@@ -747,10 +752,9 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     // 換掉同一個範圍上的舊層，以及同一個 Page 在別的範圍上的舊層：視窗大小變了、合成圖重畫後，同一頁量到的
     // subRect 會變，舊的那層不拿掉就會留在舊位置、跟新的疊在一起
     const olds = [...entry.layers].filter(([key, l]) => key === subKey(sub) || (pageHash !== '' && findSamePage([l], pageHash)));
-    for (const [key, old] of olds) {
-      if (hovered?.layer === old) setHovered(undefined);
-      entry.layers.delete(key);
-    }
+    // 滑鼠停在被換掉的那層上：新層放好後照滑鼠位置重找（下面），不在這裡收掉
+    const hoveredReplaced = olds.some(([, old]) => hovered?.layer === old);
+    for (const [key] of olds) entry.layers.delete(key);
     entry.layers.set(subKey(sub), layer);
     // 新的譯文是 SW 依這次截圖送的：anchor 上確實是這一頁
     delete entry.host.dataset.unverified;
@@ -846,6 +850,12 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     orderBadge.style.fontSize = `${NUMBER_SCREEN_PX / screenScale}px`;
     highlight.style.borderRadius = `${(2 * HIGHLIGHT_SCREEN_PX) / screenScale}px`;
     renderHighlights();
+    // 同一頁重送換層（學習時每次擷取完都會重送）時滑鼠停著不動：在新層上照滑鼠位置重找，tooltip 跟著回來，
+    // 不必等下一次 pointermove（#356）
+    if (hoveredReplaced) {
+      if (lastPointer) updateHover(lastPointer.x, lastPointer.y, false);
+      else setHovered(undefined);
+    }
     // 等畫到畫面上才 resolve：呼叫端接著會截「帶覆蓋層的樣子」，太早截會截到還沒畫出來的畫面；淡入的也要等淡完
     // 別的 Page 還在蓋（Spread 的另一頁）也等：那次截圖截的是整個畫面，會把蓋到一半的樣子記成那一頁
     if (revealed.size > 0) revealUntil = Math.max(revealUntil, performance.now() + REVEAL_FADE_MS);
@@ -1157,7 +1167,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     hovered = undefined;
     panelHighlight = undefined;
     for (const entry of entries.values()) {
-      for (const key of [...(entry.outlines?.items.keys() ?? [])]) dropOutline(entry, key);
+      for (const key of Array.from(entry.outlines?.items.keys() ?? [])) dropOutline(entry, key);
       entry.host.remove();
     }
     entries.clear();

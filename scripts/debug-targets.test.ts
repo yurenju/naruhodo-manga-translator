@@ -47,6 +47,7 @@ describe('isOurExtension', () => {
 });
 
 describe('buildExpression', () => {
+  // oxlint-disable-next-line no-eval -- 測的就是要丟給 CDP Runtime.evaluate 的運算式
   const run = (expression: string) => (0, eval)(expression) as Promise<unknown>;
 
   it('包成 async IIFE，運算式裡可以 await，結尾分號拿掉', async () => {

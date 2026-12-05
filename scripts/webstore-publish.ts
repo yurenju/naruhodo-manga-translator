@@ -65,7 +65,7 @@ async function accessToken(key: ServiceAccountKey): Promise<string> {
 }
 
 async function call<T>(token: string, url: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(url, { ...init, headers: { authorization: `Bearer ${token}`, ...init.headers } });
+  const response = await fetch(url, { ...init, headers: { authorization: `Bearer ${token}`, ...Object.fromEntries(new Headers(init.headers)) } });
   const text = await response.text();
   if (!response.ok) throw new Error(`${init.method ?? 'GET'} ${url} 失敗：${response.status} ${text}`);
   return JSON.parse(text) as T;

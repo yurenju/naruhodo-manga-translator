@@ -5,6 +5,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { detach } from '../shared/errors.ts';
 import type { HostedErrorReason } from '../shared/hosted-api.ts';
 import type { HostedAccountClient } from '../shared/hosted-account-client.ts';
 import { Button, Callout } from './components.tsx';
@@ -111,7 +112,10 @@ export function SignIn({ auth, onConsent, onSignedIn, emailFooter }: SignInProps
             e.preventDefault();
             const to = email.trim();
             if (!to) return;
-            void Promise.resolve(onConsent()).then(() => send(to));
+            detach(
+              Promise.resolve(onConsent()).then(() => send(to)),
+              '記下同意，寄送驗證碼',
+            );
           }}
         >
           <label>
@@ -138,7 +142,7 @@ export function SignIn({ auth, onConsent, onSignedIn, emailFooter }: SignInProps
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (code.trim()) void verify(sentTo);
+          if (code.trim()) detach(verify(sentTo), '驗證驗證碼');
         }}
       >
         <label>
@@ -162,7 +166,7 @@ export function SignIn({ auth, onConsent, onSignedIn, emailFooter }: SignInProps
         {resendIn > 0 ? (
           <span class="hint">{resendIn} 秒後可以重新寄送</span>
         ) : (
-          <Button variant="link" disabled={busy} onClick={() => void send(sentTo)}>
+          <Button variant="link" disabled={busy} onClick={() => detach(send(sentTo), '重新寄送驗證碼')}>
             重新寄送驗證碼
           </Button>
         )}

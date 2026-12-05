@@ -12,6 +12,7 @@
  * 點圖示的當下卡住（沒同意、沒登入、額度 0）照常啟動，同時打開 onboarding 能解決問題的那一步。
  */
 import { iconClick } from '../shared/action-title.ts';
+import { detach, ignoreFailure, reportUnexpected } from '../shared/errors.ts';
 import type { RequestedStep } from '../shared/onboarding.ts';
 import type { TitleGuess } from '../shared/series.ts';
 import { createTrace } from '../shared/trace.ts';
@@ -140,17 +141,22 @@ export function createActivation(deps: ActivationDeps) {
   function openPanelOnActivation(tabId: number): void {
     const setting = deps.sidePanelOnActivation();
     if (setting === false) {
-      deps.enableSidePanel(tabId).catch((e: unknown) => console.warn('sidePanel.setOptions failed', e));
+      detach(deps.enableSidePanel(tabId), '設定關著時仍讓這個 tab 的 side panel 能從 Chrome 選單打開');
       return;
     }
-    const opened = deps.openSidePanel(tabId).catch((e: unknown) => console.warn('sidePanel.open failed', e));
-    if (setting === undefined) void closeIfStoredOff(tabId, opened);
+    const opened = ignoreFailure(deps.openSidePanel(tabId), '測試入口沒有 user gesture 一定失敗；side panel 打不開不影響啟動');
+    if (setting === undefined) detach(closeIfStoredOff(tabId, opened), '讀到設定是關的就關掉剛打開的 side panel');
   }
 
   /** SW 剛醒來先打開了：等打開完、讀到設定是關的就關掉（仍是 enabled）。 */
   async function closeIfStoredOff(tabId: number, opened: Promise<void>): Promise<void> {
-    const [, open] = await Promise.all([opened, deps.loadSidePanelOnActivation().catch(() => true)]);
-    if (!open) await deps.closeSidePanel(tabId).catch(() => {});
+    const [, open] = await Promise.all([opened, loadPanelOnActivation()]);
+    if (!open) await ignoreFailure(deps.closeSidePanel(tabId), 'tab 可能已經關了，side panel 跟著不在');
+  }
+
+  /** 讀不到設定就照預設（開著）：讀者沒改過設定時本來就是這樣，最多多開一次 side panel。 */
+  async function loadPanelOnActivation(): Promise<boolean> {
+    return (await ignoreFailure(deps.loadSidePanelOnActivation(), '讀不到設定就照預設值（開著）')) ?? true;
   }
 
   /** e2e 測試入口（等同點圖示啟動，但已啟動時不停止）。 */
@@ -186,8 +192,8 @@ export function createActivation(deps: ActivationDeps) {
   /** 已啟動、剛才先打開了 side panel：照 iconClick 的規則（設定關著，或點之前 side panel 就開著）才停止。 */
   async function shouldStop(panelOpen: boolean | Promise<boolean>): Promise<boolean> {
     const [panelOnActivation, open] = await Promise.all([
-      deps.sidePanelOnActivation() ?? deps.loadSidePanelOnActivation().catch(() => true),
-      Promise.resolve(panelOpen).catch(() => false),
+      deps.sidePanelOnActivation() ?? loadPanelOnActivation(),
+      ignoreFailure(Promise.resolve(panelOpen), '問不到 side panel 開著沒，就當成關著（點圖示只會打開，不會停止）').then((open) => open ?? false),
     ]);
     return iconClick({ active: true, panelOnActivation, panelOpen: open }) === 'stop';
   }
@@ -195,17 +201,21 @@ export function createActivation(deps: ActivationDeps) {
   /** 讀者要停止（點圖示、side panel 的「停止」）：移除覆蓋層、關掉 side panel 並設回 disabled。 */
   async function stopAndDisablePanel(tabId: number): Promise<void> {
     await stop(tabId);
-    await deps.disableSidePanel(tabId).catch(() => {});
+    await ignoreFailure(deps.disableSidePanel(tabId), 'tab 可能已經關了，side panel 跟著不在');
   }
 
   /** 點圖示（或快捷鍵）的新啟動。 */
   async function startFromGesture(tabId: number): Promise<void> {
     // 卡住（沒同意、沒登入、額度 0）時照常啟動，同時打開 onboarding；跟決定 Series 一起進行，不等它
-    const blocked = deps.blockedStep().catch(() => undefined);
+    // 讀不到額度（離線、Worker 出錯）blockedStep 自己當成沒卡住；會 reject 的是讀 storage 這類非預期的錯誤
+    const blocked = deps.blockedStep().catch((e: unknown) => {
+      reportUnexpected('sw', e, '判斷啟動時卡在哪一步');
+      return undefined;
+    });
     let started!: () => void;
     const activated = new Promise<void>((resolve) => (started = resolve));
     const onboarding = Promise.all([blocked, activated]).then(async ([step]) => {
-      if (step && (await isActive(tabId))) await deps.openBlockedPage(tabId, step).catch((e: unknown) => console.warn('open blocked page failed', e));
+      if (step && (await isActive(tabId))) await deps.openBlockedPage(tabId, step).catch((e: unknown) => reportUnexpected('sw', e, '打開卡住那一步的 onboarding 頁'));
     });
     await start(tabId, started);
     // 沒啟動成功（注入失敗）就不等 onboarding
@@ -218,7 +228,7 @@ export function createActivation(deps: ActivationDeps) {
     if (url === undefined) return;
     if (!(await tryInject(tabId))) {
       // 點圖示時已經把這個 tab 的 side panel 設成 enabled：沒啟動就收回來（#269）
-      await deps.disableSidePanel(tabId).catch(() => {});
+      await ignoreFailure(deps.disableSidePanel(tabId), '注入失敗多半是 tab 關了或換到不能注入的頁面，side panel 跟著不在');
       return;
     }
     // 已啟動的 tab 再啟動一次（測試入口、或 toggle 判斷時剛好啟動完成）不算新的啟動，沿用同一個 Series。
@@ -230,7 +240,7 @@ export function createActivation(deps: ActivationDeps) {
       return;
     }
     const origin = new URL(url).origin;
-    const signals = deps.readTitleSignals(tabId).catch(() => undefined);
+    const signals = ignoreFailure(deps.readTitleSignals(tabId), '讀不到標題（換頁、tab 關了）就不猜作品，照沒有標題處理');
     const deciding = (async (): Promise<TabState> => {
       const assigned = await deps.seriesForUrl(url, async () => {
         const read = await signals;
@@ -314,7 +324,8 @@ export function createActivation(deps: ActivationDeps) {
    */
   function handleTabUpdated(tabId: number, change: { url?: string; status?: string }): Promise<void> {
     // 前一個失敗也照樣處理這一個
-    const previous = tabUpdates.get(tabId)?.catch(() => {}) ?? Promise.resolve();
+    const current = tabUpdates.get(tabId);
+    const previous = current ? ignoreFailure(current, '前一個的失敗已經交給它的呼叫端，這裡只要排在它後面') : Promise.resolve();
     const next = previous.then(() => applyTabUpdate(tabId, change));
     tabUpdates.set(tabId, next);
     const forget = () => {
@@ -369,7 +380,7 @@ export function createActivation(deps: ActivationDeps) {
         entry.start = undefined;
         return reguess(tabId);
       })
-      .catch((e: unknown) => console.warn('series guess after navigation failed', e))
+      .catch((e: unknown) => reportUnexpected('sw', e, '換頁後重新猜 Series'))
       .finally(() => {
         if (navigating.get(tabId) === entry) navigating.delete(tabId);
       });
@@ -382,7 +393,7 @@ export function createActivation(deps: ActivationDeps) {
   async function reguess(tabId: number): Promise<void> {
     const state = await store.get(tabId);
     if (!state) return;
-    const signals = await deps.readTitleSignals(tabId).catch(() => undefined);
+    const signals = await ignoreFailure(deps.readTitleSignals(tabId), '讀不到標題（換頁、tab 關了）就不重猜，沿用目前的作品');
     if (!signals || sameSignals(signals, state.titleSignals)) {
       trace('series:reguess', { tabId, skipped: signals ? 'sameSignals' : 'noSignals' });
       return;
@@ -403,7 +414,7 @@ export function createActivation(deps: ActivationDeps) {
   /** 換網站、授權失效或決定 Series 失敗而停止（content script 已不在或沒在跑）：側邊欄也設回 disabled（#269）。 */
   async function markInactiveAndDisablePanel(tabId: number): Promise<void> {
     await markInactive(tabId);
-    await deps.disableSidePanel(tabId).catch(() => {});
+    await ignoreFailure(deps.disableSidePanel(tabId), 'tab 可能已經關了，side panel 跟著不在');
   }
 
   async function handleTabRemoved(tabId: number): Promise<void> {
@@ -419,7 +430,7 @@ export function createActivation(deps: ActivationDeps) {
   async function stop(tabId: number): Promise<void> {
     await markInactive(tabId);
     // 頁面可能已經關掉或換頁，content script 不在也沒關係。
-    await deps.stopContentScript(tabId).catch(() => {});
+    await ignoreFailure(deps.stopContentScript(tabId), '頁面已經關掉或換頁，content script 不在也沒關係');
   }
 
   /**

@@ -7,6 +7,7 @@
  * 人在 side panel 的修改（#38：編輯條目、接受／忽略建議、匯入）也從這裡寫：每次「讀 → 改 → 寫」互斥，
  * 跟套用 LLM 的變更不會互相蓋掉；但不排進送出順序，不必等還在翻的頁回來。
  */
+import { detach, ignoreFailure } from '../shared/errors.ts';
 import { addSuggestions, applyNotesChanges, type NotesPage, type SeriesNotes } from '../shared/series-notes.ts';
 import { createTrace } from '../shared/trace.ts';
 import type { NotesChanges, NotesEntry } from '../shared/translator.ts';
@@ -83,11 +84,14 @@ export function createNotesLedger({ store, seriesExists = async () => true }: No
   /** 同一個 Series 的寫入一次只跑一個。 */
   function serialize<T>(seriesId: string, op: () => Promise<T>): Promise<T> {
     const run = (writes.get(seriesId) ?? Promise.resolve()).then(op);
-    const settled = run.catch(() => {});
+    const settled = ignoreFailure(run, '失敗已經交給拿到 run 的呼叫端，下一個寫入照樣接著跑');
     writes.set(seriesId, settled);
-    void settled.then(() => {
-      if (writes.get(seriesId) === settled) writes.delete(seriesId);
-    });
+    detach(
+      settled.then(() => {
+        if (writes.get(seriesId) === settled) writes.delete(seriesId);
+      }),
+      '寫完就忘掉這個 Series 的寫入序列',
+    );
     return run;
   }
 
@@ -127,9 +131,12 @@ export function createNotesLedger({ store, seriesExists = async () => true }: No
       let done!: () => void;
       const turn = new Promise<void>((resolve) => (done = resolve));
       tails.set(seriesId, turn);
-      void turn.then(() => {
-        if (tails.get(seriesId) === turn) tails.delete(seriesId);
-      });
+      detach(
+        turn.then(() => {
+          if (tails.get(seriesId) === turn) tails.delete(seriesId);
+        }),
+        '輪完就忘掉這個 Series 的號碼牌',
+      );
       const shared = (group && snapshots.get(group)) ?? { notes: list(seriesId), added: new Set<string>() };
       if (group) snapshots.set(group, shared);
       const { notes } = shared;
@@ -159,7 +166,7 @@ export function createNotesLedger({ store, seriesExists = async () => true }: No
           }
         },
         release() {
-          void previous.then(done);
+          detach(previous.then(done), '輪到這張號碼牌時直接交出去');
         },
       };
     },

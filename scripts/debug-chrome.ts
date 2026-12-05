@@ -17,6 +17,7 @@ import { appendFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseTrace } from '../src/shared/debug-trace.ts';
+import { detach } from '../src/shared/errors.ts';
 import { build } from './build.ts';
 import { extractImages, sessionName, sessionsToPrune } from './debug-session.ts';
 
@@ -169,7 +170,7 @@ async function record(cdp: Cdp, sessionDir: string): Promise<void> {
 
   cdp.on((message) => {
     const { method, params, sessionId } = message;
-    if (method === 'Target.targetCreated') void attach(params.targetInfo);
+    if (method === 'Target.targetCreated') detach(attach(params.targetInfo), '接上新開的 target');
     if (method === 'Target.detachedFromTarget') attached.delete(params.sessionId);
     if (method === 'Target.targetDestroyed') seen.delete(params.targetId);
     if (method === 'Target.targetInfoChanged') {

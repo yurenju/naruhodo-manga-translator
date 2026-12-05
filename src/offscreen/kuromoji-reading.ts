@@ -26,7 +26,7 @@ const ENDS_WITH_KANJI = /[一-鿿々〆ヶ]$/;
 const known =(s: string | undefined) => (s && s !== '*' ? s : undefined);
 
 /** 送假名可能是的假名：五段的い段、一段的い段與え段。 */
-const OKURIGANA = [...'きぎしじちにひびみりいけげせぜてでねへべめれえ'];
+const OKURIGANA = Array.from('きぎしじちにひびみりいけげせぜてでねへべめれえ');
 
 /**
  * 字典沒收的漢字（UNKNOWN、沒有讀音），多半是省略送假名的複合詞（吹出口、受付、取扱）：

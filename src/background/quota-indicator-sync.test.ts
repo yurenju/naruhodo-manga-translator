@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { detach } from '../shared/errors.ts';
 import type { Quota } from '../shared/hosted-api.ts';
 import type { QuotaIndicator } from '../shared/quota-indicator.ts';
 import { createQuotaIndicatorSync, type QuotaLookup } from './quota-indicator-sync.ts';
@@ -41,8 +42,8 @@ describe('圖示的剩餘頁數跟著額度更新（#237）', () => {
     const { sync, shown, calls } = setup([() => first, async () => free(27)]);
 
     const running = sync.refresh();
-    void sync.refresh();
-    void sync.refresh();
+    detach(sync.refresh(), '讀的途中又變了：只看最後讀了幾次');
+    detach(sync.refresh(), '讀的途中又變了：只看最後讀了幾次');
     release();
     await running;
 

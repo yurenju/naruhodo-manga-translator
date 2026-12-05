@@ -5,7 +5,7 @@
  * 所以把圖片畫進 canvas 後 canvas 會是 tainted，跟真實的 canvas 網站一樣不能從 DOM 讀像素。
  */
 import { readFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { cachedModelPath, TEST_MODEL_FILES } from '../model-cache.ts';
 import { canvasSitePage } from './canvas-site.ts';
@@ -37,7 +37,7 @@ export interface MockSite {
 }
 
 export async function startMockSite(): Promise<MockSite> {
-  const images = createServer(async (req, res) => {
+  async function serveImage(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const name = new URL(req.url ?? '/', 'http://x').pathname.slice(1);
     if (!/^[\w-]+\.png$/.test(name)) {
       res.writeHead(404).end();
@@ -49,12 +49,14 @@ export async function startMockSite(): Promise<MockSite> {
     } catch {
       res.writeHead(404).end();
     }
-  });
+  }
+  // Node 的 request 事件不看回傳值，也不會接 reject：不等 handler（之後換成 detach）
+  const images = createServer((req, res) => void serveImage(req, res));
   const imageOrigin = await listen(images);
 
   const modelRequests: string[] = [];
   const corrupted = new Set<string>();
-  const site = createServer(async (req, res) => {
+  async function serveSite(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://x');
     const path = url.pathname;
     // /canvas-site/ 以下的任何路徑都是同一個仿 canvas 網站（同網站的另一話，#36 網址模式）
@@ -96,7 +98,9 @@ export async function startMockSite(): Promise<MockSite> {
       return;
     }
     res.writeHead(404).end();
-  });
+  }
+  // Node 的 request 事件不看回傳值，也不會接 reject：不等 handler（之後換成 detach）
+  const site = createServer((req, res) => void serveSite(req, res));
   const siteOrigin = await listen(site);
 
   return {

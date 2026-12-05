@@ -13,6 +13,9 @@ import { FinishSetup } from '../ui/side-panel.tsx';
 import { SETTINGS_CATEGORIES, settingsHash, settingsRoute, type SettingsRoute } from '../ui/settings-route.ts';
 import { AccountScreen } from './account.tsx';
 import { SettingsCategoryContent } from './settings-sections.tsx';
+import { detach, installErrorBoundary } from '../shared/errors.ts';
+
+installErrorBoundary('settings');
 
 const LOGO = 'icons/naruhodo-small.svg';
 
@@ -35,11 +38,13 @@ function useRoute(): [SettingsRoute, (next: SettingsRoute) => void] {
     return () => removeEventListener('hashchange', onHashChange);
   }, []);
   // 只改 hash：?from=N（從漫畫來的「回到漫畫」）留著
-  const go = (next: SettingsRoute) => void (location.hash = settingsHash(next));
+  const go = (next: SettingsRoute) => {
+    location.hash = settingsHash(next);
+  };
   return [route, go];
 }
 
-const openOnboarding = (step?: 'signIn') => void chrome.tabs.create({ url: onboardingUrl(step) });
+const openOnboarding = (step?: 'signIn') => detach(chrome.tabs.create({ url: onboardingUrl(step) }), '打開 onboarding');
 
 function App() {
   const [route, go] = useRoute();

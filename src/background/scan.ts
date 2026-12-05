@@ -4,6 +4,7 @@
  */
 import type { FrameMark, FrameVerdict } from '../shared/frame-mark.ts';
 import type { CropRequest, PageCandidate, PageCandidatesResponse, PageThumb } from '../shared/messages.ts';
+import { detach, ignoreFailure, reportUnexpected } from '../shared/errors.ts';
 import { findSamePage } from '../shared/page-hash.ts';
 import { createTrace } from '../shared/trace.ts';
 
@@ -181,8 +182,8 @@ export function createScanner(deps: ScannerDeps) {
       lastCaptureAt = Date.now();
       screenshot = await deps.captureWindow(windowId);
     } catch (e) {
-      // 還原失敗（例如 content script 已經斷線）不蓋掉原本的錯誤
-      await deps.finishCapture(tabId).catch(() => {});
+      // 還原失敗（例如 content script 已經斷線）不蓋掉原本的錯誤，但要留下紀錄
+      await deps.finishCapture(tabId).catch((restoreError: unknown) => reportUnexpected('sw', restoreError, '截圖失敗後還原網站元素'));
       throw e;
     }
     const { stable } = await deps.finishCapture(tabId);
@@ -255,7 +256,7 @@ export function createScanner(deps: ScannerDeps) {
       if (!isCurrentGeneration()) return 'done';
       publish(tabId, result, { ...request, overlayShown: keep });
       // 覆蓋層顯示中卻還沒記過樣子（例如重新整理後從快取顯示）：補記，下次就不必藏
-      if (!keep && withOverlay(before.candidates).length > 0 && !canKeepOverlay(tabId, before.candidates)) void recordOverlaid(tabId);
+      if (!keep && withOverlay(before.candidates).length > 0 && !canKeepOverlay(tabId, before.candidates)) detach(recordOverlaid(tabId), '補記覆蓋層顯示中的樣子');
       return 'done';
     }
     trace('scan:gaveUp', { tabId, reason: notPainted ? 'notPainted' : staleFrame ? 'staleFrame' : 'layoutChanged' });
@@ -338,7 +339,7 @@ export function createScanner(deps: ScannerDeps) {
         if (outcome === 'retry') scheduleRetry(tabId, generation, retry);
       });
     pendingScans.set(tabId, task);
-    queue = task.catch(() => {});
+    queue = ignoreFailure(task, '失敗已經交給拿到 task 的呼叫端，佇列只要接著跑下一個');
     return task;
   }
 
@@ -350,7 +351,7 @@ export function createScanner(deps: ScannerDeps) {
     trace('scan:retryScheduled', { tabId, retry: retry + 1, delay });
     const timer = setTimeout(() => {
       retryTimers.delete(tabId);
-      enqueue(tabId, retry + 1).catch((e: unknown) => trace('scan:retryFailed', { tabId, error: String(e) }));
+      detach(enqueue(tabId, retry + 1), '擷取失敗後的重試');
     }, delay);
     retryTimers.set(tabId, timer);
   }
@@ -379,7 +380,7 @@ export function createScanner(deps: ScannerDeps) {
   function recordOverlaid(tabId: number): Promise<void> {
     const generation = generations.get(tabId) ?? 0;
     const task = queue.then(() => recordOnce(tabId, generation));
-    queue = task.catch(() => {});
+    queue = ignoreFailure(task, '失敗已經交給拿到 task 的呼叫端，佇列只要接著跑下一個');
     return task;
   }
 

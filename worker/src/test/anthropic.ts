@@ -16,7 +16,7 @@ export const reply = (answer: unknown) => () =>
 export function fakeAnthropic(responses: (() => Response | Promise<Response>)[]) {
   const calls: { url: string; init: RequestInit; body: unknown }[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
-    calls.push({ url: String(url), init, body: JSON.parse(init.body as string) });
+    calls.push({ url: url instanceof Request ? url.url : url.toString(), init, body: JSON.parse(init.body as string) });
     const next = responses.shift();
     if (!next) throw new Error('no more responses');
     return next();

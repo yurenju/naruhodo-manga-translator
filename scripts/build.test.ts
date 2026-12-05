@@ -26,13 +26,15 @@ afterAll(async () => {
 const readJson = async (dir: string, file: string) => JSON.parse(await readFile(join(dir, file), 'utf8'));
 const readText = (dir: string, file: string) => readFile(join(dir, file), 'utf8');
 const exists = (dir: string, file: string) => access(join(dir, file)).then(() => true, () => false);
+/** 每個 context 的 bundle：都經過 src/shared/errors.ts，debug build 都可能寫 trace。 */
+const CONTEXT_BUNDLES = ['background.js', 'offscreen.js', 'content.js', 'sidepanel.js', 'settings.js', 'onboarding.js', 'account.js'];
 
 describe('正式 build', () => {
   it('manifest 只含 spec 第 6 節的權限，沒有 host 權限與靜態 content script', async () => {
     const manifest = await readJson(prodDir, 'manifest.json');
 
     expect(manifest.manifest_version).toBe(3);
-    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'contextMenus', 'offscreen', 'scripting', 'sidePanel', 'storage', 'unlimitedStorage']);
+    expect([...manifest.permissions].sort((a, b) => a.localeCompare(b))).toEqual(['activeTab', 'contextMenus', 'offscreen', 'scripting', 'sidePanel', 'storage', 'unlimitedStorage']);
     expect(manifest.host_permissions).toBeUndefined();
     expect(manifest.optional_host_permissions).toBeUndefined();
     expect(manifest.content_scripts).toBeUndefined();
@@ -75,7 +77,7 @@ describe('正式 build', () => {
   });
 
   it('不包含除錯記錄（debug build 才有）', async () => {
-    for (const file of ['background.js', 'offscreen.js', 'content.js']) expect(await readText(prodDir, file)).not.toContain('[manga-trace]');
+    for (const file of CONTEXT_BUNDLES) expect(await readText(prodDir, file), file).not.toContain('[manga-trace]');
   });
 
   it('API key：只有 offscreen 呼叫 API；content script 碰不到 key 的 store，SW 不帶 key', async () => {
@@ -171,13 +173,17 @@ describe('e2e build', () => {
     expect(await readText(e2eDir, 'test-ui.js')).not.toMatch(/^\s*(import|export)\b/m);
     expect(await exists(prodDir, 'test-ui.js')).toBe(false);
   });
+
+  it('跟正式 build 一樣不包含除錯記錄', async () => {
+    for (const file of CONTEXT_BUNDLES) expect(await readText(e2eDir, file), file).not.toContain('[manga-trace]');
+  });
 });
 
 describe('debug build', () => {
-  it('三個流水線 context 都印除錯記錄', async () => {
+  it('每個 context 都印除錯記錄（UI 頁面只記非預期的錯誤）', async () => {
     const manifest = await readJson(debugDir, 'manifest.json');
 
-    for (const file of ['background.js', 'offscreen.js', 'content.js']) expect(await readText(debugDir, file)).toContain('[manga-trace]');
+    for (const file of CONTEXT_BUNDLES) expect(await readText(debugDir, file), file).toContain('[manga-trace]');
     expect(manifest.name).toBe('Naruhodo (debug)');
   });
 

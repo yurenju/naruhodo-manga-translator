@@ -20,6 +20,7 @@
     "site:build": "astro build --root site",
     "site:preview": "astro preview --root site",
     "typecheck": "tsc --noEmit && tsc --noEmit -p worker",
+    "lint": "oxlint --type-aware --deny-warnings src worker scripts browser site/src",
     "test": "vitest run",
     "test:browser": "npm run build:e2e && npm run site:build && playwright test",
     "ci:browser": "node scripts/ci-browser.ts",
@@ -51,6 +52,8 @@
     "astro": "^7.4.4",
     "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.2.7",
+    "oxlint": "^1.96.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5",
     "wrangler": "^4.156.0"
