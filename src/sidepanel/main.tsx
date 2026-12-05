@@ -505,6 +505,7 @@ function App({ tabId }: { tabId: number | undefined }) {
                 await navigator.clipboard.writeText(report);
               },
               open: () => detach(chrome.tabs.create({ url: PROBLEM_REPORT_URL }), '打開回報問題的頁面'),
+              notes: async () => (await send<ProblemReportContext>({ type: 'panel:problemReport', tabId })).notes,
             }
       }
       stripNoticeSeen={stripNoticeSeen}

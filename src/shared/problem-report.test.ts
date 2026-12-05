@@ -20,7 +20,7 @@ describe('被回報的那一句', () => {
 
     const json = reportJson(report);
     expect(json.formatVersion).toBe(2);
-    expect(json.reportedLine).toEqual({ id: 'P1-L2', original: 'かぜがつよい', translation: '風好大' });
+    expect(json.reportedLine).toEqual({ id: 'P1-L2', original: 'かぜがつよい', translation: '風好大', notes: [] });
     expect(report).toContain('以下文字由回報者選擇公開');
   });
 
@@ -33,7 +33,31 @@ describe('被回報的那一句', () => {
       ),
     );
 
-    expect(json.reportedLine).toEqual({ id: 'P1-L2', original: 'ぁぃぅ', translation: null });
+    expect(json.reportedLine).toEqual({ id: 'P1-L2', original: 'ぁぃぅ', translation: null, notes: [] });
+  });
+
+  it('原文出現在這一句裡的 Notes Entry 附上原文與譯名；讀音、類別、說話方式與這一句沒用到的條目都不附', () => {
+    const report = problemReport(
+      input([page('h1', { balloons: [balloon(1, 'ミナセさんはどこ', '水瀨小姐在哪'), balloon(2, 'ホシノがきた', '星野來了')], looseText: [] })], {
+        context: {
+          pages: [],
+          notes: [
+            { seriesId: 's1', 原文: 'ミナセ', 讀音: 'みなせ', 譯文: '水瀨', 類別: '人名', locked: false, 自稱: '我', 語氣: '冷淡', 稱呼: '學姊' },
+            { seriesId: 's1', 原文: 'ホシノ', 讀音: 'ほしの', 譯文: '星野', 類別: '人名', locked: false },
+            { seriesId: 's1', 原文: 'ツキヨ町', 讀音: 'つきよちょう', 譯文: '月夜町', 類別: '地名', locked: true },
+          ],
+        },
+      }),
+    );
+
+    expect(reportJson(report).reportedLine.notes).toEqual([{ original: 'ミナセ', translation: '水瀨' }]);
+    expect(report).not.toMatch(/みなせ|ホシノ|星野|ツキヨ町|月夜町|人名|冷淡|學姊/);
+  });
+
+  it('這一句沒有用到任何 Notes Entry：notes 是空的', () => {
+    const json = reportJson(problemReport(input([page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [] })])));
+
+    expect(json.reportedLine.notes).toEqual([]);
   });
 
   it('還沒翻譯的頁：讀者畫面上沒有譯文，譯文寫 null', () => {
@@ -41,7 +65,7 @@ describe('被回報的那一句', () => {
       transcript: { state: 'done', text: { balloons: [balloon(1, 'そらがあおい', '')], looseText: [] }, translated: false },
     });
 
-    expect(reportJson(problemReport(input([notTranslated]))).reportedLine).toEqual({ id: 'P1-L1', original: 'そらがあおい', translation: null });
+    expect(reportJson(problemReport(input([notTranslated]))).reportedLine).toEqual({ id: 'P1-L1', original: 'そらがあおい', translation: null, notes: [] });
   });
 
   it('第二頁的句子：Line id 用它在畫面上的頁序', () => {
@@ -53,7 +77,7 @@ describe('被回報的那一句', () => {
       ),
     );
 
-    expect(json.reportedLine).toEqual({ id: 'P2-L1', original: 'あめがふる', translation: '下雨了' });
+    expect(json.reportedLine).toEqual({ id: 'P2-L1', original: 'あめがふる', translation: '下雨了', notes: [] });
   });
 
   it('那一句已經不在畫面上（翻了頁、重新翻譯過）：不產生報告', () => {
@@ -136,7 +160,7 @@ describe('給 agent 的 JSON', () => {
       viewport: { width: 1280, height: 720 },
       devicePixelRatio: 1.5,
       scroll: { y: 3000, height: 24000 },
-      reportedLine: { id: 'P1-L1', original: 'おはよう', translation: '早安' },
+      reportedLine: { id: 'P1-L1', original: 'おはよう', translation: '早安', notes: [] },
       pages: [
         {
           id: 'P1',
@@ -180,7 +204,7 @@ describe('給 agent 的 JSON', () => {
 
     expect(rows).toHaveLength(9);
     expect(rows[0]).toMatch(/^\{"formatVersion":2,"extensionVersion":"0\.2\.5",.*\},$/);
-    expect(rows[1]).toBe('"reportedLine":{"id":"P1-L1","original":"おはよう","translation":"早安"},');
+    expect(rows[1]).toBe('"reportedLine":{"id":"P1-L1","original":"おはよう","translation":"早安","notes":[]},');
     expect(rows[2]).toBe('"pages":[');
     expect(rows[3]).toMatch(/^\{"id":"P1","pageHash":"h1",.*"lines":\[$/);
     expect(rows[4]).toMatch(/^\{"id":"P1-L1",.*\},$/);

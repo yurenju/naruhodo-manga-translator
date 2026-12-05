@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { balloon, loose, page, reportInput } from '../testing/problem-report-fixtures.ts';
 import { problemReport } from './problem-report.ts';
-import { readProblemReport } from './read-problem-report.ts';
+import { translateRequest } from './claude-request.ts';
+import { readProblemReport, replayInput } from './read-problem-report.ts';
 
 const cached = (pageHash: string, promptVersion: string) => ({ pageHash, promptVersion, translatedAt: Date.UTC(2026, 10, 1), usedNoteCount: 0 });
 
@@ -27,6 +28,30 @@ describe('讀 Problem Report：來回', () => {
       model: 'claude-test',
       promptVersion: 'p-test',
       extensionVersion: '0.2.5',
+      notes: [],
+    });
+  });
+
+  it('這一句用到的 Notes Entry 解析回來：原文與譯名一致', () => {
+    const report = problemReport(
+      reportInput([page('h1', { balloons: [balloon(1, 'クロエとカナタ', '克蘿伊和彼方')], looseText: [] })], {
+        context: {
+          pages: [],
+          notes: [
+            { seriesId: 's1', 原文: 'クロエ', 讀音: 'くろえ', 譯文: '克蘿伊', 類別: '人名', locked: false },
+            { seriesId: 's1', 原文: 'カナタ', 讀音: 'かなた', 譯文: '彼方', 類別: '人名', locked: false },
+            { seriesId: 's1', 原文: 'ユズハ', 讀音: 'ゆずは', 譯文: '柚葉', 類別: '人名', locked: false },
+          ],
+        },
+      }),
+    );
+
+    expect(readProblemReport(report)).toMatchObject({
+      ok: true,
+      notes: [
+        { 原文: 'クロエ', 譯文: '克蘿伊' },
+        { 原文: 'カナタ', 譯文: '彼方' },
+      ],
     });
   });
 
@@ -56,6 +81,13 @@ describe('讀 Problem Report：讀者貼到 Discussion 之後', () => {
     expect(readProblemReport(body)).toMatchObject({ ok: true, lineId: 'P1-L1', original: 'あさがきた', translation: '早上了' });
   });
 
+  it('reportedLine 裡沒有 notes（讀者刪掉了）：照樣解析，沒有條目', () => {
+    const body = report.replace(',"notes":[]', '');
+
+    expect(body).not.toContain('"notes"');
+    expect(readProblemReport(body)).toMatchObject({ ok: true, lineId: 'P1-L1', notes: [] });
+  });
+
   it('Windows 換行（CRLF）：照樣解析', () => {
     expect(readProblemReport(report.replace(/\n/g, '\r\n'))).toMatchObject({ ok: true, lineId: 'P1-L1' });
   });
@@ -83,5 +115,39 @@ describe('讀 Problem Report：缺資料', () => {
 
   it('JSON 被讀者改壞了：回傳缺資料', () => {
     expect(readProblemReport(report.replace('"reportedLine":{', '"reportedLine":{{')).ok).toBe(false);
+  });
+});
+
+/** request 的 system 裡 Series Notes 那一段的條目；沒有那一段是 undefined。 */
+function sentNotes(input: Parameters<typeof translateRequest>[0]): unknown {
+  const block = translateRequest(input).system.find((b) => b.text.startsWith('以下是這部作品的 Series Notes'));
+  return block && JSON.parse(block.text.slice(block.text.indexOf('\n') + 1));
+}
+
+describe('report:replay 的翻譯請求', () => {
+  it('只放被回報那一句，這一句用到的 Notes Entry 當成 Series Notes 一起送出', () => {
+    const read = readProblemReport(
+      problemReport(
+        reportInput([page('h1', { balloons: [balloon(1, 'あさがきた', '早上了'), balloon(2, 'シオンのぼうし', '紫苑的帽子')], looseText: [] })], {
+          reported: { pageHash: 'h1', lineId: 'b2' },
+          context: { pages: [], notes: [{ seriesId: 's1', 原文: 'シオン', 讀音: 'しおん', 譯文: '紫苑', 類別: '人名', locked: false }] },
+        }),
+      ),
+    );
+    if (!read.ok) throw new Error(read.reason);
+
+    const input = replayInput(read);
+
+    expect(sentNotes(input)).toEqual([expect.objectContaining({ 原文: 'シオン', 譯文: '紫苑' })]);
+    const request = JSON.stringify(translateRequest(input).messages);
+    expect(request).toContain('シオンのぼうし');
+    expect(request).not.toContain('あさがきた');
+  });
+
+  it('這一句沒有用到條目：請求裡沒有 Series Notes 那一段', () => {
+    const read = readProblemReport(report);
+    if (!read.ok) throw new Error(read.reason);
+
+    expect(sentNotes(replayInput(read))).toBeUndefined();
   });
 });

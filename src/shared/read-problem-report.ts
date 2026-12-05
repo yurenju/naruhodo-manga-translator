@@ -7,6 +7,7 @@
  * 只要求用得到的欄位。Discussion 內文是使用者輸入：只當資料讀。
  */
 import type { Orientation } from './page-text.ts';
+import type { TranslateInput, UsedNote } from './translator.ts';
 
 export interface ReportedLine {
   ok: true;
@@ -21,6 +22,8 @@ export interface ReportedLine {
   model?: string;
   promptVersion?: string;
   extensionVersion?: string;
+  /** 原文出現在這一句裡的 Notes Entry（只有原文與譯名）；報告裡沒有就是空的。 */
+  notes: UsedNote[];
 }
 
 export interface MissingReportData {
@@ -35,6 +38,16 @@ type Json = Record<string, unknown>;
 
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+
+/** reportedLine.notes：原文與譯名都是文字的才收，讀者改壞的那筆略過。 */
+function notesOf(value: unknown): UsedNote[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isObject).flatMap((n) => {
+    const 原文 = str(n.original);
+    const 譯文 = str(n.translation);
+    return 原文 && 譯文 !== undefined ? [{ 原文, 譯文 }] : [];
+  });
+}
 
 /** 內文裡每一個 ``` 區塊中能 parse 成物件的 JSON；讀者拿掉 fence 時，退而取第一個 `{` 到最後一個 `}`。 */
 function jsonCandidates(body: string): Json[] {
@@ -84,5 +97,18 @@ export function readProblemReport(body: string): ReadReport {
     model: str(translation?.model),
     promptVersion: str(pageOf?.promptVersion),
     extensionVersion: str(report.extensionVersion),
+    notes: notesOf(reported.notes),
+  };
+}
+
+/**
+ * report:replay 重翻那一句的輸入：只放那一句，報告裡的 Notes Entry 當成 Series Notes，交給跟外掛 Own API Key 一樣的組法（translateRequest）。
+ * 報告只有原文與譯名，讀音與類別留空（外掛翻譯時會送整份條目，這是重現條件裡唯一不同的地方）；沒有 Prior Pages。
+ */
+export function replayInput(line: ReportedLine): TranslateInput {
+  return {
+    seriesNotes: line.notes.map(({ 原文, 譯文 }) => ({ seriesId: 'report', 原文, 讀音: '', 譯文, 類別: '', locked: false })),
+    priorPages: [],
+    items: [{ id: 't1', kind: line.kind, 原文: line.original, orientation: line.orientation }],
   };
 }

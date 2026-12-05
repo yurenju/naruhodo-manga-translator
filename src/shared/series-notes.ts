@@ -128,7 +128,7 @@ function appearsIn(texts: readonly string[], 原文: string): boolean {
 }
 
 /** 原文出現在這些文字裡的條目（快取的 usedNotes，#38 判斷過時用）。 */
-export function usedNotes(entries: readonly NotesEntry[], texts: readonly string[]): UsedNote[] {
+export function usedNotes(entries: readonly UsedNote[], texts: readonly string[]): UsedNote[] {
   return entries.filter((e) => appearsIn(texts, e.原文)).map(({ 原文, 譯文 }) => ({ 原文, 譯文 }));
 }
 

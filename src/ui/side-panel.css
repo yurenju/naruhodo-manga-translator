@@ -283,6 +283,7 @@
 :where(.naru-side-panel) .report-line__original { font-family: var(--naru-font-ja); font-size: var(--naru-text-ja); line-height: 1.6; color: var(--naru-ink); }
 :where(.naru-side-panel) .report-line__translation { line-height: 1.5; color: var(--naru-ink); }
 :where(.naru-side-panel) .report-line__none { color: var(--naru-ink-3); }
+:where(.naru-side-panel) .report-line__notes { display: flex; flex-direction: column; gap: var(--naru-space-1); margin: 2px 0 0; padding: 0; list-style: none; font-size: var(--naru-text-small); }
 :where(.naru-side-panel) .report-line__more {
   margin: 0; padding-top: var(--naru-space-2); border-top: 1px solid var(--naru-line);
   font-size: var(--naru-text-caption); line-height: 1.5; color: var(--naru-ink-2);
