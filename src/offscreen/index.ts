@@ -42,7 +42,7 @@ import { detectExecutionProvider } from './models/model-files.ts';
 import { pageRgba } from './page-image.ts';
 import type { SegmentNameFix } from './pipeline/name-fix.ts';
 import { cropImage, splitSpread } from './spread.ts';
-import { detach, installErrorBoundary, toFailure } from '../shared/errors.ts';
+import { detach, ignoreFailure, installErrorBoundary, toFailure } from '../shared/errors.ts';
 import { respond } from '../shared/offscreen-response.ts';
 
 installErrorBoundary('offscreen');
@@ -187,7 +187,7 @@ const pipeline = createLocalPipeline({
     if (status.state !== lastTracedModelState) trace('models', { ...status });
     lastTracedModelState = status.state;
     // SW 記下最新狀態給之後打開的 side panel；已開著的 side panel 直接收到。
-    chrome.runtime.sendMessage({ type: 'models:status', status } satisfies Message).catch(() => {});
+    ignoreFailure(chrome.runtime.sendMessage({ type: 'models:status', status } satisfies Message), '可有可無的進度訊號，收訊的一方不在就算了');
   },
 });
 
@@ -560,16 +560,16 @@ chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) =
   }
   if (message.type === 'offscreen:prefetchModels') {
     if (__E2E__ && message.pipeline) pipeline.configure(message.pipeline);
-    void pipeline.prefetch();
+    detach(pipeline.prefetch(), '預先載入模型');
     return false;
   }
   if (message.type === 'offscreen:detectExecutionProvider') {
-    void detectExecutionProvider().then(sendResponse);
+    detach(detectExecutionProvider().then(sendResponse), '偵測執行環境（WebGPU／WASM）並回應');
     return true;
   }
   if (message.type === 'offscreen:testConnection') {
-    // 回應靠 sendResponse、listener 要同步回傳 true，所以不能 await；之後換成 detach（#348）
-    void testConnection().then(sendResponse);
+    // 回應靠 sendResponse、listener 要同步回傳 true，所以不能 await
+    detach(testConnection().then(sendResponse), '測試連線並回應');
     return true;
   }
   return false;

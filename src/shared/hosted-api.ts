@@ -15,6 +15,8 @@
  * 錯誤回應一律是 HostedError：401 沒登入（reason signedOut）、400 輸入格式不符或驗證碼不對、402 額度用完、
  * 413 body 超過 256 KiB、429 寄送、驗證或猜作品原名太頻繁、404 沒有這個端點、502 Anthropic 重試後仍失敗。
  */
+import { ignoreFailure } from './errors.ts';
+
 export const TRANSLATE_PATH = '/v1/translate';
 export const NOTES_PATH = '/v1/notes';
 /**
@@ -250,6 +252,6 @@ export const bearerHeader = (token: string) => ({ authorization: `Bearer ${token
 
 /** 讀 Worker 的錯誤回應；body 不是 HostedError（例如 Cloudflare 自己的錯誤頁）就用 HTTP 狀態碼當訊息。 */
 export async function readHostedError(response: Response): Promise<HostedError> {
-  const body = (await response.json().catch(() => ({}))) as Partial<HostedError>;
+  const body = ((await ignoreFailure(response.json(), '後面的驗證會擋：不是 HostedError 就用 HTTP 狀態碼')) ?? {}) as Partial<HostedError>;
   return { error: body.error ?? `HTTP ${response.status}`, ...(body.reason ? { reason: body.reason } : {}) };
 }

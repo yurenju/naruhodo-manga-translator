@@ -11,6 +11,7 @@
  * 同意過期不會登出（GLOSSARY 的 Data Use Consent）：內建翻譯還登入著的讀者只要再按一次同意，不用重收驗證碼。
  * 版本 1（#93 以前）只有自備金鑰、存的是數字。
  */
+import { detach } from './errors.ts';
 import { DATA_CONSENT_VERSION } from './data-consent-version.ts';
 import type { TranslationMode } from './translation-mode.ts';
 
@@ -64,9 +65,12 @@ export function watchDataConsent(onChange: (consent: DataConsent) => void): () =
     if (area !== 'local' || !(KEY in changes)) return;
     const consent = readConsent(changes[KEY]!.newValue);
     // 排在初始讀取後面，讀取比變更晚回來也不會被舊值蓋掉
-    void loaded.then(() => {
-      if (!stopped) onChange(consent);
-    });
+    detach(
+      loaded.then(() => {
+        if (!stopped) onChange(consent);
+      }),
+      '初始讀取之後套用資料同意的變更',
+    );
   };
   chrome.storage.onChanged.addListener(listener);
   return () => {

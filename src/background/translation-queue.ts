@@ -6,6 +6,8 @@
  * 工作本身做什麼（跑流水線、翻譯、更新畫面）由呼叫端的 runLocal／runLlm 決定。
  */
 
+import { detach } from '../shared/errors.ts';
+
 /** 本機段與 LLM 段的併發數（spec 第 3.4 節）。 */
 export const LOCAL_CONCURRENCY = 1;
 export const LLM_CONCURRENCY = 2;
@@ -57,10 +59,13 @@ export function createTranslationQueue<J extends QueuedJob>(deps: TranslationQue
       llmQueue.push(job);
       return;
     }
-    void job.after.then(() => {
-      llmQueue.push(job);
-      pump();
-    });
+    detach(
+      job.after.then(() => {
+        llmQueue.push(job);
+        pump();
+      }),
+      '等前一頁的 ① 結束再排進 LLM 段',
+    );
   }
 
   function pump(): void {
@@ -69,24 +74,30 @@ export function createTranslationQueue<J extends QueuedJob>(deps: TranslationQue
       const job = takeNext(localQueue);
       if (!job) break;
       localRunning++;
-      void deps
-        .runLocal(job)
-        .then((toLlm) => {
-          if (toLlm) enqueueLlm(job);
-        })
-        .finally(() => {
-          localRunning--;
-          pump();
-        });
+      detach(
+        deps
+          .runLocal(job)
+          .then((toLlm) => {
+            if (toLlm) enqueueLlm(job);
+          })
+          .finally(() => {
+            localRunning--;
+            pump();
+          }),
+        '翻譯佇列的本機段（偵測／OCR）',
+      );
     }
     while (llmRunning < LLM_CONCURRENCY) {
       const job = takeNext(llmQueue);
       if (!job) break;
       llmRunning++;
-      void deps.runLlm(job).finally(() => {
-        llmRunning--;
-        pump();
-      });
+      detach(
+        deps.runLlm(job).finally(() => {
+          llmRunning--;
+          pump();
+        }),
+        '翻譯佇列的 LLM 段',
+      );
     }
   }
 

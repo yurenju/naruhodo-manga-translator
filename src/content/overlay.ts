@@ -16,6 +16,7 @@
  *
  * 翻譯中、出問題的全站狀態不在這裡：視窗右上角只有一個（status-panel.ts）。
  */
+import { ignoreFailure } from '../shared/errors.ts';
 import type { LineBox, LineRef, Rect } from '../shared/messages.ts';
 import { ERASE_WHITE, LOOSE_OUTLINE_PAD_PX, onAnchor, staggerRanks, WASH_STAGGER_MS } from '../shared/page-outlines.ts';
 import { findSamePage } from '../shared/page-hash.ts';
@@ -737,7 +738,11 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       return { kind, line, regions, erase, box, inner, vertical, originalLines };
     });
     // 擦除小圖解碼完才放上去：之後會截「帶覆蓋層的樣子」，還沒解碼的圖會露出原文
-    await Promise.all(items.map(({ erase }) => (erase instanceof HTMLImageElement ? erase.decode().catch(() => {}) : Promise.resolve())));
+    await Promise.all(
+      items.map(({ erase }) =>
+        erase instanceof HTMLImageElement ? ignoreFailure(erase.decode(), '解碼失敗也照樣放上去，頂多截到還沒畫好的擦除底色') : Promise.resolve(),
+      ),
+    );
     if (stopped) return;
     // 擦除底色全部在譯文之前：偵測框重疊時，後一段的底色才不會蓋掉前一段的譯文
     element.append(...items.map((item) => item.erase), ...items.map((item) => item.box), highlight, tip, orderBadge);

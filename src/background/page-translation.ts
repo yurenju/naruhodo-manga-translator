@@ -5,7 +5,7 @@
  *   失敗就跳過、不重試，只記在 trace，譯文不受影響。
  * 查快取時判斷過時（#38）。排程、每個 tab 的畫面狀態與 Prior Pages 在 transcribe.ts。
  */
-import { readerMessage } from '../shared/errors.ts';
+import { detach, readerMessage } from '../shared/errors.ts';
 import { matchingStripe, type Stripe } from '../shared/long-page.ts';
 import type { HostedErrorReason } from '../shared/hosted-api.ts';
 import type { PageView, QuotaExhausted } from '../shared/messages.ts';
@@ -172,7 +172,10 @@ export function createPageTranslation({ cache, ledger, getSeries, translatorVers
 
   function inBackground(work: Promise<void>): void {
     pendingNotes.add(work);
-    void work.finally(() => pendingNotes.delete(work));
+    detach(
+      work.finally(() => pendingNotes.delete(work)),
+      '在背景整理 Notes（②）',
+    );
   }
 
   /** 翻譯一頁（①）；只有翻譯成功才寫快取，接著在背景整理 Notes（②）。 */

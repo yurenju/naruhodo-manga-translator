@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { detach } from '../shared/errors.ts';
 import { sameLongPage } from '../shared/long-page.ts';
 import type { AnalyzeRequest, LineBox, PageThumb, PageView } from '../shared/messages.ts';
 import type { Capture } from './scan.ts';
@@ -511,7 +512,7 @@ describe('翻譯此頁', () => {
       ...noNotes,
       translatePage: (input) =>
         new Promise((resolve) => {
-          finish = () => void translatorReturning('舊').translatePage(input).then(resolve);
+          finish = () => detach(translatorReturning('舊').translatePage(input).then(resolve), '測試放行時才回應');
         }),
     };
     let translator: Translator | undefined;
@@ -833,10 +834,10 @@ describe('翻譯佇列（#34）', () => {
     const gate = gatedAnalyze();
     const { transcriber } = setup({ analyze: gate.analyze });
 
-    void transcriber.update(1, [thumb('a1')], capture);
+    detach(transcriber.update(1, [thumb('a1')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await vi.waitFor(() => expect(gate.calls).toEqual(['a1']));
-    void transcriber.update(1, [thumb('a1'), thumb('a2')], capture);
-    void transcriber.update(1, [thumb('a1'), thumb('a2'), thumb('a3')], capture);
+    detach(transcriber.update(1, [thumb('a1'), thumb('a2')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
+    detach(transcriber.update(1, [thumb('a1'), thumb('a2'), thumb('a3')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await flush();
     expect(gate.calls).toEqual(['a1']);
 
@@ -850,16 +851,16 @@ describe('翻譯佇列（#34）', () => {
     const gate = gatedAnalyze();
     const { transcriber } = setup({ analyze: gate.analyze });
 
-    void transcriber.update(1, [thumb('a1')], capture);
+    detach(transcriber.update(1, [thumb('a1')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await vi.waitFor(() => expect(gate.calls).toEqual(['a1']));
-    void transcriber.update(1, [thumb('a2')], capture);
-    void transcriber.update(1, [thumb('a3')], capture);
+    detach(transcriber.update(1, [thumb('a2')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
+    detach(transcriber.update(1, [thumb('a3')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await flush();
     await gate.finishNext();
     await gate.finishNext();
     expect(gate.calls).toEqual(['a1', 'a3']);
 
-    void transcriber.update(1, [thumb('a2')], capture);
+    detach(transcriber.update(1, [thumb('a2')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await gate.finishNext();
     expect(gate.calls).toEqual(['a1', 'a3', 'a2']);
   });
@@ -868,12 +869,12 @@ describe('翻譯佇列（#34）', () => {
     const gate = gatedAnalyze();
     const { transcriber } = setup({ analyze: gate.analyze });
 
-    void transcriber.update(1, [thumb('a1')], capture);
+    detach(transcriber.update(1, [thumb('a1')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await vi.waitFor(() => expect(gate.calls).toEqual(['a1']));
     // 每翻一頁都等它排進佇列（查完快取），才翻下一頁
-    void transcriber.update(1, [thumb('a2')], capture);
+    detach(transcriber.update(1, [thumb('a2')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await flush();
-    void transcriber.update(1, [thumb('a3')], capture);
+    detach(transcriber.update(1, [thumb('a3')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await flush();
     await gate.finishNext();
     await gate.finishNext();
@@ -887,9 +888,9 @@ describe('翻譯佇列（#34）', () => {
     const cache = memoryCache();
     const { transcriber, published } = setup({ analyze: gate.analyze, cache, getTranslator: () => translatorReturning('今天') });
 
-    void transcriber.update(1, [thumb('a1')], capture);
+    detach(transcriber.update(1, [thumb('a1')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await vi.waitFor(() => expect(gate.calls).toEqual(['a1']));
-    void transcriber.update(1, [thumb('a2')], capture);
+    detach(transcriber.update(1, [thumb('a2')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await flush();
     published.length = 0;
     await gate.finishNext();
@@ -1048,7 +1049,7 @@ describe('翻譯佇列（#34）', () => {
     const translator: Translator = {
       ...noNotes,
       translatePage: (input) =>
-        new Promise((resolve) => llmCalls.push(() => void translatorReturning('x').translatePage(input).then(resolve))),
+        new Promise((resolve) => llmCalls.push(() => detach(translatorReturning('x').translatePage(input).then(resolve), '測試放行時才回應'))),
     };
     const { transcriber, deps } = setup({ getTranslator: () => translator });
 
@@ -1188,7 +1189,7 @@ function gatedNotes(sent: { input: NotesInput; reply(changes: NotesChanges): voi
       new Promise((resolve, reject) =>
         sent.push({
           input,
-          reply: (changes) => void noNotes.proposeNotes(input).then((output) => resolve({ ...output, notes_changes: changes })),
+          reply: (changes) => detach(noNotes.proposeNotes(input).then((output) => resolve({ ...output, notes_changes: changes })), '測試放行時才回應'),
           fail: () => reject(new Error('Claude API 500')),
         }),
       ),
@@ -1449,7 +1450,7 @@ describe('Prior Pages（ADR 0005）', () => {
     const gate = gatedAnalyze();
     const { transcriber } = setup({ analyze: gate.analyze, getTranslator: () => translatorWithNotes([], inputs) });
 
-    void transcriber.update(1, [thumb('a3')], capture);
+    detach(transcriber.update(1, [thumb('a3')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await vi.waitFor(() => expect(gate.calls).toEqual(['a3']));
     const spread = transcriber.update(1, [thumb('a1'), thumb('a2')], capture);
     await flush();
@@ -1690,9 +1691,9 @@ describe('Spread（#35）', () => {
     const gate = gatedAnalyze();
     const { transcriber } = setup({ analyze: gate.analyze });
 
-    void transcriber.update(1, [thumb('a3')], capture);
+    detach(transcriber.update(1, [thumb('a3')], capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await vi.waitFor(() => expect(gate.calls).toEqual(['a3']));
-    void transcriber.update(1, spread(), capture);
+    detach(transcriber.update(1, spread(), capture), '翻頁：不等這一批做完，看佇列怎麼排');
     await flush();
     await gate.finishNext();
     await gate.finishNext();
@@ -1863,6 +1864,25 @@ describe('過時提示（#38）', () => {
     notes.entries = [note('今日', '今天', { locked: true })];
     await transcriber.notesChanged('series-1');
     expect(staleOf(published.at(-1)!)).toEqual([undefined]);
+  });
+
+  it('notesChanged 時快取讀不出來（IndexedDB 壞掉）：記錄錯誤，這頁當成快取沒命中、提示不變', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cache = memoryCache();
+    const notes = memoryNotes([note('今日', '今天')]);
+    const { transcriber } = setup({ cache, notes, getTranslator: () => translatorReturning('譯') });
+    await transcriber.update(1, [thumb('a1')], capture);
+    const blocked = new Error('database blocked');
+    cache.find = async () => {
+      throw blocked;
+    };
+
+    notes.entries = [note('今日', '今兒', { locked: true })];
+    await transcriber.notesChanged('series-1');
+
+    expect(staleOf(transcriber.get(1))).toEqual([undefined]);
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('[sw]'), blocked);
+    errors.mockRestore();
   });
 
   it('只重翻指定的那頁：命中快取的頁用快取裡的原文送出（不重跑 OCR），翻完不再過時、快取換成新的', async () => {
