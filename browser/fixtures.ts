@@ -20,8 +20,8 @@ const EXTENSION_DIR = fileURLToPath(new URL('../dist/e2e', import.meta.url));
  */
 async function seedLocalState(userDataDir: string): Promise<void> {
   const localState = { password_manager: { os_password_blank: false, os_password_last_changed: '9223372036854775807' } };
-  await writeFile(join(userDataDir, 'Local State'), JSON.stringify(localState), { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== 'EEXIST') throw e;
+  await writeFile(join(userDataDir, 'Local State'), JSON.stringify(localState), { flag: 'wx' }).catch((e: unknown) => {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
   });
 }
 
@@ -156,6 +156,7 @@ export const test = base.extend<{
   extensionId: async ({ sw }, use) => {
     await use(new URL(sw.url()).host);
   },
+  // oxlint-disable-next-line no-empty-pattern -- Playwright 的 fixture 第一個參數一定要寫成解構
   mockSite: async ({}, use) => {
     const site = await startMockSite();
     await use(site);

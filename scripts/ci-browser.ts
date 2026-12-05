@@ -35,6 +35,7 @@ export interface FailedTest {
 }
 
 /** CI 上的錯誤訊息帶 ANSI 顏色碼。 */
+// oxlint-disable-next-line no-control-regex -- 要比對的就是 ANSI 跳脫字元
 const ANSI = /\u001b\[[0-9;]*m/g;
 
 /**

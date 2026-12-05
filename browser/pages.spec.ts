@@ -55,7 +55,7 @@ test('畫面上只有縮圖大小的圖（仿網站首頁）：side panel 說沒
   // 門檻本身在 src/content/page-candidates.test.ts；這裡確認 content script 真的用量到的 rect 擋掉縮圖，
   // side panel 也跟著候選有沒有變
   let thumbnails!: ElementHandle;
-  const { page, panel, tabId } = await activateOnMockSite({
+  const { panel, tabId } = await activateOnMockSite({
     context,
     sw,
     extensionId,

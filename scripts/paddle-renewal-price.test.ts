@@ -39,7 +39,7 @@ function fakePaddle(subscriptions: FakeSubscription[], { pageSize = 50 } = {}) {
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
     const method = init?.method ?? 'GET';
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const body = init?.body ? JSON.parse(init.body as string) : undefined;
     requests.push({ method, path: url.pathname + url.search, body });
     if (new Headers(init?.headers).get('Authorization') !== `Bearer ${config.apiKey}`) return Response.json({}, { status: 403 });
 

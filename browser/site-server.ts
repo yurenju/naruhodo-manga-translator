@@ -3,7 +3,7 @@
  * 首頁展示（site-demo.spec.ts）、頁首（site-header.spec.ts）與錄 Practice Spread 的 OCR（record-practice-spread.spec.ts）用。
  */
 import { readFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname } from 'node:path';
 
 const DIST = new URL('../site/dist/', import.meta.url);
@@ -23,7 +23,7 @@ export interface SiteServer {
 }
 
 export async function startSiteServer(): Promise<SiteServer> {
-  const server: Server = createServer(async (req, res) => {
+  async function serveFile(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = new URL(req.url!, 'http://site').pathname.replace(/\/$/, '/index.html').slice(1);
     try {
       const body = await readFile(new URL(decodeURIComponent(path), DIST));
@@ -31,7 +31,9 @@ export async function startSiteServer(): Promise<SiteServer> {
     } catch {
       res.writeHead(404).end();
     }
-  });
+  }
+  // Node 的 request 事件不看回傳值，也不會接 reject：不等 handler（之後換成 detach）
+  const server: Server = createServer((req, res) => void serveFile(req, res));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as { port: number };
   return {

@@ -421,6 +421,7 @@ function App({ tabId }: { tabId: number | undefined }) {
     // 對方斷的（content script 被重新注入、頁面重新整理）：過一下再接。停止翻譯時 active 變 false，不會再接
     port.onDisconnect.addListener(() => {
       // 讀掉 lastError：content script 不在時 port 立刻斷，不要在 console 留 Unchecked runtime.lastError
+      // oxlint-disable-next-line no-meaningless-void-operator -- 讀這個屬性本身就是目的
       void chrome.runtime.lastError;
       timer = setTimeout(() => setPortRetry((n) => n + 1), PANEL_PORT_RETRY_MS);
     });

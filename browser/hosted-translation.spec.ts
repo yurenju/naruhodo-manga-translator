@@ -89,6 +89,7 @@ test.describe('全新安裝', () => {
   // unit 測不到的（spec #254）：onboarding 第 3 步選的扣款週期一路帶到 Worker 的結帳 API（假 Paddle 的 transaction id 帶著它）、
   // SW 用新分頁打開付款頁，onboarding 換成付款中。選項與按鈕文字在 src/onboarding/plan-choice.test.ts。
   // extensionId 沒用到值，但要有它才會等外掛裝好、SW 打開 onboarding 分頁（只拿 context 的話等不到）。
+  // oxlint-disable-next-line no-unused-vars -- 要解構出 extensionId 才會啟用這個 fixture（見上一行）
   test('onboarding 第 3 步選季繳：主按鈕是「訂閱季繳，前往付款」，打開季繳的付款頁，付款中顯示「你選的是 季繳」', async ({ context, extensionId: _ }, testInfo) => {
     const onboarding = await onboardingPage(context);
     await onboarding.getByRole('button', { name: '開始設定' }).click();

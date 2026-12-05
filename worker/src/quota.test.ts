@@ -88,7 +88,7 @@ describe('Free Pages', () => {
 
     const responses = await Promise.all([translate(token), translate(token)]);
 
-    expect(responses.map((r) => r.status).sort()).toEqual([200, 402]);
+    expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 402]);
     expect(await quota(token)).toEqual({ plan: 'free', remaining: 0 });
   });
 });

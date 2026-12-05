@@ -11,7 +11,7 @@ const { rawConfig } = experimental_readRawConfig({ config: 'worker/wrangler.json
 /** 只給本機用的 vars：production 不能有。 */
 const DEV_ONLY_VARS = ['FAKE_MAIL', 'DEV_ENDPOINTS'];
 
-const names = (items: { binding?: string; name?: string }[] | undefined) => (items ?? []).map((i) => i.binding ?? i.name).sort();
+const names = (items: { binding?: string; name?: string }[] | undefined) => (items ?? []).map((i) => i.binding ?? i.name ?? '').sort((a, b) => a.localeCompare(b));
 
 describe('worker/wrangler.jsonc', () => {
   it('env.dev 的 vars，production 都有（只給本機用的除外）', () => {

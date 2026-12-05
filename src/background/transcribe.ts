@@ -786,7 +786,7 @@ export function createTranscriber(deps: TranscriberDeps) {
       return newJob({ tab, record, batch, index, group: groupOf(record) });
     });
     const lookups = await Promise.all(
-      jobs.map((job) => (job.record.long ? lookupLong(tab, seriesId, job.record) : lookup(job.record, seriesId))),
+      jobs.map((job) => Promise.resolve(job.record.long ? lookupLong(tab, seriesId, job.record) : lookup(job.record, seriesId))),
     );
     // 快取都查完才依閱讀順序排：佇列一有工作就開始跑，Spread 的左頁先查完也不能比右頁先送出 LLM（spec 第 3.4 節）
     for (const [i, job] of jobs.entries()) {

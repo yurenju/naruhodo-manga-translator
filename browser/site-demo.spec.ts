@@ -9,6 +9,7 @@ import { demoPages } from '../site/src/demo/demo-page.ts';
 import { startSiteServer } from './site-server.ts';
 
 const test = base.extend<{ siteOrigin: string }>({
+  // oxlint-disable-next-line no-empty-pattern -- Playwright 的 fixture 第一個參數一定要寫成解構
   siteOrigin: async ({}, use) => {
     const site = await startSiteServer();
     await use(site.origin);

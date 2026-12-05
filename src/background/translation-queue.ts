@@ -44,7 +44,7 @@ export function createTranslationQueue<J extends QueuedJob>(deps: TranslationQue
 
   /** 本機段裡已經不要、還沒開始的工作丟掉。 */
   function dropUnwanted(): void {
-    for (const job of [...localQueue]) {
+    for (const job of localQueue.slice()) {
       if (deps.isWanted(job)) continue;
       localQueue.splice(localQueue.indexOf(job), 1);
       deps.onDrop(job);

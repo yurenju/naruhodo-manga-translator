@@ -85,7 +85,7 @@ function tail(res: ServerResponse): void {
   });
 }
 
-const server = createServer(async (req, res) => {
+async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // 被拒絕的請求不算活動：不然瀏覽器裡的網頁一直打，proxy 就永遠不會閒置結束
   if (!isLocalClient(req.headers)) return send(res, 403, { error: '只接受本機 CLI 的請求（npm run prod:sql／prod:logs／prod:tail）' });
   touch();
@@ -119,7 +119,9 @@ const server = createServer(async (req, res) => {
   } catch (error) {
     return send(res, 502, { error: `連 Cloudflare 失敗：${(error as Error).message}` });
   }
-});
+}
+// Node 的 request 事件不看回傳值，也不會接 reject：不等 handler（之後換成 detach）
+const server = createServer((req, res) => void handleRequest(req, res));
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   console.error(error.code === 'EADDRINUSE' ? `port ${PROXY_PORT} 已經有人在用：proxy 可能已經開著了，直接用 npm run prod:sql` : error.message);

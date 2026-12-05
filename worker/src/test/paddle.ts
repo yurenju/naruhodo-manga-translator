@@ -175,7 +175,7 @@ export function transactionEvent({
 export function fakePaddle(responses: (() => Response)[]) {
   const calls: { url: string; init: RequestInit; body: unknown }[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
-    calls.push({ url: String(url), init, body: init.body ? JSON.parse(init.body as string) : undefined });
+    calls.push({ url: url instanceof Request ? url.url : url.toString(), init, body: init.body ? JSON.parse(init.body as string) : undefined });
     const next = responses.shift();
     if (!next) throw new Error('no more responses');
     return next();

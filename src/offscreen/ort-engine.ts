@@ -230,7 +230,7 @@ export async function createOrtEngine(
     const probabilities: number[][] = Array.from({ length: n }, () => []);
     /** 每一步的前 3 名候選（修名字用，#228），跟 probabilities 一一對應。 */
     const stepCandidates: Candidate[][][] = Array.from({ length: n }, () => []);
-    const done = new Array<boolean>(n).fill(false);
+    const done = Array.from({ length: n }, () => false);
     const tokenText = (id: number) => (vocab[id] ?? '').replace(/^##/, '');
     // debug build：每一步的時間拆成準備輸入／decoder.run／挑 token，加上這段期間 offscreen 主執行緒最久卡多久，
     // 用來分辨翻頁時 decoder 變慢是在等 GPU（run 變長、主執行緒閒著）還是主執行緒被別的事佔住
