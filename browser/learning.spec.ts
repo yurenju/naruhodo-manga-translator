@@ -5,7 +5,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { HOVER_DWELL_MS } from '../src/content/hover-intent.ts';
-import { activateOnMockSite, expect, openSidePanel, test } from './fixtures.ts';
+import { activateOnMockSite, expect, openSidePanel, rescan, test } from './fixtures.ts';
 import { overlayTexts, pageMode, shownTranslations } from './overlay-helpers.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
@@ -243,7 +243,7 @@ test('Page Mode 學習：頁面保留日文；滑過 Balloon 的 tooltip 有原�
   extensionId,
   mockSite,
 }) => {
-  const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
+  const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
   // 譯文元素藏起來後 rect 不變（visibility），還是拿它當 Balloon 的位置
   const center = await greetingOnPage(page);
   // 學習時逐字稿也藏譯文，切換前先記下第幾行
@@ -290,6 +290,23 @@ test('Page Mode 學習：頁面保留日文；滑過 Balloon 的 tooltip 有原�
   await expect(tooltip).toHaveCount(1);
   await expect(zh).toBeHidden();
   await expect(chip).toBeVisible();
+
+  // 滑鼠停在 Balloon 上時重新擷取（#356）：截圖前覆蓋層連 tooltip 一起暫時藏起，截完 tooltip 要回來，不必再動滑鼠。
+  // 先看到 host 藏起又顯示（確定真的截過一次），再斷言 tooltip 還在
+  await page.evaluate(() => {
+    const g = globalThis as unknown as { __hostVisibility: string[] };
+    g.__hostVisibility = [];
+    const observer = new MutationObserver(() =>
+      g.__hostVisibility.push([...document.querySelectorAll<HTMLElement>('[data-naruhodo-overlay]')].map((h) => h.style.visibility).join()),
+    );
+    for (const host of document.querySelectorAll('[data-naruhodo-overlay]')) observer.observe(host, { attributeFilter: ['style'] });
+  });
+  await rescan(panel, tabId);
+  await expect
+    .poll(() => page.evaluate(() => (globalThis as unknown as { __hostVisibility: string[] }).__hostVisibility.join(';')))
+    .toMatch(/hidden.*;(visible,)*visible$/);
+  await expect(tooltip).toHaveCount(1);
+  await expect(tooltip).toContainText('今日');
   await page.mouse.move(1, 1);
   await expect(tooltip).toHaveCount(0);
 
