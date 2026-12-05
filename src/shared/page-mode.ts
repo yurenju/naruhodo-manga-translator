@@ -3,6 +3,8 @@
  * 存在 chrome.storage.local：所有分頁共用、重開瀏覽器也記得。side panel 與 content script 都直接讀寫、
  * 直接監聽變更，不經過 SW；切換時已啟動的分頁靠 storage.onChanged 立刻跟著變。
  */
+import { detach } from './errors.ts';
+
 export type PageMode = 'read' | 'learn';
 
 export const DEFAULT_PAGE_MODE: PageMode = 'read';
@@ -29,9 +31,12 @@ export function onPageModeChange(after: Promise<unknown>, onChange: (mode: PageM
   const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area !== 'local' || !(KEY in changes)) return;
     const mode = parse(changes[KEY]!.newValue);
-    void after.then(() => {
-      if (!stopped) onChange(mode);
-    });
+    detach(
+      after.then(() => {
+        if (!stopped) onChange(mode);
+      }),
+      '初始讀取之後套用 Page Mode 的變更',
+    );
   };
   chrome.storage.onChanged.addListener(listener);
   return () => {

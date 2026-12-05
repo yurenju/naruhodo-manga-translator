@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { detach } from '../shared/errors.ts';
 import type { TitleGuess } from '../shared/series.ts';
 import type { TitleSignals } from '../shared/translator.ts';
 import { createActivation, type ActivationDeps, type BlockedStep, type TabState } from './activation.ts';
@@ -138,7 +139,7 @@ describe('activate', () => {
     const chrome = fakeChrome({ 1: EPISODE });
     const activation = createActivation(chrome.deps);
 
-    void activation.activate(1);
+    detach(activation.activate(1), '只看第一個 await 之前做了什麼，不等它做完');
 
     expect(chrome.calls.openedPanels).toEqual([1]);
   });
@@ -204,7 +205,7 @@ describe('toggle（點圖示、快捷鍵）', () => {
     const chrome = fakeChrome({ 1: EPISODE });
     const activation = createActivation(chrome.deps);
 
-    void activation.toggle(1);
+    detach(activation.toggle(1), '只看第一個 await 之前做了什麼，不等它做完');
 
     expect(chrome.calls.openedPanels).toEqual([1]);
   });
@@ -214,7 +215,7 @@ describe('toggle（點圖示、快捷鍵）', () => {
     chrome.settings.panelOnActivation = undefined;
     const activation = createActivation(chrome.deps);
 
-    void activation.toggle(1);
+    detach(activation.toggle(1), '只看第一個 await 之前做了什麼，不等它做完');
 
     expect(chrome.calls.openedPanels).toEqual([1]);
   });

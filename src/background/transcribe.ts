@@ -33,7 +33,7 @@
  * Page 上的外圈（#285、#283，shared/page-outlines.ts）：送出 ① 到回來之間，這次送去翻的句子列在 PageView.translatingLines；
  * 長 Page 最近辨識的那一截裡被可見範圍邊緣切到、先不收的框列在 PageView.waitingLines。
  */
-import { readerMessage } from '../shared/errors.ts';
+import { detach, readerMessage, reportUnexpected } from '../shared/errors.ts';
 import { addLines, collectedBoxes, matchingStripe, pickLines, replaceLines, sliceOf, withoutEdgeHalves, type Slice, type Stripe } from '../shared/long-page.ts';
 import { STRIP_WINDOW_MS } from '../shared/hosted-api.ts';
 import type { AnalyzeRequest, CropRequest, LineBox, PageThumb, PageView, PreviousCapture, Rect, StripStatus } from '../shared/messages.ts';
@@ -768,11 +768,14 @@ export function createTranscriber(deps: TranscriberDeps) {
       // 這一批記成最近看過的（之後的頁拿來當 Prior Pages）。上面排程時 Prior Pages 的位置取自 Series 決定前的紀錄；
       // 猜到另一部時 see() 換成新的紀錄，不在裡面的（上一部的頁）就不帶（#222）。這個 then 比 seriesDecided 的 await
       // 先接上，所以 ① 送出前就篩好了。tab 已停止時紀錄是空的、全部篩掉也無妨：那些工作不會送出。
-      void seriesPending.then((seriesId) => {
-        if (isCurrent(tab)) see(tab, seriesId, pages);
-        const history = seen.get(tab.tabId)?.pages ?? [];
-        for (const job of jobs) job.prior = job.prior.filter((p) => history.includes(p));
-      });
+      detach(
+        seriesPending.then((seriesId) => {
+          if (isCurrent(tab)) see(tab, seriesId, pages);
+          const history = seen.get(tab.tabId)?.pages ?? [];
+          for (const job of jobs) job.prior = job.prior.filter((p) => history.includes(p));
+        }),
+        '記下這一批看過的頁、篩掉別部作品的 Prior Pages',
+      );
       await Promise.all([...visibleRecords].map((r) => r.settled));
       return;
     }
@@ -937,7 +940,11 @@ export function createTranscriber(deps: TranscriberDeps) {
         let changed = false;
         await Promise.all(
           shown.map(async (record) => {
-            const cached = await deps.cache.find(seriesId, record.pageHash).catch(() => undefined);
+            // 讀不出快取（例如 IndexedDB 被擋住）不是沒命中：先記錄，再照沒命中處理
+            const cached = await deps.cache.find(seriesId, record.pageHash).catch((e: unknown) => {
+              reportUnexpected('sw', e, '重新判斷過時時讀快取');
+              return undefined;
+            });
             if (!cached || record.transcript.state !== 'done') return;
             const stale = await pageTranslation.staleOf(cached);
             if (stale === record.transcript.stale) return;

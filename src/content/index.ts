@@ -12,7 +12,7 @@ import { PANEL_PORT } from '../shared/messages.ts';
 import { loadPageMode, onPageModeChange } from '../shared/page-mode.ts';
 import { watchDisplaySettings } from '../shared/display-settings.ts';
 import { createTrace } from '../shared/trace.ts';
-import { installErrorBoundary } from '../shared/errors.ts';
+import { detach, ignoreFailure, installErrorBoundary } from '../shared/errors.ts';
 import { createCapturePrep } from './capture.ts';
 import { createOverlay, HOST_ATTRIBUTE, intrinsicSize, isShown, untilRepainted } from './overlay.ts';
 import { createStatusPanel, STATUS_HOST_ATTRIBUTE } from './status-panel.ts';
@@ -171,25 +171,25 @@ if (!globalThis.__naruhodo) {
    * 送訊息給 SW；SW 停止或重新載入時送不到，忽略。外掛重新載入或更新後這個 content script 就斷線了
    * （chrome.runtime.id 變 undefined），sendMessage 會同步丟錯、.catch 接不到 → 自己收掉（#40）。
    */
-  function send(message: Message): Promise<unknown> {
+  function send(message: Message): void {
     if (!chrome.runtime?.id) {
       stop();
-      return Promise.resolve();
+      return;
     }
-    return chrome.runtime.sendMessage(message).catch(() => {});
+    ignoreFailure(chrome.runtime.sendMessage(message), 'SW 停止或重新載入時送不到；都是通知，下一次觸發會再送');
   }
 
   const overlay = createOverlay({
     // 頁面 hover → side panel 高亮那行（panel 用 sender.tab 分辨是哪個 tab）
     onHover(line) {
-      void send({ type: 'content:hover', line });
+      send({ type: 'content:hover', line });
     },
   });
   // 視窗右上角的全站狀態（#185）：看方案、登入、重試由 SW 處理
   const statusPanel = createStatusPanel({
     onAction(action, pageHash) {
       trace('status:action', { action, pageHash });
-      void send({ type: 'content:statusAction', action, pageHash });
+      send({ type: 'content:statusAction', action, pageHash });
     },
   });
 
@@ -209,17 +209,20 @@ if (!globalThis.__naruhodo) {
     if (recordPending) return;
     recordPending = true;
     const waitedFrom = performance.now();
-    void statusPanel.whenHidden().then(() => {
-      recordPending = false;
-      if (__DEBUG__) trace('overlay:askRecord', { waitedMs: Math.round(performance.now() - waitedFrom) });
-      return send({ type: 'content:overlayShown' });
-    });
+    detach(
+      statusPanel.whenHidden().then(() => {
+        recordPending = false;
+        if (__DEBUG__) trace('overlay:askRecord', { waitedMs: Math.round(performance.now() - waitedFrom) });
+        send({ type: 'content:overlayShown' });
+      }),
+      '等全站狀態收起再請 SW 記下帶覆蓋層的樣子',
+    );
   }
 
   const stopWatchingPageMode = onPageModeChange(pageModeLoaded, (mode) => {
     overlay.setPageMode(mode);
     // 切回閱讀：譯文重新出現，跟剛畫好時一樣讓 SW 記下帶覆蓋層的樣子，下次截圖就不必藏
-    if (mode === 'read') void untilRepainted().then(askToRecordOverlaid);
+    if (mode === 'read') detach(untilRepainted().then(askToRecordOverlaid), '切回閱讀後請 SW 記下帶覆蓋層的樣子');
   });
 
   /** 在自己的覆蓋層或全站狀態（shadow host）裡。 */
@@ -239,7 +242,7 @@ if (!globalThis.__naruhodo) {
   const stopWatching = watchPageTurns({
     notify(reasons) {
       trace('pageTurn', { reasons });
-      void send({ type: 'content:pageTurn' });
+      send({ type: 'content:pageTurn' });
     },
     isOwn,
     relatesToPage,
@@ -288,7 +291,10 @@ if (!globalThis.__naruhodo) {
         return false;
       }
       case 'content:prepareCapture':
-        void capturePrep.prepare(message.hideOverlay, message.mark).then((r) => sendResponse(r satisfies CapturePreparedResponse));
+        detach(
+          capturePrep.prepare(message.hideOverlay, message.mark).then((r) => sendResponse(r satisfies CapturePreparedResponse)),
+          '準備截圖並回應',
+        );
         return true;
       case 'content:finishCapture': {
         const { stable, overlayHiddenMs } = capturePrep.finish();

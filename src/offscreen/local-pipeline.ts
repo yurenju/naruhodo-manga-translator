@@ -2,6 +2,7 @@
  * 本機段（spec #27 第 3.3、3.4 節）：模型下載／常駐 → 偵測＋OCR＋閱讀順序 → kuromoji 讀音。併發 1。
  * offscreen document 用它；e2e build 的 test-pipeline.html 也用它量 #7 的指標。
  */
+import { ignoreFailure } from '../shared/errors.ts';
 import type { ModelStatus, PipelineConfig } from '../shared/messages.ts';
 import type { PageText } from '../shared/page-text.ts';
 import recordedOcr from '../../testdata/synthetic/recorded-ocr.json' with { type: 'json' };
@@ -143,7 +144,7 @@ export function createLocalPipeline({ onStatus: report, idleMs = IDLE_RELEASE_MS
         return analyzePage(engine, createPageImage(source, rect), reading, options);
       }),
     );
-    queue = task.catch(() => {});
+    queue = ignoreFailure(task, '失敗已經交給拿到 task 的呼叫端，佇列只要接著跑下一個');
     return task;
   }
 

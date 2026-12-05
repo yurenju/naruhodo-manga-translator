@@ -69,7 +69,7 @@ import { createSeriesCatalog } from './series-catalog.ts';
 import { indexedDbBackupRepo, indexedDbNotesStore, indexedDbSeriesRepo } from './series-store.ts';
 import { indexedDbTabStore } from './tab-store.ts';
 import { createTranscriber } from './transcribe.ts';
-import { installErrorBoundary, toFailure } from '../shared/errors.ts';
+import { detach, ignoreFailure, installErrorBoundary, toFailure } from '../shared/errors.ts';
 import { unwrap } from '../shared/offscreen-response.ts';
 
 installErrorBoundary('sw');
@@ -100,12 +100,12 @@ const store = indexedDbTabStore();
 
 // 瀏覽器重開後 tab id 會重新編號，上一次的啟動狀態都不算數。
 chrome.runtime.onStartup.addListener(() => {
-  void store.clear();
+  detach(store.clear(), '瀏覽器重開後清掉上一次的啟動狀態');
 });
 
 /** side panel 沒開時沒有接收者，sendMessage 會 reject，忽略即可。 */
 function notifyPanel(message: Message): void {
-  chrome.runtime.sendMessage(message).catch(() => {});
+  ignoreFailure(chrome.runtime.sendMessage(message), 'side panel 沒開時沒有接收者；打開時它會自己重新讀');
 }
 
 const scanner = createScanner({
@@ -137,7 +137,7 @@ const scanner = createScanner({
     // 沒有 capture＝畫面上沒有完整可見的 Page（或停止）；停止時的清理在 onStatusChanged
     // 先讓 overlaySync 知道哪些覆蓋已經不在了（換 src），transcriber 接著 publish 時才會重送
     overlaySync.captured(tabId, pages);
-    void transcriber.update(tabId, pages, capture);
+    detach(transcriber.update(tabId, pages, capture), '擷取到的 Page 交給 transcriber');
   },
 });
 
@@ -199,10 +199,13 @@ async function hostedTranslator(): Promise<Translator | undefined> {
   if (!token) return undefined;
   // SW 自己送的訊息自己收不到：圖示的剩餘頁數（#237）直接更新
   const onSignedOut = () =>
-    void clearHostedSession().then(() => {
-      notifyPanel({ type: 'session:changed' });
-      refreshQuotaIndicator();
-    });
+    detach(
+      clearHostedSession().then(() => {
+        notifyPanel({ type: 'session:changed' });
+        refreshQuotaIndicator();
+      }),
+      'Worker 說登出了，清掉 session',
+    );
   return createHostedTranslator({
     apiUrl: HOSTED_API_URL,
     token,
@@ -324,11 +327,11 @@ const transcriber = createTranscriber({
     notifyPanel({ type: 'pages:updated', tabId, pages, ...(strip ? { strip } : {}) });
     overlaySync.publish(tabId, pages);
     outlineSync.publish(tabId, pages);
-    void pageStatus.pagesUpdated(tabId, pages, strip !== undefined);
+    detach(pageStatus.pagesUpdated(tabId, pages, strip !== undefined), 'Page 變了，更新全站狀態');
   },
   onJobEvent(event) {
     trace('job', { ...event });
-    void pageStatus.jobEvent(event);
+    detach(pageStatus.jobEvent(event), '翻譯工作有進展，更新全站狀態');
   },
 });
 
@@ -337,8 +340,8 @@ const transcriber = createTranscriber({
  * 同意與模式在 chrome.storage（onboarding 頁、side panel 都會寫）；登入存在 IndexedDB，由登入的一方廣播 session:changed。
  */
 const accessChanged = () => {
-  void transcriber.translateUntranslated().catch((e: unknown) => console.warn('translate after access change failed', e));
-  void pageStatus.accessChanged();
+  detach(transcriber.translateUntranslated(), '能翻譯了，翻畫面上還沒翻的頁');
+  detach(pageStatus.accessChanged(), '能不能翻譯變了，更新全站狀態');
   // 登入登出、切換翻譯模式、付款完成：剩餘頁數也可能變了
   refreshQuotaIndicator();
 };
@@ -361,7 +364,7 @@ async function handleInstalled(reason: `${chrome.runtime.OnInstalledReason}`): P
   if (plan.openOnboarding) await chrome.tabs.create({ url: onboardingUrl() });
 }
 
-if (!__E2E__) void installed.then(handleInstalled);
+if (!__E2E__) detach(installed.then(handleInstalled), '處理安裝與更新');
 
 /**
  * 蓋在 Page 上的狀態與圖示 badge（#185）：沒開 side panel 的讀者也看得到翻譯中、模型下載中、出問題。
@@ -384,7 +387,7 @@ const BADGES: Record<ActionBadge, { text: string; color: string }> = {
  * 沒帶 tabId 的是全域那份（沒在翻譯的分頁）；分頁已經關了也沒關係。
  */
 const actionTitles = createActionTitleSync((title, tabId) => {
-  chrome.action.setTitle(tabId === undefined ? { title } : { tabId, title }).catch(() => {});
+  ignoreFailure(chrome.action.setTitle(tabId === undefined ? { title } : { tabId, title }), '分頁已經關了也沒關係');
 });
 
 /** 內建翻譯、已登入時的剩餘額度；自備金鑰或沒登入（包含 token 已失效）是 none。 */
@@ -412,18 +415,21 @@ const quotaIndicatorSync = createQuotaIndicatorSync({
 });
 
 function refreshQuotaIndicator(): void {
-  void quotaIndicatorSync.refresh();
+  detach(quotaIndicatorSync.refresh(), '更新圖示的剩餘頁數');
 }
 
 const pageStatus = createPageStatusSync({
   send(tabId, panel) {
     const timing = __E2E__ ? statusTimingForTest : undefined;
-    chrome.tabs.sendMessage(tabId, { type: 'content:pageStatus', panel, ...(timing && { timing }) } satisfies Message).catch(() => {});
+    ignoreFailure(
+      chrome.tabs.sendMessage(tabId, { type: 'content:pageStatus', panel, ...(timing && { timing }) } satisfies Message),
+      'content script 不在（換頁、分頁關了）就算了，新的 content script 會再拿到',
+    );
   },
   setBadge(tabId, badge) {
     // 分頁已經關了也沒關係
-    chrome.action.setBadgeText({ tabId, text: badge ? BADGES[badge].text : '' }).catch(() => {});
-    if (badge) chrome.action.setBadgeBackgroundColor({ tabId, color: BADGES[badge].color }).catch(() => {});
+    ignoreFailure(chrome.action.setBadgeText({ tabId, text: badge ? BADGES[badge].text : '' }), '分頁已經關了也沒關係');
+    if (badge) ignoreFailure(chrome.action.setBadgeBackgroundColor({ tabId, color: BADGES[badge].color }), '分頁已經關了也沒關係');
   },
   async accessProblem() {
     if (await getTranslator()) return undefined;
@@ -436,7 +442,7 @@ const pageStatus = createPageStatusSync({
   setStrip(tabId, strip) {
     if (strip) stripTabs.add(tabId);
     else stripTabs.delete(tabId);
-    void refreshActionTitle(tabId);
+    detach(refreshActionTitle(tabId), 'Strip 狀態變了，更新圖示的 hover 提示');
   },
   // activation 在下面才建；這裡只在 SW 醒來後第一次收到更新時呼叫
   isActive: (tabId) => activation.isActive(tabId),
@@ -444,21 +450,21 @@ const pageStatus = createPageStatusSync({
 
 const outlineSync = createOutlineSync((tabId, pages) => {
   trace('outlines', { tabId, pages: pages.map(({ anchorId, pageHash, translating, waiting }) => ({ anchorId, pageHash, translating: translating.length, waiting: waiting.length })) });
-  chrome.tabs.sendMessage(tabId, { type: 'content:pageOutlines', pages } satisfies Message).catch(() => {});
+  ignoreFailure(chrome.tabs.sendMessage(tabId, { type: 'content:pageOutlines', pages } satisfies Message), 'content script 不在（換頁、分頁關了）就算了');
 });
 
 const overlaySync = createOverlaySync({
   show({ tabId, anchorId, pageHash, subRect, text }) {
     const message: Message = { type: 'content:showOverlay', anchorId, pageHash, subRect, text };
-    chrome.tabs.sendMessage(tabId, message).catch(() => {});
+    ignoreFailure(chrome.tabs.sendMessage(tabId, message), 'content script 不在（換頁、分頁關了）就算了');
   },
   remove({ tabId, anchorId, pageHashes }) {
     const message: Message = { type: 'content:removeOverlay', anchorId, pageHashes };
-    chrome.tabs.sendMessage(tabId, message).catch(() => {});
+    ignoreFailure(chrome.tabs.sendMessage(tabId, message), 'content script 不在（換頁、分頁關了）就算了');
   },
   confirm({ tabId, anchorId }) {
     const message: Message = { type: 'content:confirmOverlay', anchorId };
-    chrome.tabs.sendMessage(tabId, message).catch(() => {});
+    ignoreFailure(chrome.tabs.sendMessage(tabId, message), 'content script 不在（換頁、分頁關了）就算了');
   },
 });
 
@@ -497,7 +503,7 @@ async function refreshModelsIfUpdated(reason: `${chrome.runtime.OnInstalledReaso
   if (shouldRefreshModelsAfterUpdate({ missing: missing.length, total: files.length })) await prefetchModels();
 }
 
-if (!__E2E__) void installed.then(refreshModelsIfUpdated).catch((e: unknown) => console.warn('refresh models after update failed', e));
+if (!__E2E__) detach(installed.then(refreshModelsIfUpdated), '外掛更新後補下載模型');
 
 if (__E2E__) {
   globalThis.__configureForTest = (config) => {
@@ -508,7 +514,7 @@ if (__E2E__) {
     fakeTranslator = config.fakeTranslator ? { unreadableTexts: config.unreadableTexts ?? [], notes: config.fakeNotes ?? [] } : undefined;
     requireApiKey = config.requireApiKey ?? false;
     statusTimingForTest = config.statusTiming;
-    if (config.freshInstall) void installed.then(handleInstalled);
+    if (config.freshInstall) detach(installed.then(handleInstalled), '處理安裝（e2e 的 freshInstall）');
   };
 }
 
@@ -632,8 +638,7 @@ async function deleteSeries(tabId: number): Promise<void> {
 }
 
 /** 這個 tab 專屬的 side panel：帶 tabId，知道自己跟著哪個分頁。 */
-/** 沒開著會 reject：不要緊。 */
-const closeSidePanel = (tabId: number) => chrome.sidePanel.close({ tabId }).catch(() => {});
+const closeSidePanel = (tabId: number) => ignoreFailure(chrome.sidePanel.close({ tabId }), '沒開著會 reject，不要緊');
 
 const tabPanelOptions = (tabId: number) => ({ tabId, path: `sidepanel.html?tabId=${tabId}`, enabled: true });
 
@@ -652,7 +657,12 @@ watchSidePanelOnActivation((open) => {
   const changed = sidePanelOnActivation !== undefined && sidePanelOnActivation !== open;
   sidePanelOnActivation = open;
   // 點翻譯中的分頁會怎樣跟著變（打開側邊欄／停止）
-  if (changed) void store.entries().then((tabs) => tabs.forEach(([tabId]) => void refreshActionTitle(tabId)));
+  if (changed) {
+    detach(
+      store.entries().then((tabs) => tabs.forEach(([tabId]) => detach(refreshActionTitle(tabId), '設定變了，更新圖示的 hover 提示'))),
+      '找出翻譯中的分頁',
+    );
+  }
 });
 
 /**
@@ -671,13 +681,13 @@ chrome.sidePanel.onOpened.addListener(({ tabId }) => {
   if (tabId === undefined) return;
   trace('sidePanel:opened', { tabId });
   panels.opened(tabId);
-  void refreshActionTitle(tabId);
+  detach(refreshActionTitle(tabId), 'side panel 打開了，更新圖示的 hover 提示');
 });
 chrome.sidePanel.onClosed.addListener(({ tabId }) => {
   if (tabId === undefined) return;
   trace('sidePanel:closed', { tabId });
   panels.closed(tabId);
-  void refreshActionTitle(tabId);
+  detach(refreshActionTitle(tabId), 'side panel 關掉了，更新圖示的 hover 提示');
 });
 
 /** 正在讀 Strip 的分頁（pageStatus 告訴的）：hover 提示多一行計費方式。SW 休息後是空的，pageStatus 下次更新時補上。 */
@@ -764,9 +774,9 @@ const activation = createActivation({
   onStatusChanged(tabId, active) {
     trace('status', { tabId, active });
     notifyPanel({ type: 'status:changed', tabId, active });
-    void refreshActionTitle(tabId);
+    detach(refreshActionTitle(tabId), '啟動狀態變了，更新圖示的 hover 提示');
     if (active) {
-      void pageStatus.activated(tabId);
+      detach(pageStatus.activated(tabId), '啟動了，更新全站狀態');
       scan(tabId);
     } else {
       scanner.clear(tabId);
@@ -779,11 +789,11 @@ const activation = createActivation({
 
 // 圖示是開關（#185）：沒啟動就啟動；已啟動時側邊欄被關掉了就重新打開，開著才停止（ADR 0003）
 chrome.action.onClicked.addListener((tab) => {
-  if (tab.id !== undefined) void activation.toggle(tab.id);
+  if (tab.id !== undefined) detach(activation.toggle(tab.id), '點圖示切換啟動');
 });
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === 'activate' && tab?.id !== undefined) void activation.toggle(tab.id);
+  if (command === 'activate' && tab?.id !== undefined) detach(activation.toggle(tab.id), '快捷鍵切換啟動');
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
@@ -793,7 +803,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     pageStatus.reset(tabId);
     outlineSync.reset(tabId);
   }
-  void activation.handleTabUpdated(tabId, changeInfo);
+  detach(activation.handleTabUpdated(tabId, changeInfo), '處理分頁更新（換頁、重新整理）');
 });
 
 /**
@@ -843,10 +853,10 @@ createMenus();
 /** 點了選單的一項：改設定都寫進 chrome.storage，已啟動的分頁、側邊欄、設定頁與選單的勾選都從那裡跟著變。 */
 function onActionMenuClicked(info: { menuItemId: string | number; checked?: boolean }): void {
   const choice = actionMenuChoice(info);
-  if (choice?.kind === 'account') void chrome.tabs.create({ url: accountUrl() });
+  if (choice?.kind === 'account') detach(chrome.tabs.create({ url: accountUrl() }), '右鍵選單：打開帳號頁');
   // Page Mode 是全域設定：還沒啟動的分頁也能切
-  if (choice?.kind === 'pageMode') void savePageMode(choice.mode);
-  if (choice?.kind === 'romaji') void loadDisplaySettings().then((settings) => saveDisplaySettings({ ...settings, romaji: choice.on }));
+  if (choice?.kind === 'pageMode') detach(savePageMode(choice.mode), '右鍵選單：切換 Page Mode');
+  if (choice?.kind === 'romaji') detach(loadDisplaySettings().then((settings) => saveDisplaySettings({ ...settings, romaji: choice.on })), '右鍵選單：切換羅馬拼音');
 }
 chrome.contextMenus.onClicked.addListener((info) => onActionMenuClicked(info));
 if (__E2E__) globalThis.__clickActionMenu = onActionMenuClicked;
@@ -861,7 +871,7 @@ const paymentReturn = createPaymentReturn({
   load: loadPendingPayment,
   save: savePendingPayment,
   createTab: async (url) => (await chrome.tabs.create({ url, active: true })).id!,
-  closeTab: (tabId) => chrome.tabs.remove(tabId).catch(() => {}),
+  closeTab: (tabId) => ignoreFailure(chrome.tabs.remove(tabId), '讀者可能已經自己關掉付款分頁'),
   async focusTab(tabId) {
     try {
       const tab = await chrome.tabs.update(tabId, { active: true });
@@ -884,9 +894,9 @@ const paymentReturn = createPaymentReturn({
     // 訂閱了就能翻：額度用完而沒翻的頁接著翻（#185 的「回到漫畫」）
     accessChanged();
     // onboarding 分頁可能已經關了：付款完成就算設定完成，跟 onboarding 頁自己寫的一樣
-    if (from === 'onboarding') void saveTranslationMode('hosted').then(() => saveOnboarding('done'));
+    if (from === 'onboarding') detach(saveTranslationMode('hosted').then(() => saveOnboarding('done')), '付款完成就算 onboarding 設定完成');
     // 帳號頁自己顯示「訂閱完成」；讀者回到漫畫時 side panel 也說一次（side panel 的「查看方案」打開的就是帳號頁）
-    else void showSubscribedNotice(billingPeriod);
+    else detach(showSubscribedNotice(billingPeriod), '讀者回到漫畫時說一次訂閱完成');
   },
   now: () => Date.now(),
 });
@@ -911,11 +921,14 @@ async function pollPayment(): Promise<void> {
   }
 }
 
-void loadPendingPayment().then((pending) => pending && pollPayment());
+detach(loadPendingPayment().then((pending) => pending && pollPayment()), '接著查 SW 休息前還沒確認的付款');
 // SW 剛啟動時不知道各視窗正在看哪個分頁，先問一次
-void chrome.tabs.query({ active: true }).then((tabs) => {
-  for (const tab of tabs) if (tab.id !== undefined) paymentReturn.tabActivated(tab.id, tab.windowId);
-});
+detach(
+  chrome.tabs.query({ active: true }).then((tabs) => {
+    for (const tab of tabs) if (tab.id !== undefined) paymentReturn.tabActivated(tab.id, tab.windowId);
+  }),
+  'SW 剛啟動時問各視窗正在看哪個分頁',
+);
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => paymentReturn.tabActivated(tabId, windowId));
 
 /** onboarding 的「回到漫畫」（#185）：切回那個分頁，接著翻畫面上還沒翻的頁（#93）。 */
@@ -944,8 +957,8 @@ async function statusAction(tabId: number, action: StatusAction, pageHash: strin
 }
 
 chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {
-  void paymentReturn.tabRemoved(tabId, windowId);
-  void activation.handleTabRemoved(tabId);
+  detach(paymentReturn.tabRemoved(tabId, windowId), '關分頁時更新付款狀態');
+  detach(activation.handleTabRemoved(tabId), '關分頁時清掉啟動狀態');
   panels.forget(tabId);
   scanner.clear(tabId);
   transcriber.clear(tabId);
@@ -959,28 +972,28 @@ chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {
 });
 
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
-  // 回應靠 sendResponse、listener 要同步回傳 true，所以不能 await：還沒接 reject 的先標 void，之後換成 detach（#348）
+  // 回應靠 sendResponse、listener 要同步回傳 true，所以不能 await：用 detach 不等結果，失敗時有紀錄
   // __E2E__、__DEBUG__ 是 build 時的常數，正式 build 裡這段會被整段移除。
   // debug build 也有：npm run debug:activate 不靠點圖示啟動（#112）。
   if ((__E2E__ || __DEBUG__) && message.type === 'test:activate') {
-    void activation.activate(message.tabId).then(() => sendResponse());
+    detach(activation.activate(message.tabId).then(() => sendResponse()), '測試入口：啟動並回應');
     return true;
   }
   if ((__E2E__ || __DEBUG__) && message.type === 'test:stop') {
-    void activation.stop(message.tabId).then(() => sendResponse());
+    detach(activation.stop(message.tabId).then(() => sendResponse()), '測試入口：停止並回應');
     return true;
   }
   switch (message.type) {
     case 'models:status':
       modelStatus = message.status;
-      void pageStatus.modelStatus(message.status);
+      detach(pageStatus.modelStatus(message.status), '模型狀態變了，更新全站狀態');
       return false;
     case 'onboarding:return':
-      void returnToManga(message.tabId);
+      detach(returnToManga(message.tabId), 'onboarding 的「回到漫畫」');
       return false;
     case 'content:statusAction': {
       const tabId = sender.tab?.id;
-      if (tabId !== undefined) void statusAction(tabId, message.action, message.pageHash);
+      if (tabId !== undefined) detach(statusAction(tabId, message.action, message.pageHash), '全站狀態的按鈕');
       return false;
     }
     case 'session:changed':
@@ -991,13 +1004,16 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       refreshQuotaIndicator();
       return false;
     case 'panel:getModelStatus':
-      void getModelStatus().then(sendResponse);
+      detach(getModelStatus().then(sendResponse), 'panel:getModelStatus 回應');
       return true;
     case 'payment:open':
-      void paymentReturn.open(message).then(() => {
-        sendResponse();
-        void pollPayment();
-      });
+      detach(
+        paymentReturn.open(message).then(() => {
+          sendResponse();
+          detach(pollPayment(), '查付款完成了沒');
+        }),
+        'payment:open 回應',
+      );
       return true;
     case 'onboarding:prefetchModels':
       prefetchModels().catch((e: unknown) => console.warn('prefetch failed', e));
@@ -1010,158 +1026,206 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
         .finally(() => sendResponse());
       return true;
     case 'panel:getStatus':
-      void activation.isActive(message.tabId).then((active) => sendResponse({ active } satisfies StatusResponse));
+      detach(activation.isActive(message.tabId).then((active) => sendResponse({ active } satisfies StatusResponse)), 'panel:getStatus 回應');
       return true;
     case 'content:pageTurn': {
       const tabId = sender.tab?.id;
       if (tabId !== undefined)
-        void activation.isActive(tabId).then((active) => {
-          if (active) scan(tabId);
-        });
+        detach(
+          activation.isActive(tabId).then((active) => {
+            if (active) scan(tabId);
+          }),
+          '翻頁了，已啟動就重新擷取',
+        );
       return false;
     }
     case 'content:overlayShown': {
       const tabId = sender.tab?.id;
       if (tabId !== undefined)
-        void activation.isActive(tabId).then((active) => {
-          if (active) scanner.recordOverlaid(tabId).catch((e: unknown) => console.warn('record overlaid failed', e));
-        });
+        detach(
+          activation.isActive(tabId).then((active) => {
+            if (active) scanner.recordOverlaid(tabId).catch((e: unknown) => console.warn('record overlaid failed', e));
+          }),
+          '覆蓋層畫好了，已啟動就記下帶覆蓋層的樣子',
+        );
       return false;
     }
     case 'panel:getPages':
       sendResponse({ pages: transcriber.get(message.tabId), strip: transcriber.getStrip(message.tabId) } satisfies PagesResponse);
       return false;
     case 'panel:problemReport':
-      void problemReportContext(message.tabId).then(sendResponse);
+      detach(problemReportContext(message.tabId).then(sendResponse), 'panel:problemReport 回應');
       return true;
     case 'panel:translate':
-      void transcriber.translate(message.tabId, message.pageHash).finally(() => sendResponse());
+      detach(transcriber.translate(message.tabId, message.pageHash).finally(() => sendResponse()), 'panel:translate 回應');
       return true;
     case 'panel:getNotes':
-      void notesResponse(message.tabId).then(sendResponse);
+      detach(notesResponse(message.tabId).then(sendResponse), 'panel:getNotes 回應');
       return true;
     case 'panel:editNote': {
       const { 原文, fields } = message;
-      void changeNotes(message.tabId, 'panel:editNote', { 原文, fields }, (notes) => ({ ...notes, entries: editEntry(notes.entries, 原文, fields) })).then(() =>
-        sendResponse(),
+      detach(
+        changeNotes(message.tabId, 'panel:editNote', { 原文, fields }, (notes) => ({ ...notes, entries: editEntry(notes.entries, 原文, fields) })).then(() =>
+          sendResponse(),
+        ),
+        'panel:editNote 回應',
       );
       return true;
     }
     case 'panel:deleteNote': {
       const { 原文, exclude } = message;
-      void changeNotes(message.tabId, 'panel:deleteNote', { 原文, exclude }, (notes) => deleteEntry(notes, 原文, { exclude })).then(() => sendResponse());
+      detach(
+        changeNotes(message.tabId, 'panel:deleteNote', { 原文, exclude }, (notes) => deleteEntry(notes, 原文, { exclude })).then(() => sendResponse()),
+        'panel:deleteNote 回應',
+      );
       return true;
     }
     case 'panel:restoreExcluded': {
       const { 原文 } = message;
-      void changeNotes(message.tabId, 'panel:restoreExcluded', { 原文 }, (notes) => restoreExcluded(notes, 原文)).then(() => sendResponse());
+      detach(
+        changeNotes(message.tabId, 'panel:restoreExcluded', { 原文 }, (notes) => restoreExcluded(notes, 原文)).then(() => sendResponse()),
+        'panel:restoreExcluded 回應',
+      );
       return true;
     }
     case 'panel:deleteSeries':
-      void deleteSeries(message.tabId).then(() => sendResponse());
+      detach(deleteSeries(message.tabId).then(() => sendResponse()), 'panel:deleteSeries 回應');
       return true;
     case 'panel:acceptSuggestion':
     case 'panel:ignoreSuggestion': {
       const { suggestion } = message;
       const apply = message.type === 'panel:acceptSuggestion' ? acceptSuggestion : ignoreSuggestion;
       const { 原文, 建議譯文 } = suggestion;
-      void changeNotes(message.tabId, message.type, { 原文, 建議譯文 }, (notes) => apply(notes, suggestion)).then(() => sendResponse());
+      detach(changeNotes(message.tabId, message.type, { 原文, 建議譯文 }, (notes) => apply(notes, suggestion)).then(() => sendResponse()), '接受／忽略建議並回應');
       return true;
     }
     case 'panel:clearCache':
       // 畫面上已經顯示的頁不動；之後翻回來就重新翻譯
-      void activation
-        .getSeriesId(message.tabId)
-        .then(async (seriesId) => {
-          if (seriesId === undefined) return;
-          await backupRepo.clearTranslations(seriesId);
-          trace('panel:clearCache', { tabId: message.tabId, seriesId });
-        })
-        .then(() => sendResponse());
+      detach(
+        activation
+          .getSeriesId(message.tabId)
+          .then(async (seriesId) => {
+            if (seriesId === undefined) return;
+            await backupRepo.clearTranslations(seriesId);
+            trace('panel:clearCache', { tabId: message.tabId, seriesId });
+          })
+          .then(() => sendResponse()),
+        'panel:clearCache 回應',
+      );
       return true;
     case 'panel:export':
-      void backup
-        .exportAll()
-        .then((file) => {
-          // 筆數就夠核對；檔案內容（含真實頁面的原文、譯文）不進 trace
-          const counts = Object.fromEntries(BACKUP_KEYS.map((k) => [k, file[k].length]));
-          trace('panel:export', { format: file.format, counts, hasApiKeyPrefix: JSON.stringify(file).includes('sk-ant-') });
-          return file;
-        })
-        .then(sendResponse);
+      detach(
+        backup
+          .exportAll()
+          .then((file) => {
+            // 筆數就夠核對；檔案內容（含真實頁面的原文、譯文）不進 trace
+            const counts = Object.fromEntries(BACKUP_KEYS.map((k) => [k, file[k].length]));
+            trace('panel:export', { format: file.format, counts, hasApiKeyPrefix: JSON.stringify(file).includes('sk-ant-') });
+            return file;
+          })
+          .then(sendResponse),
+        'panel:export 回應',
+      );
       return true;
     case 'panel:import':
-      void backup
-        .importAll(message.data)
-        .then((seriesIds): ImportResponse => {
-          for (const seriesId of seriesIds) notifyPanel({ type: 'notes:changed', seriesId });
-          trace('panel:import', { ok: true, notesSeriesIds: seriesIds });
-          return { ok: true };
-        })
-        .catch((e: unknown): ImportResponse => {
-          trace('panel:import', { ok: false, error: e });
-          return { ok: false, error: toFailure(e) };
-        })
-        .then(sendResponse);
+      detach(
+        backup
+          .importAll(message.data)
+          .then((seriesIds): ImportResponse => {
+            for (const seriesId of seriesIds) notifyPanel({ type: 'notes:changed', seriesId });
+            trace('panel:import', { ok: true, notesSeriesIds: seriesIds });
+            return { ok: true };
+          })
+          .catch((e: unknown): ImportResponse => {
+            trace('panel:import', { ok: false, error: e });
+            return { ok: false, error: toFailure(e) };
+          })
+          .then(sendResponse),
+        'panel:import 回應',
+      );
       return true;
     case 'panel:testConnection':
-      void ensureOffscreenDocument()
-        .then(() => chrome.runtime.sendMessage<Message, TestConnectionResponse>({ type: 'offscreen:testConnection' }))
-        .catch((e: unknown) => ({ ok: false, error: toFailure(e) }) satisfies TestConnectionResponse)
-        .then(sendResponse);
+      detach(
+        ensureOffscreenDocument()
+          .then(() => chrome.runtime.sendMessage<Message, TestConnectionResponse>({ type: 'offscreen:testConnection' }))
+          .catch((e: unknown) => ({ ok: false, error: toFailure(e) }) satisfies TestConnectionResponse)
+          .then(sendResponse),
+        'panel:testConnection 回應',
+      );
       return true;
     case 'panel:getSeries':
-      void seriesResponse(message.tabId).then(sendResponse);
+      detach(seriesResponse(message.tabId).then(sendResponse), 'panel:getSeries 回應');
       return true;
     case 'panel:selectSeries': {
       const { seriesId } = message;
-      void switchSeries(message.tabId, 'panel:selectSeries', (url, _current, originalTitle) => seriesCatalog.select(seriesId, url, originalTitle).then(() => seriesId)).then(
-        () => sendResponse(),
+      detach(
+        switchSeries(message.tabId, 'panel:selectSeries', (url, _current, originalTitle) => seriesCatalog.select(seriesId, url, originalTitle).then(() => seriesId)).then(
+          () => sendResponse(),
+        ),
+        'panel:selectSeries 回應',
       );
       return true;
     }
     case 'panel:confirmSeries':
       // 「是」（#186）：Series 不變，只是確認；不重新擷取
-      void updateSeries(message.tabId, 'panel:confirmSeries', (url, current) => seriesCatalog.confirm(current, url).then(() => current)).then(() => sendResponse());
+      detach(
+        updateSeries(message.tabId, 'panel:confirmSeries', (url, current) => seriesCatalog.confirm(current, url).then(() => current)).then(() => sendResponse()),
+        'panel:confirmSeries 回應',
+      );
       return true;
     case 'panel:createSeries': {
       const { name } = message;
-      void switchSeries(message.tabId, 'panel:createSeries', async (url, _current, originalTitle) => (await seriesCatalog.create(name, url, originalTitle)).id).then(() =>
-        sendResponse(),
+      detach(
+        switchSeries(message.tabId, 'panel:createSeries', async (url, _current, originalTitle) => (await seriesCatalog.create(name, url, originalTitle)).id).then(() =>
+          sendResponse(),
+        ),
+        'panel:createSeries 回應',
       );
       return true;
     }
     case 'panel:renameSeries': {
       const { name } = message;
-      void updateSeries(message.tabId, 'panel:renameSeries', (url, current) => seriesCatalog.rename(current, name, url).then(() => current)).then(() =>
-        sendResponse(),
+      detach(
+        updateSeries(message.tabId, 'panel:renameSeries', (url, current) => seriesCatalog.rename(current, name, url).then(() => current)).then(() =>
+          sendResponse(),
+        ),
+        'panel:renameSeries 回應',
       );
       return true;
     }
     case 'panel:mergeSeries': {
       const { targetId } = message;
       // 來源不是 Provisional Series（或目標不在）時 merge 不動，這個 tab 留在原本的 Series
-      void updateSeries(message.tabId, 'panel:mergeSeries', async (url, current) => ((await seriesCatalog.merge(current, targetId, url)) ? targetId : current)).then(
-        () => sendResponse(),
+      detach(
+        updateSeries(message.tabId, 'panel:mergeSeries', async (url, current) => ((await seriesCatalog.merge(current, targetId, url)) ? targetId : current)).then(
+          () => sendResponse(),
+        ),
+        'panel:mergeSeries 回應',
       );
       return true;
     }
     case 'panel:scan':
-      void activation.isActive(message.tabId).then((active) => {
-        if (active) scan(message.tabId);
-        sendResponse();
-      });
+      detach(
+        activation.isActive(message.tabId).then((active) => {
+          if (active) scan(message.tabId);
+          sendResponse();
+        }),
+        'panel:scan 回應',
+      );
       return true;
     case 'panel:retranslate':
       // 忘掉畫面上的頁再重新擷取：那次擷取到的頁重跑 OCR、不查快取，所以一定要藏覆蓋層（不然 OCR 讀到自己的譯文）
-      void activation.isActive(message.tabId).then((active) => {
-        if (active) {
-          trace('panel:retranslate', { tabId: message.tabId });
-          transcriber.retranslate(message.tabId);
-          scan(message.tabId, { hideOverlay: true });
-        }
-        sendResponse();
-      });
+      detach(
+        activation.isActive(message.tabId).then((active) => {
+          if (active) {
+            trace('panel:retranslate', { tabId: message.tabId });
+            transcriber.retranslate(message.tabId);
+            scan(message.tabId, { hideOverlay: true });
+          }
+          sendResponse();
+        }),
+        'panel:retranslate 回應',
+      );
       return true;
   }
   return false;

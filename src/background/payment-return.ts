@@ -3,6 +3,7 @@
  * SW 記住「付款分頁 → 發起付款的分頁」，付款確認或付款分頁被關掉時把讀者帶回發起的分頁。
  * Chrome API 都從 deps 注入，SW 的 index.ts 負責接上真的 chrome.*。用到的 chrome.tabs 都不需要 tabs 權限。
  */
+import { ignoreFailure } from '../shared/errors.ts';
 import type { BillingPeriod } from '../shared/hosted-api.ts';
 import type { PaymentFrom, PendingPayment } from '../shared/payment-return.ts';
 
@@ -33,7 +34,7 @@ export function createPaymentReturn(deps: PaymentReturnDeps) {
   let queue: Promise<unknown> = Promise.resolve();
   function serial<T>(task: () => Promise<T>): Promise<T> {
     const run = queue.then(task, task);
-    queue = run.catch(() => {});
+    queue = ignoreFailure(run, '失敗已經交給拿到 run 的呼叫端，佇列只要接著跑下一個');
     return run;
   }
 
