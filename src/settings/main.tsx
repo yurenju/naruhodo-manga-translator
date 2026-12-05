@@ -13,6 +13,9 @@ import { FinishSetup } from '../ui/side-panel.tsx';
 import { SETTINGS_CATEGORIES, settingsHash, settingsRoute, type SettingsRoute } from '../ui/settings-route.ts';
 import { AccountScreen } from './account.tsx';
 import { SettingsCategoryContent } from './settings-sections.tsx';
+import { installErrorBoundary } from '../shared/errors.ts';
+
+installErrorBoundary('settings');
 
 const LOGO = 'icons/naruhodo-small.svg';
 

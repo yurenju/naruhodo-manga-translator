@@ -3,5 +3,8 @@
  * 只留著轉址，讓已經開著、被記下來或重新整理的分頁不會壞掉；?from=N 照樣帶過去（「回到漫畫」）。
  */
 import { accountPath, accountRequest } from '../shared/account-page.ts';
+import { installErrorBoundary } from '../shared/errors.ts';
+
+installErrorBoundary('account');
 
 location.replace(accountPath(accountRequest(location.search).from));

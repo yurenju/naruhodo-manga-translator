@@ -34,6 +34,9 @@ import { SidePanel, type SeriesHeader, type SeriesPage } from '../ui/side-panel.
 import { seriesActions, type SeriesAsk } from '../ui/view.ts';
 import { PanelSettings, useApiKeySuffix, useDisplaySettings, usePageMode } from '../settings/settings-sections.tsx';
 import { ClearCache, DeleteSeries, SeriesNotesSection } from './series-notes.tsx';
+import { installErrorBoundary } from '../shared/errors.ts';
+
+installErrorBoundary('sidepanel');
 
 /**
  * 點圖示啟動時，SW 用 sidepanel.html?tabId=N 打開這個 tab 專屬的 side panel；Chrome 的「開啟側邊面板」也只在這些 tab 出現（#269）。

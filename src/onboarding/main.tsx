@@ -27,6 +27,9 @@ import { SignIn } from '../ui/sign-in.tsx';
 import { billingPeriodOffer } from '../ui/pricing.ts';
 import { OfferText } from '../ui/subscribe-button.tsx';
 import { DEFAULT_PLAN_CHOICE, PLAN_CHOICES, planChoiceView, type PlanChoice } from './plan-choice.ts';
+import { installErrorBoundary } from '../shared/errors.ts';
+
+installErrorBoundary('onboarding');
 
 const hostedAccount = createHostedAccountClient({ apiUrl: HOSTED_API_URL, fetch: (url, init) => fetch(url, init) });
 
