@@ -378,13 +378,11 @@ export interface FooterView {
   row: { kind: 'translate'; untranslated: number } | undefined;
 }
 
-/** 逐字稿最下面的「這個畫面」區塊：秒數、平常的剩餘額度、條漫計頁、回報翻譯問題、重新翻譯。 */
+/** 逐字稿最下面的「這個畫面」區塊：秒數、平常的剩餘額度、條漫計頁、重新翻譯（回報翻譯問題改在每一句的旗子）。 */
 export interface EndView {
   summary: string | undefined;
   quota: QuotaLineView | undefined;
   strip: string | undefined;
-  /** 「回報翻譯問題」：畫面上有翻好的頁才有東西可以回報。 */
-  report: boolean;
   /** 整個畫面的「重新翻譯」；note 是按鈕下面的小字。 */
   retranslate: { note: string | undefined; disabled: boolean } | undefined;
 }
@@ -430,7 +428,6 @@ export function panelLayout({
     summary: status?.kind === 'summary' ? status.text : undefined,
     quota: q.line && !q.line.warn ? q.line : undefined,
     strip: strip?.line,
-    report: pages.some(({ transcript: t }) => t.state === 'done' && t.translated),
     retranslate:
       action === 'retranslate'
         ? // 整個畫面從辨識重來，所以小字要先說清楚；過時提示的單頁重翻沿用辨識結果，只寫扣多少
@@ -438,7 +435,7 @@ export function panelLayout({
         : undefined,
   };
   const nothingYet = !pages.some((p) => p.transcript.state === 'done');
-  const empty = nothingYet || (!end.summary && !end.quota && !end.strip && !end.report && !end.retranslate);
+  const empty = nothingYet || (!end.summary && !end.quota && !end.strip && !end.retranslate);
   return { footer, end: empty ? undefined : end };
 }
 
