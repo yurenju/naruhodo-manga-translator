@@ -5,7 +5,8 @@
  * 值是 data:image/ 開頭的字串時，錄製端會存成圖片檔、記錄裡只留路徑。API key 不要放進記錄。
  */
 
-export type TraceContext = 'sw' | 'offscreen' | 'content';
+/** sw、offscreen、content 記流水線事件；UI 頁面只在非預期的錯誤時寫進來（./errors.ts 的 reportUnexpected）。 */
+export type TraceContext = 'sw' | 'offscreen' | 'content' | 'sidepanel' | 'settings' | 'onboarding' | 'account';
 
 export const TRACE_PREFIX = '[manga-trace]';
 

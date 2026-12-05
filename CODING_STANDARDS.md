@@ -61,3 +61,16 @@ Why: CI runs a fork PR under `pull_request`, without secrets and with a read-onl
 Read every line of a PR's changes to `.github/workflows/`, `scripts/`, the `package.json` scripts CI runs, and `package-lock.json` (a dependency added or its source changed). Never add a `pull_request_target` or `workflow_run` trigger. A secret goes in the `env:` of the step that needs it, not the job.
 
 Why: the repo has no collaborators, so a fork PR never sees `CLOUDFLARE_API_TOKEN` or `CWS_SERVICE_ACCOUNT_KEY`; once merged, the same code runs on main with them, and the Cloudflare token can write the production D1. `pull_request_target` and `workflow_run` would hand secrets to a fork's code before review. A job-level secret is readable by every dependency's install script during `npm ci`.
+
+## Errors are handled at the boundary, with named helpers
+
+Use the helpers in `src/shared/errors.ts`:
+
+1. An expected failure is a return value (`Result` from `ok`/`err`, or a discriminated union); only an unexpected error is thrown.
+2. Each context catches unexpected errors only at its boundary and passes them to `reportUnexpected`. Every entry (service worker, offscreen, content script, each UI page) calls `installErrorBoundary` so nothing that escapes is lost.
+3. An error crossing contexts travels as a `Failure` (`toFailure`), not a string; the receiver rethrows `new Error('<step> failed', { cause: fromFailure(failure) })`.
+4. Not waiting for a promise is `detach(p, label)`; ignoring a failure on purpose is `ignoreFailure(p, reason)`, with a reason that says why it is safe. Not `void p` or `.catch(() => {})`.
+
+When a change touches a file that still uses an old pattern, convert it in the same change. Known old patterns: throwing for expected failures (`QuotaExhaustedError`, `BilledFailure`, `PaddleError`, `NoApiKeyError`), `{ error: string }` responses in `src/shared/messages.ts`, `void someAsync()`, and `.catch(() => {})` / `.catch(() => undefined)`.
+
+Why: the 2026-12 survey (spec #348) found 131 `void` calls and 46 `.catch(() => …)` in `src/` with nothing recording their failures, and about 6 of those catches hid real failures (a broken IndexedDB looked like a cache miss). Errors crossing from offscreen to the service worker arrived as `String(e)`, so their name and stack were gone, and a route throwing in the Worker returned Cloudflare's error page without CORS headers, which the extension saw only as a network error. No context had a global `error`/`unhandledrejection` handler, so a production error left no record. The lint that keeps new floating promises out is in the error-handling ADR from spec #348; converting old code as it is touched avoids one big rewrite without keeping the old patterns forever.

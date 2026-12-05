@@ -42,6 +42,9 @@ import { detectExecutionProvider } from './models/model-files.ts';
 import { pageRgba } from './page-image.ts';
 import type { SegmentNameFix } from './pipeline/name-fix.ts';
 import { cropImage, splitSpread } from './spread.ts';
+import { installErrorBoundary } from '../shared/errors.ts';
+
+installErrorBoundary('offscreen');
 
 const trace = createTrace('offscreen');
 

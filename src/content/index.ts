@@ -12,6 +12,7 @@ import { PANEL_PORT } from '../shared/messages.ts';
 import { loadPageMode, onPageModeChange } from '../shared/page-mode.ts';
 import { watchDisplaySettings } from '../shared/display-settings.ts';
 import { createTrace } from '../shared/trace.ts';
+import { installErrorBoundary } from '../shared/errors.ts';
 import { createCapturePrep } from './capture.ts';
 import { createOverlay, HOST_ATTRIBUTE, intrinsicSize, isShown, untilRepainted } from './overlay.ts';
 import { createStatusPanel, STATUS_HOST_ATTRIBUTE } from './status-panel.ts';
@@ -32,6 +33,8 @@ declare global {
 // 同一頁可能被注入多次（例如重新整理事件重複），只啟動一次。
 if (!globalThis.__naruhodo) {
   globalThis.__naruhodo = { active: true };
+  // 注入多次也只註冊一次（在這個 guard 裡）
+  installErrorBoundary('content');
   const trace = createTrace('content');
 
   /**
