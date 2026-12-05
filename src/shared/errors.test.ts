@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { detach, fromFailure, ignoreFailure, installErrorBoundary, toFailure } from './errors.ts';
+import { detach, fromFailure, ignoreFailure, installErrorBoundary, readerMessage, toFailure } from './errors.ts';
 
 /** 等所有已排進去的 Promise callback 跑完。 */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -128,5 +128,20 @@ describe('installErrorBoundary', () => {
     await settled();
 
     expect(consoleError.mock.calls[0]?.join(' ')).toContain('[sw] 存 Page 狀態');
+  });
+});
+
+describe('readerMessage：讀者看到的錯誤文字', () => {
+  it('一般的 Error 用它自己的 message', () => {
+    expect(readerMessage(new Error('Claude API 529：overloaded'))).toBe('Claude API 529：overloaded');
+  });
+
+  it('跨 context 接回來的錯誤用原本的 message，不是「<步驟>失敗」', () => {
+    const wrapped = new Error('翻譯失敗', { cause: fromFailure(toFailure(new Error('尚未設定 API key'))) });
+    expect(readerMessage(wrapped)).toBe('尚未設定 API key');
+  });
+
+  it('不是 Error 的值轉成字串', () => {
+    expect(readerMessage('逾時')).toBe('逾時');
   });
 });

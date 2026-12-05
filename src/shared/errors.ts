@@ -10,6 +10,7 @@
  * 改到還在用舊寫法的檔案時，順便改成新寫法（舊寫法的清單在 CODING_STANDARDS.md）。
  */
 import type { TraceContext } from './debug-trace.ts';
+import type { Failure } from './failure.ts';
 import { createTrace } from './trace.ts';
 
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
@@ -17,13 +18,7 @@ export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
 export const ok = <T>(value: T): Result<T, never> => ({ ok: true, value });
 export const err = <E>(error: E): Result<never, E> => ({ ok: false, error });
 
-/** 非預期錯誤的可序列化描述：能傳過 chrome.runtime.sendMessage。等到有接收端需要依種類分支，再新增 kind。 */
-export interface Failure {
-  kind: 'unexpected';
-  name: string;
-  message: string;
-  stack?: string;
-}
+export type { Failure } from './failure.ts';
 
 /** 長得像 Error 就當 Error：別的 realm（offscreen、iframe）來的 Error，instanceof 認不出來。 */
 function isErrorLike(e: unknown): e is { name: string; message: string; stack?: unknown } {
@@ -58,6 +53,17 @@ export function fromFailure(f: Failure): Error {
   // 沒有原本的 stack 時，也不要留下指到這裡的 stack：那會讓人以為錯誤是在這裡發生的。
   error.stack = f.stack ?? `${f.name}: ${f.message}`;
   return error;
+}
+
+/**
+ * 給讀者看的錯誤文字（side panel 的 translateError、Page 的 error 狀態）。順著 cause 找到最原本的錯誤，
+ * 用它的 message：`<哪個步驟>失敗` 是給開發者在 DevTools 看的，讀者看到的維持原本發生了什麼。
+ */
+export function readerMessage(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  let root: Error = e;
+  while (root.cause instanceof Error) root = root.cause;
+  return root.message;
 }
 
 /** 這個 realm（service worker、offscreen、content script、各 UI 頁面）是哪個 context；installErrorBoundary 設定。 */

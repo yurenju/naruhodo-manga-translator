@@ -33,6 +33,7 @@
  * Page 上的外圈（#285、#283，shared/page-outlines.ts）：送出 ① 到回來之間，這次送去翻的句子列在 PageView.translatingLines；
  * 長 Page 最近辨識的那一截裡被可見範圍邊緣切到、先不收的框列在 PageView.waitingLines。
  */
+import { readerMessage } from '../shared/errors.ts';
 import { addLines, collectedBoxes, matchingStripe, pickLines, replaceLines, sliceOf, withoutEdgeHalves, type Slice, type Stripe } from '../shared/long-page.ts';
 import { STRIP_WINDOW_MS } from '../shared/hosted-api.ts';
 import type { AnalyzeRequest, CropRequest, LineBox, PageThumb, PageView, PreviousCapture, Rect, StripStatus } from '../shared/messages.ts';
@@ -517,7 +518,7 @@ export function createTranscriber(deps: TranscriberDeps) {
     } catch (e) {
       trace('analyze:error', { pageHash: record.pageHash, ms: Date.now() - startedAt, error: e });
       report(job, 'analyzed');
-      complete(job, { state: 'error', message: e instanceof Error ? e.message : String(e) });
+      complete(job, { state: 'error', message: readerMessage(e) });
       return false;
     }
     if (record.long) return collect(job, text);

@@ -1,3 +1,4 @@
+import type { Failure, FailedResponse } from './failure.ts';
 import type { FrameMark, FrameVerdict } from './frame-mark.ts';
 import type { BillingPeriod } from './hosted-api.ts';
 import type { Stripe } from './long-page.ts';
@@ -217,13 +218,13 @@ export interface FakeTranslatorConfig {
   notes: NotesChanges['added'];
 }
 
-export type TranslateResponse = { output: TranslateOutput } | { error: string; noApiKey?: true };
+export type TranslateResponse = { output: TranslateOutput } | FailedResponse;
 
-export type ProposeNotesResponse = { output: NotesOutput } | { error: string };
+export type ProposeNotesResponse = { output: NotesOutput } | FailedResponse;
 
-export type GuessSeriesResponse = { output: SeriesGuessOutput } | { error: string };
+export type GuessSeriesResponse = { output: SeriesGuessOutput } | FailedResponse;
 
-export type TestConnectionResponse = { ok: true; model: string } | { ok: false; error: string };
+export type TestConnectionResponse = { ok: true; model: string } | { ok: false; error: Failure };
 
 export interface StatusResponse {
   active: boolean;
@@ -262,7 +263,7 @@ export interface NotesResponse {
   excluded: string[];
 }
 
-export type ImportResponse = { ok: true } | { ok: false; error: string };
+export type ImportResponse = { ok: true } | { ok: false; error: Failure };
 
 /** 畫面座標（CSS px，相對 viewport 左上角）。 */
 export interface Rect {
@@ -358,7 +359,7 @@ export interface PageThumb extends PageCandidate {
 }
 
 /** frame：截圖是不是準備好之後的（shared/frame-mark.ts）；不是 fresh 時 pages 照樣算，由 SW 決定要不要重截。 */
-export type CropResponse = { pages: PageThumb[]; frame: FrameVerdict } | { error: string };
+export type CropResponse = { pages: PageThumb[]; frame: FrameVerdict } | FailedResponse;
 
 /**
  * 狀態列顯示的翻譯資訊（spec #27 第 8 節）：「已翻譯」或「快取」・模型・秒數・費用。
@@ -464,9 +465,9 @@ export interface PreviousCapture {
 }
 
 /** waiting：長 Page 的這一截裡被可見範圍邊緣切到、先不收的框（Page 座標，#283）；沒有時省略。 */
-export type AnalyzeResponse = { text: PageText; waiting?: LineBox[] } | { error: string };
+export type AnalyzeResponse = { text: PageText; waiting?: LineBox[] } | FailedResponse;
 /** 跟 texts 同順序。 */
-export type KuromojiReadingsResponse = { readings: Reading[] } | { error: string };
+export type KuromojiReadingsResponse = { readings: Reading[] } | FailedResponse;
 
 /**
  * idle＝沒載入、也不確定在不在快取（SW 回答時會查快取，齊全就回 downloaded）；downloaded＝已在快取、還沒載入（#169 預先下載）；
