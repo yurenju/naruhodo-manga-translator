@@ -447,7 +447,9 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     // 譯文先藏著，等截圖確認（confirm）或新的譯文到（show）。學習時譯文本來就不顯示，不用等。
     if (!capturing && visibility === 'hidden' && entry.layers.size > 0 && pageMode !== 'learn') entry.host.dataset.unverified = '';
     entry.host.style.visibility = visibility;
-    if (visibility === 'hidden' && hovered && [...entry.layers.values()].includes(hovered.layer)) setHovered(undefined);
+    // anchor 藏起來才收掉 hover。截圖時藏 host 只是暫時的：hover 留著，截完 host 顯示回來 tooltip 跟著回來，
+    // 滑鼠停著不動也一樣（#356）；收掉的話要等下一次 pointermove 才會再出現
+    if (!capturing && visibility === 'hidden' && hovered && [...entry.layers.values()].includes(hovered.layer)) setHovered(undefined);
   }
 
   /** host 插回 anchor 後面；父元素是 static 就改成 relative（唯一碰主頁面樣式的地方）。 */
