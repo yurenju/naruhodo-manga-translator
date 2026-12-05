@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { AccountExitDeps } from './account-exit.ts';
 import { createHostedAccountClient } from './hosted-account-client.ts';
+import { detach } from './errors.ts';
 import type { AccountResponse, BillingPeriod, Quota } from './hosted-api.ts';
 import { clearHostedSession, HOSTED_API_URL, loadHostedSession, type HostedSession } from './hosted-session.ts';
 import type { Message } from './messages.ts';
@@ -19,7 +20,7 @@ const sessionChangedHere = new EventTarget();
 /** 這一頁登入了（onboarding 以外的地方，例如帳號頁）：存好 session 之後廣播給 SW 與其他頁面，也通知自己。 */
 export function broadcastSessionChanged(): void {
   sessionChangedHere.dispatchEvent(new Event('change'));
-  void chrome.runtime.sendMessage({ type: 'session:changed' } satisfies Message).catch(() => {});
+  detach(chrome.runtime.sendMessage({ type: 'session:changed' } satisfies Message), '通知 SW 與其他頁面登入狀態變了');
 }
 
 /** 登出、刪除帳號之後：清掉本機的 session，廣播給 SW 與其他頁面，也通知自己。 */
@@ -43,7 +44,10 @@ export function useTranslationMode(): TranslationMode | undefined {
 export function useHostedSession(): HostedSession | null | undefined {
   const [session, setSession] = useState<HostedSession | null | undefined>(undefined);
   useEffect(() => {
-    const refresh = () => void loadHostedSession().then((s) => setSession(s ?? null));
+    const refresh = () => detach(
+        loadHostedSession().then((s) => setSession(s ?? null)),
+        '讀登入的 session',
+      );
     const onMessage = (message: Message) => {
       if (message.type === 'session:changed') refresh();
     };
@@ -75,9 +79,12 @@ export function useHostedAccount(session: HostedSession | null | undefined): Acc
     if (!token) return;
     let current = true;
     const refresh = () =>
-      void hostedAccount.account(token).then((r) => {
-        if (current && r.ok) setAccount(r.account);
-      });
+      detach(
+        hostedAccount.account(token).then((r) => {
+          if (current && r.ok) setAccount(r.account);
+        }),
+        '向 Worker 讀帳號狀態',
+      );
     const onMessage = (message: Message) => {
       if (message.type === 'quota:changed') refresh();
     };
@@ -111,7 +118,7 @@ export async function requestRefund(session: HostedSession): Promise<boolean> {
   const result = await hostedAccount.refund(session.token);
   if (!result.ok) console.error('申請退款失敗', result.message);
   quotaChangedHere.dispatchEvent(new Event('change'));
-  void chrome.runtime.sendMessage({ type: 'quota:changed' } satisfies Message).catch(() => {});
+  detach(chrome.runtime.sendMessage({ type: 'quota:changed' } satisfies Message), '申請退款後通知 SW 與其他頁面額度變了');
   return result.ok;
 }
 
@@ -121,8 +128,9 @@ export async function requestRefund(session: HostedSession): Promise<boolean> {
  */
 export async function subscribe(session: HostedSession, from: PaymentFrom, billingPeriod: BillingPeriod): Promise<boolean> {
   const result = await hostedAccount.checkout(session.token, 'zh-tw', billingPeriod);
-  if (result.ok) void openPayment(result.url, from, billingPeriod);
-  else if (result.reason === 'alreadySubscribed') void chrome.runtime.sendMessage({ type: 'quota:changed' } satisfies Message).catch(() => {});
+  if (result.ok) detach(openPayment(result.url, from, billingPeriod), '請 SW 打開付款頁');
+  else if (result.reason === 'alreadySubscribed')
+    detach(chrome.runtime.sendMessage({ type: 'quota:changed' } satisfies Message), '已經訂閱，通知 SW 與其他頁面重讀額度');
   else {
     console.error('建立 checkout 失敗', result.message);
     return false;
@@ -133,7 +141,7 @@ export async function subscribe(session: HostedSession, from: PaymentFrom, billi
 /** 「管理訂閱」：向 Worker 建立 Paddle customer portal session，用新分頁打開（取消訂閱、更新付款方式、收據）。失敗回 false。 */
 export async function managePlan(session: HostedSession): Promise<boolean> {
   const result = await hostedAccount.portal(session.token);
-  if (result.ok) void chrome.tabs.create({ url: result.url });
+  if (result.ok) detach(chrome.tabs.create({ url: result.url }), '打開 customer portal');
   else console.error('打開 customer portal 失敗', result.message);
   return result.ok;
 }
@@ -143,7 +151,10 @@ export function usePaymentAction(): [failed: boolean, run: (action: () => Promis
   const [failed, setFailed] = useState(false);
   const run = (action: () => Promise<boolean>) => {
     setFailed(false);
-    void action().then((ok) => setFailed(!ok));
+    detach(
+      action().then((ok) => setFailed(!ok)),
+      '「訂閱」「管理訂閱」',
+    );
   };
   return [failed, run];
 }

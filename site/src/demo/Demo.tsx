@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { createOverlay, type Overlay } from '../../../src/content/overlay.ts';
 import logoSrc from '../../../src/icons/naruhodo-small.svg?url';
 import { DEFAULT_DISPLAY_SETTINGS, type DisplaySettings } from '../../../src/shared/display-settings.ts';
+import { detach } from '../../../src/shared/errors.ts';
 import type { LineRef } from '../../../src/shared/messages.ts';
 import { translatingLines } from '../../../src/shared/page-outlines.ts';
 import type { PageMode } from '../../../src/shared/page-mode.ts';
@@ -114,7 +115,10 @@ export function Demo({ copy }: { copy: DemoCopy }) {
     const img = image.current;
     const current = overlay.current;
     if (!view.overlay || !img || !current) return;
-    void img.decode().then(() => Promise.all(demoPages.map((page) => current.show(img, page.sub, page.text, page.pageHash))));
+    detach(
+      img.decode().then(() => Promise.all(demoPages.map((page) => current.show(img, page.sub, page.text, page.pageHash)))),
+      '展示：圖解碼好之後蓋上譯文',
+    );
   }, [view.running, view.overlay]);
 
   useEffect(() => overlay.current?.setPageMode(pageMode), [pageMode]);

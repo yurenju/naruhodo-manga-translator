@@ -6,7 +6,7 @@
 
 - **Lint 用 Oxlint 的 `--type-aware` 模式（`oxlint-tsgolint`）。** `npm run lint` 在 CI 的 `check` job 與 release workflow 都跑，有 error 就失敗。設定在 `.oxlintrc.json`：預設的 `correctness` 類別，加上四條錯誤處理規則：`no-floating-promises`、`no-misused-promises`、`only-throw-error`、`use-unknown-in-catch-callback-variable`。範圍是 `src/`、`worker/`、`scripts/`、`browser/`、`site/src/` 的 `.ts`／`.tsx`，測試檔也算（Playwright 測試裡漏寫 `await` 是 flaky 的常見原因）。
 - **每個檔案用離它最近的 `tsconfig.json` 判斷型別。** `worker/` 有自己的 tsconfig（Workers 的型別，沒有 DOM 與 chrome），根目錄的不含 `worker/`；tsgolint 會自己找，不必另外設定。
-- **`no-floating-promises` 先設 `ignoreVoid: true`。** 舊的 `void` 換成具名的 `detach`／`ignoreFailure` 之後改成 `false`。
+- **`no-floating-promises` 先設 `ignoreVoid: true`。** 舊的 `void` 換成具名的 `detach`／`ignoreFailure` 之後改成 `false`（#354 已改）。
 - **`correctness` 在 type-aware 下多出的型別規則，有兩條調過：** `no-misused-spread` 放行字串（`[...text]` 拆成 code point 是刻意的，日文不會被拆壞）；`unbound-method` 關掉（依賴注入的 deps 介面用 method 語法宣告、解構後呼叫，都沒用到 `this`）。其他照預設，個別刻意的寫法用 `oxlint-disable-next-line` 並寫理由。
 - **錯誤處理用自己的慣例，不引入 runtime 函式庫。** 慣例寫在 `CODING_STANDARDS.md`，helper 在 `src/shared/errors.ts`。
 - **錯誤不回報給 Worker。** 非預期的錯誤只進 `console.error`（`chrome://extensions` 的錯誤頁）與 debug build 的 trace。
