@@ -45,7 +45,7 @@
     // 寄件網域用子網域：寄信的信譽跟主網域分開（Resend 的建議）
     "MAIL_FROM": "Naruhodo <noreply@mail.naruhodo.page>"
   },
-  "define": { "__FAKE_ANTHROPIC__": "false", "__FAKE_PADDLE__": "false" },
+  "define": { "__FAKE_ANTHROPIC__": "false", "__FAKE_PADDLE__": "false", "__DEBUG__": "false" },
   "env": {
     "dev": {
       "vars": {
@@ -65,7 +65,7 @@
         { "name": "VERIFY_CODE_BY_EMAIL", "namespace_id": "1004", "simple": { "limit": 20, "period": 60 } },
         { "name": "SERIES_GUESS_BY_ACCOUNT", "namespace_id": "1005", "simple": { "limit": 10, "period": 60 } }
       ],
-      "define": { "__FAKE_ANTHROPIC__": "false", "__FAKE_PADDLE__": "false" }
+      "define": { "__FAKE_ANTHROPIC__": "false", "__FAKE_PADDLE__": "false", "__DEBUG__": "false" }
     },
     "test": {
       "vars": {
@@ -86,7 +86,7 @@
         { "name": "VERIFY_CODE_BY_EMAIL", "namespace_id": "1004", "simple": { "limit": 20, "period": 60 } },
         { "name": "SERIES_GUESS_BY_ACCOUNT", "namespace_id": "1005", "simple": { "limit": 10, "period": 60 } }
       ],
-      "define": { "__FAKE_ANTHROPIC__": "true", "__FAKE_PADDLE__": "true" }
+      "define": { "__FAKE_ANTHROPIC__": "true", "__FAKE_PADDLE__": "true", "__DEBUG__": "false" }
     }
   }
 }
