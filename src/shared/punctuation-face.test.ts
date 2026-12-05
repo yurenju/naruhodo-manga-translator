@@ -8,7 +8,7 @@ const SIDE_PANEL_CSS = readFileSync(new URL('../ui/side-panel.css', import.meta.
 describe('譯文的標點字型', () => {
   it('涵蓋微軟正黑體會偏掉的標點：。，、；：．！？…‥ 與破折號 ―', () => {
     const covered = new Set(PUNCTUATION_UNICODE_RANGE.split(', ').map((u) => String.fromCodePoint(parseInt(u.slice(2), 16))));
-    expect([...'。，、；：．！？…‥―'].filter((c) => !covered.has(c))).toEqual([]);
+    expect(Array.from('。，、；：．！？…‥―').filter((c) => !covered.has(c))).toEqual([]);
   });
 
   it('side panel 的譯文排第一個用它（CSS 裡的名稱跟程式載入的一樣）', () => {

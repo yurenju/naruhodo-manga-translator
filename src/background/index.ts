@@ -408,7 +408,7 @@ const quotaIndicatorSync = createQuotaIndicatorSync({
   async show({ quotaLine, menuTitle, lowQuota }) {
     actionTitles.quota(quotaLine);
     // 選單還沒建好（SW 剛啟動）時會失敗：建好之後會再更新一次
-    chrome.contextMenus.update(ACCOUNT_MENU_ID, { title: menuTitle }, () => void chrome.runtime.lastError);
+    chrome.contextMenus.update(ACCOUNT_MENU_ID, { title: menuTitle }, () => chrome.runtime.lastError);
     await pageStatus.quotaChanged(lowQuota);
   },
 });
@@ -815,7 +815,7 @@ function syncMenuChecks(): void {
   // 選單還沒建好：建的時候用的就是最新的 menuState
   if (!menusCreated) return;
   for (const { id, checked } of actionMenuChecks(menuState)) {
-    chrome.contextMenus.update(id, { checked }, () => void chrome.runtime.lastError);
+    chrome.contextMenus.update(id, { checked }, () => chrome.runtime.lastError);
     recordMenuCheck(id, checked);
   }
 }
@@ -833,7 +833,7 @@ const createMenus = () =>
   chrome.contextMenus.removeAll(() => {
     // 「帳號與訂閱」不管有沒有登入、用哪一種翻譯方式都在：帳號的事都到這一頁（#213）
     for (const item of actionMenuItems(quotaIndicator(undefined).menuTitle, menuState)) {
-      chrome.contextMenus.create(item, () => void chrome.runtime.lastError);
+      chrome.contextMenus.create(item, () => chrome.runtime.lastError);
       recordMenuCheck(String(item.id), item.checked);
     }
     menusCreated = true;
@@ -961,14 +961,15 @@ chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {
 });
 
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
+  // 回應靠 sendResponse、listener 要同步回傳 true，所以不能 await：還沒接 reject 的先標 void，之後換成 detach（#348）
   // __E2E__、__DEBUG__ 是 build 時的常數，正式 build 裡這段會被整段移除。
   // debug build 也有：npm run debug:activate 不靠點圖示啟動（#112）。
   if ((__E2E__ || __DEBUG__) && message.type === 'test:activate') {
-    activation.activate(message.tabId).then(() => sendResponse());
+    void activation.activate(message.tabId).then(() => sendResponse());
     return true;
   }
   if ((__E2E__ || __DEBUG__) && message.type === 'test:stop') {
-    activation.stop(message.tabId).then(() => sendResponse());
+    void activation.stop(message.tabId).then(() => sendResponse());
     return true;
   }
   switch (message.type) {
@@ -1011,7 +1012,7 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
         .finally(() => sendResponse());
       return true;
     case 'panel:getStatus':
-      activation.isActive(message.tabId).then((active) => sendResponse({ active } satisfies StatusResponse));
+      void activation.isActive(message.tabId).then((active) => sendResponse({ active } satisfies StatusResponse));
       return true;
     case 'content:pageTurn': {
       const tabId = sender.tab?.id;
@@ -1039,39 +1040,39 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       void transcriber.translate(message.tabId, message.pageHash).finally(() => sendResponse());
       return true;
     case 'panel:getNotes':
-      notesResponse(message.tabId).then(sendResponse);
+      void notesResponse(message.tabId).then(sendResponse);
       return true;
     case 'panel:editNote': {
       const { 原文, fields } = message;
-      changeNotes(message.tabId, 'panel:editNote', { 原文, fields }, (notes) => ({ ...notes, entries: editEntry(notes.entries, 原文, fields) })).then(() =>
+      void changeNotes(message.tabId, 'panel:editNote', { 原文, fields }, (notes) => ({ ...notes, entries: editEntry(notes.entries, 原文, fields) })).then(() =>
         sendResponse(),
       );
       return true;
     }
     case 'panel:deleteNote': {
       const { 原文, exclude } = message;
-      changeNotes(message.tabId, 'panel:deleteNote', { 原文, exclude }, (notes) => deleteEntry(notes, 原文, { exclude })).then(() => sendResponse());
+      void changeNotes(message.tabId, 'panel:deleteNote', { 原文, exclude }, (notes) => deleteEntry(notes, 原文, { exclude })).then(() => sendResponse());
       return true;
     }
     case 'panel:restoreExcluded': {
       const { 原文 } = message;
-      changeNotes(message.tabId, 'panel:restoreExcluded', { 原文 }, (notes) => restoreExcluded(notes, 原文)).then(() => sendResponse());
+      void changeNotes(message.tabId, 'panel:restoreExcluded', { 原文 }, (notes) => restoreExcluded(notes, 原文)).then(() => sendResponse());
       return true;
     }
     case 'panel:deleteSeries':
-      deleteSeries(message.tabId).then(() => sendResponse());
+      void deleteSeries(message.tabId).then(() => sendResponse());
       return true;
     case 'panel:acceptSuggestion':
     case 'panel:ignoreSuggestion': {
       const { suggestion } = message;
       const apply = message.type === 'panel:acceptSuggestion' ? acceptSuggestion : ignoreSuggestion;
       const { 原文, 建議譯文 } = suggestion;
-      changeNotes(message.tabId, message.type, { 原文, 建議譯文 }, (notes) => apply(notes, suggestion)).then(() => sendResponse());
+      void changeNotes(message.tabId, message.type, { 原文, 建議譯文 }, (notes) => apply(notes, suggestion)).then(() => sendResponse());
       return true;
     }
     case 'panel:clearCache':
       // 畫面上已經顯示的頁不動；之後翻回來就重新翻譯
-      activation
+      void activation
         .getSeriesId(message.tabId)
         .then(async (seriesId) => {
           if (seriesId === undefined) return;
@@ -1081,7 +1082,7 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
         .then(() => sendResponse());
       return true;
     case 'panel:export':
-      backup
+      void backup
         .exportAll()
         .then((file) => {
           // 筆數就夠核對；檔案內容（含真實頁面的原文、譯文）不進 trace
@@ -1092,7 +1093,7 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
         .then(sendResponse);
       return true;
     case 'panel:import':
-      backup
+      void backup
         .importAll(message.data)
         .then((seriesIds): ImportResponse => {
           for (const seriesId of seriesIds) notifyPanel({ type: 'notes:changed', seriesId });
@@ -1106,35 +1107,35 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
         .then(sendResponse);
       return true;
     case 'panel:testConnection':
-      ensureOffscreenDocument()
+      void ensureOffscreenDocument()
         .then(() => chrome.runtime.sendMessage<Message, TestConnectionResponse>({ type: 'offscreen:testConnection' }))
         .catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }) satisfies TestConnectionResponse)
         .then(sendResponse);
       return true;
     case 'panel:getSeries':
-      seriesResponse(message.tabId).then(sendResponse);
+      void seriesResponse(message.tabId).then(sendResponse);
       return true;
     case 'panel:selectSeries': {
       const { seriesId } = message;
-      switchSeries(message.tabId, 'panel:selectSeries', (url, _current, originalTitle) => seriesCatalog.select(seriesId, url, originalTitle).then(() => seriesId)).then(
+      void switchSeries(message.tabId, 'panel:selectSeries', (url, _current, originalTitle) => seriesCatalog.select(seriesId, url, originalTitle).then(() => seriesId)).then(
         () => sendResponse(),
       );
       return true;
     }
     case 'panel:confirmSeries':
       // 「是」（#186）：Series 不變，只是確認；不重新擷取
-      updateSeries(message.tabId, 'panel:confirmSeries', (url, current) => seriesCatalog.confirm(current, url).then(() => current)).then(() => sendResponse());
+      void updateSeries(message.tabId, 'panel:confirmSeries', (url, current) => seriesCatalog.confirm(current, url).then(() => current)).then(() => sendResponse());
       return true;
     case 'panel:createSeries': {
       const { name } = message;
-      switchSeries(message.tabId, 'panel:createSeries', async (url, _current, originalTitle) => (await seriesCatalog.create(name, url, originalTitle)).id).then(() =>
+      void switchSeries(message.tabId, 'panel:createSeries', async (url, _current, originalTitle) => (await seriesCatalog.create(name, url, originalTitle)).id).then(() =>
         sendResponse(),
       );
       return true;
     }
     case 'panel:renameSeries': {
       const { name } = message;
-      updateSeries(message.tabId, 'panel:renameSeries', (url, current) => seriesCatalog.rename(current, name, url).then(() => current)).then(() =>
+      void updateSeries(message.tabId, 'panel:renameSeries', (url, current) => seriesCatalog.rename(current, name, url).then(() => current)).then(() =>
         sendResponse(),
       );
       return true;
@@ -1142,20 +1143,20 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
     case 'panel:mergeSeries': {
       const { targetId } = message;
       // 來源不是 Provisional Series（或目標不在）時 merge 不動，這個 tab 留在原本的 Series
-      updateSeries(message.tabId, 'panel:mergeSeries', async (url, current) => ((await seriesCatalog.merge(current, targetId, url)) ? targetId : current)).then(
+      void updateSeries(message.tabId, 'panel:mergeSeries', async (url, current) => ((await seriesCatalog.merge(current, targetId, url)) ? targetId : current)).then(
         () => sendResponse(),
       );
       return true;
     }
     case 'panel:scan':
-      activation.isActive(message.tabId).then((active) => {
+      void activation.isActive(message.tabId).then((active) => {
         if (active) scan(message.tabId);
         sendResponse();
       });
       return true;
     case 'panel:retranslate':
       // 忘掉畫面上的頁再重新擷取：那次擷取到的頁重跑 OCR、不查快取，所以一定要藏覆蓋層（不然 OCR 讀到自己的譯文）
-      activation.isActive(message.tabId).then((active) => {
+      void activation.isActive(message.tabId).then((active) => {
         if (active) {
           trace('panel:retranslate', { tabId: message.tabId });
           transcriber.retranslate(message.tabId);

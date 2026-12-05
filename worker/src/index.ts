@@ -448,6 +448,7 @@ async function withinBodyLimit(request: Request): Promise<Request | undefined> {
   if (request.method !== 'POST') return request;
   if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return undefined;
   const body = await request.arrayBuffer();
+  // oxlint-disable-next-line no-invalid-fetch-options -- 上面已經確定 method 是 POST
   return body.byteLength > MAX_BODY_BYTES ? undefined : new Request(request, { body });
 }
 

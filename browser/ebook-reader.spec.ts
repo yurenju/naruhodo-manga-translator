@@ -64,13 +64,16 @@ function balloonOnScreen(id: string, bbox: GtText['bbox'], img: ReaderOverlay['i
 /** 要原地覆蓋的種類（其他是 Loose Text，不覆蓋）。 */
 const OVERLAY_KINDS = new Set<GtText['kind']>(['balloon', 'thought', 'narration']);
 
+/** 依數字排 Page（不給比較函式的 sort 會照字串排，10 排在 9 前面）；沒有 Page 的排最前。 */
+const byPage = (a: number | null, b: number | null) => (a ?? -1) - (b ?? -1);
+
 /** 這張合成頁有要覆蓋的句子的 Page（p08 的右頁只有狀聲詞與框外文字，沒有東西可蓋）。 */
-const overlayPages = (id: string) => [...new Set(readGroundTruth(id).texts.filter((t) => OVERLAY_KINDS.has(t.kind)).map((t) => t.page))].sort();
+const overlayPages = (id: string) => [...new Set(readGroundTruth(id).texts.filter((t) => OVERLAY_KINDS.has(t.kind)).map((t) => t.page))].sort(byPage);
 
 /** 有東西可蓋的每一頁都至少有一句譯文蓋上了。 */
 async function waitForOverlay(page: Page, id: string): Promise<void> {
   await expect
-    .poll(async () => [...new Set((await overlaidTexts(page, id)).map((t) => t.gt.page))].sort())
+    .poll(async () => [...new Set((await overlaidTexts(page, id)).map((t) => t.gt.page))].sort(byPage))
     .toEqual(overlayPages(id));
 }
 
@@ -86,7 +89,7 @@ async function expectAligned(page: Page, id: string, label: string): Promise<voi
     expect.soft(rect.y + rect.height, `${where} 下`).toBeLessThanOrEqual(balloon.y + balloon.height + TOLERANCE);
   }
   console.log(`${label}：${texts.length} 個譯文對到 ${id} 的 ground truth`);
-  expect([...new Set(texts.map((t) => t.gt.page))].sort(), label).toEqual(overlayPages(id));
+  expect([...new Set(texts.map((t) => t.gt.page))].sort(byPage), label).toEqual(overlayPages(id));
 }
 
 async function turnTo(page: Page, key: 'ArrowLeft' | 'ArrowRight', index: number): Promise<void> {

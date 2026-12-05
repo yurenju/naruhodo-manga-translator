@@ -20,6 +20,6 @@ describe('formatTrace／parseTrace', () => {
     const record = parseTrace(formatTrace('offscreen', 'translate:error', { error }, 0));
 
     expect(record?.data).toMatchObject({ error: { message: 'boom' } });
-    expect((record?.data as { error: { stack: string } }).error.stack).toContain('boom');
+    expect((record?.data as { error: { stack: string } } | undefined)?.error.stack).toContain('boom');
   });
 });

@@ -581,7 +581,8 @@ chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) =
     return true;
   }
   if (message.type === 'offscreen:testConnection') {
-    testConnection().then(sendResponse);
+    // 回應靠 sendResponse、listener 要同步回傳 true，所以不能 await；之後換成 detach（#348）
+    void testConnection().then(sendResponse);
     return true;
   }
   return false;

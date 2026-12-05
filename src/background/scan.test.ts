@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FrameMark, FrameVerdict } from '../shared/frame-mark.ts';
 import type { PageCandidate, PageThumb } from '../shared/messages.ts';
-import { CAPTURE_INTERVAL_MS, createScanner, RETRY_DELAYS_MS, type ScannerDeps } from './scan.ts';
+import { CAPTURE_INTERVAL_MS, createScanner, type ScannerDeps } from './scan.ts';
 
 const VIEWPORT = { width: 1280, height: 720 };
 const P1: PageCandidate = { anchorId: 'a1', rect: { x: 425, y: 57, width: 430, height: 625 } };

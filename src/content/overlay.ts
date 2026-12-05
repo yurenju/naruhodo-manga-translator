@@ -406,7 +406,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       const entry = record.attributeName === 'src' ? entries.get(record.target as HTMLElement) : undefined;
       if (!entry) continue;
       // 外圈也是上一頁的
-      for (const key of [...(entry.outlines?.items.keys() ?? [])]) dropOutline(entry, key);
+      for (const key of Array.from(entry.outlines?.items.keys() ?? [])) dropOutline(entry, key);
       if (entry.layers.size > 0) removeLayers(entry, 'anchor 的 src 換了');
     }
     for (const entry of entries.values()) {
@@ -588,7 +588,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       }
     }
     for (const entry of entries.values()) {
-      for (const [key, outline] of [...(entry.outlines?.items ?? [])]) {
+      for (const [key, outline] of Array.from(entry.outlines?.items ?? [])) {
         if (wanted.get(entry)?.has(key) || outline.leaving) continue;
         if (outline.state === 'waiting') dropOutline(entry, key);
         else outline.retire ??= setTimeout(() => dropOutline(entry, key), OUTLINE_RETIRE_MS);
@@ -737,7 +737,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       return { kind, line, regions, erase, box, inner, vertical, originalLines };
     });
     // 擦除小圖解碼完才放上去：之後會截「帶覆蓋層的樣子」，還沒解碼的圖會露出原文
-    await Promise.all(items.map(({ erase }) => (erase instanceof HTMLImageElement ? erase.decode().catch(() => {}) : undefined)));
+    await Promise.all(items.map(({ erase }) => (erase instanceof HTMLImageElement ? erase.decode().catch(() => {}) : Promise.resolve())));
     if (stopped) return;
     // 擦除底色全部在譯文之前：偵測框重疊時，後一段的底色才不會蓋掉前一段的譯文
     element.append(...items.map((item) => item.erase), ...items.map((item) => item.box), highlight, tip, orderBadge);
@@ -1155,7 +1155,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     hovered = undefined;
     panelHighlight = undefined;
     for (const entry of entries.values()) {
-      for (const key of [...(entry.outlines?.items.keys() ?? [])]) dropOutline(entry, key);
+      for (const key of Array.from(entry.outlines?.items.keys() ?? [])) dropOutline(entry, key);
       entry.host.remove();
     }
     entries.clear();

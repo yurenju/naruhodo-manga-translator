@@ -1,0 +1,23 @@
+{
+  // 規則與理由見 docs/adr/0017-oxlint-type-aware-and-own-error-conventions.md
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    // ignoreVoid 第一階段先放行 `void x()`；舊的 void 換成 detach／ignoreFailure 後改成 false
+    "typescript/no-floating-promises": ["error", { "ignoreVoid": true }],
+    "typescript/no-misused-promises": "error",
+    "typescript/only-throw-error": "error",
+    "typescript/use-unknown-in-catch-callback-variable": "error",
+    // correctness 類別在 --type-aware 下會多出幾條型別規則，下面兩條跟這個專案的寫法相衝：
+    // 把字串展開成一個個 code point（[...text]）是刻意的，日文不會被拆壞
+    "typescript/no-misused-spread": ["error", { "allow": ["string"] }],
+    // 依賴注入的 deps 介面用 method 語法宣告、再解構出來呼叫，這些函式都沒有用到 this
+    "typescript/unbound-method": "off",
+    // 用解構拿掉某個欄位（{ kind: _, ...rest }）是慣用寫法
+    "eslint/no-unused-vars": ["error", { "ignoreRestSiblings": true }]
+  },
+  // 只 lint .ts／.tsx；.astro 不 lint
+  "ignorePatterns": ["**/*.astro"]
+}

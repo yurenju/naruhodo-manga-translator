@@ -10,8 +10,8 @@ export function eraseLuminance({ gray, width, height }: GrayImage, box: { x: num
   const top = Math.max(0, Math.floor(box.y));
   const right = Math.min(width, Math.ceil(box.x + box.w));
   const bottom = Math.min(height, Math.ceil(box.y + box.h));
-  const counts = new Array<number>(16).fill(0);
-  const sums = new Array<number>(16).fill(0);
+  const counts = Array.from({ length: 16 }, () => 0);
+  const sums = Array.from({ length: 16 }, () => 0);
   for (let y = top; y < bottom; y++) {
     for (let x = left; x < right; x++) {
       const v = gray[y * width + x]!;

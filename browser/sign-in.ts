@@ -51,8 +51,8 @@ async function clickAndClose(page: Page, name: string): Promise<void> {
   await page
     .getByRole('button', { name })
     .click()
-    .catch((error: Error) => {
-      if (!error.message.includes('has been closed')) throw error;
+    .catch((error: unknown) => {
+      if (!(error instanceof Error && error.message.includes('has been closed'))) throw error;
     });
   await closed;
 }
