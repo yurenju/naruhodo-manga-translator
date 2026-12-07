@@ -15,7 +15,7 @@
  * 在頁面裡執行程式用 npm run debug:eval -- page --url <urlPart> -e "<運算式>"。
  */
 import { writeFileSync } from 'node:fs';
-import { connectCdp, type Cdp } from '../../../../scripts/debug-chrome.ts';
+import { connectCdp, type Cdp } from '../../../../scripts/debug-cdp.ts';
 
 const PORT = 9222;
 const KEY_CODES: Record<string, number> = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Space: 32, PageDown: 34 };

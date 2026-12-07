@@ -16,6 +16,7 @@
     "debug:panel": "node scripts/debug-drive.ts panel",
     "debug:activate": "node scripts/debug-drive.ts activate",
     "debug:find": "node scripts/debug-find.ts",
+    "debug:drive": "node scripts/debug-drive.ts",
     "site:dev": "astro dev --root site",
     "site:build": "astro build --root site",
     "site:preview": "astro preview --root site",

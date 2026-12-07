@@ -12,9 +12,10 @@
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { connectCdp, DEBUG_DIR, isListening } from './debug-chrome.ts';
+import { connectCdp, isListening } from './debug-cdp.ts';
+import { DEBUG_DIR } from './debug-chrome.ts';
 import { latestCrop, latestSession, matchPages, type SessionRecord } from './debug-session.ts';
-import { candidateTargets, type TargetInfo } from './debug-targets.ts';
+import { candidateTargets, KEY_CODES, type TargetInfo } from './debug-targets.ts';
 
 const DEFAULT_PORT = 9222;
 const DEFAULT_MAX_TURNS = 100;
@@ -24,7 +25,6 @@ const CROP_WAIT_MS = 8000;
 const SETTLE_MS = 700;
 /** 連續這麼多次按鍵後畫面上的頁都沒變，就當成翻到頭了（或按鍵沒送到閱讀器）。 */
 const MAX_UNCHANGED = 3;
-const KEY_CODES: Record<string, number> = { ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, PageUp: 33, PageDown: 34, ' ': 32 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

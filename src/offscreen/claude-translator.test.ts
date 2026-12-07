@@ -98,6 +98,22 @@ describe('Claude 翻譯：request', () => {
     expect(body).not.toHaveProperty('stream');
   });
 
+  it('給了 endpoint（debug build 經 API gateway）：送到那個網址，多帶它的 header，其他 header 照舊', async () => {
+    const endpoint = { url: 'https://gateway.example/v1/acct/gw/anthropic/v1/messages', headers: { 'cf-aig-authorization': 'Bearer gw-token' } };
+    const { translator, calls } = setup([ok], { endpoint });
+
+    await translator.translatePage(input);
+
+    expect(calls[0]!.url).toBe('https://gateway.example/v1/acct/gw/anthropic/v1/messages');
+    expect(calls[0]!.init.headers).toEqual({
+      'content-type': 'application/json',
+      'x-api-key': 'sk-ant-test-1234',
+      'anthropic-version': '2026-10-21',
+      'anthropic-dangerous-direct-browser-access': 'true',
+      'cf-aig-authorization': 'Bearer gw-token',
+    });
+  });
+
   it('system 分兩段、各標 cache_control：固定的指示在前、Series Notes 在後；這頁的原文（依閱讀順序、只帶 id）放在 user message', async () => {
     const { translator, calls } = setup([ok]);
 

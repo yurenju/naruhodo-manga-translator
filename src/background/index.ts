@@ -1,6 +1,6 @@
 import { CLAUDE_MODEL, COMPATIBLE_PROMPT_VERSIONS, PROMPT_VERSION } from '../shared/claude-request.ts';
 import { indexedDbApiKeyStore } from '../shared/api-key-store.ts';
-import { hasDataConsent, watchDataConsent } from '../shared/data-consent.ts';
+import { grantDataConsent, hasDataConsent, watchDataConsent } from '../shared/data-consent.ts';
 import { FAKE_VERSION } from '../shared/fake-translator.ts';
 import { clearHostedSession, HOSTED_API_URL, hostedSessionToken } from '../shared/hosted-session.ts';
 import type {
@@ -365,6 +365,20 @@ async function handleInstalled(reason: `${chrome.runtime.OnInstalledReason}`): P
 }
 
 if (!__E2E__) detach(installed.then(handleInstalled), '處理安裝與更新');
+
+/**
+ * debug build 的 test:provision（#369，scripts/debug-provision.ts）：用跟讀者在 onboarding 選自備金鑰一樣的 save 函式，
+ * 一次寫好翻譯模式、目前版本的同意、onboarding 完成（不顯示內建翻譯提示）與 key。
+ */
+async function provisionOwnKey(apiKey: string): Promise<void> {
+  await Promise.all([
+    saveTranslationMode('ownKey'),
+    grantDataConsent('ownKey'),
+    saveInstallState({ onboarding: 'done', hostedHint: false }),
+    apiKeys.set(apiKey),
+  ]);
+  trace('provisioned', { translationMode: 'ownKey' });
+}
 
 /**
  * 蓋在 Page 上的狀態與圖示 badge（#185）：沒開 side panel 的讀者也看得到翻譯中、模型下載中、出問題。
@@ -981,6 +995,10 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
   // debug build 也有：npm run debug:activate 不靠點圖示啟動（#112）。
   if ((__E2E__ || __DEBUG__) && message.type === 'test:activate') {
     detach(activation.activate(message.tabId).then(() => sendResponse()), '測試入口：啟動並回應');
+    return true;
+  }
+  if (__DEBUG__ && message.type === 'test:provision') {
+    detach(provisionOwnKey(message.apiKey).then(() => sendResponse()), '測試入口：寫好自備金鑰的設定並回應');
     return true;
   }
   if ((__E2E__ || __DEBUG__) && message.type === 'test:stop') {

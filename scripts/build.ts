@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 import { buildManifest } from '../src/manifest.ts';
+import type { ClaudeEndpoint } from '../src/offscreen/claude-translator.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -108,12 +109,15 @@ export async function build({
   debug = false,
   outDir,
   workerPort = E2E_WORKER_PORTS.first,
+  anthropicEndpoint,
 }: {
   e2e: boolean;
   debug?: boolean;
   outDir: string;
   /** 只有 e2e build 用到 */
   workerPort?: number;
+  /** 只有 debug build 用到：翻譯改送到這裡（例如 API gateway，scripts/debug-provision.ts）；其他 build 一律直接打 api.anthropic.com。 */
+  anthropicEndpoint?: ClaudeEndpoint;
 }): Promise<void> {
   // 只清空內容、不刪資料夾本身：debug Chrome 載入的就是這個資料夾，整個刪掉再建，
   // 重新載入時 Chrome 曾回報「File path cannot be resolved」並卡在停用（#27 除錯）
@@ -129,6 +133,7 @@ export async function build({
       __E2E__: String(e2e),
       __DEBUG__: String(debug),
       __HOSTED_API_URL__: JSON.stringify(hostedApiUrl({ e2e, debug, workerPort })),
+      __ANTHROPIC_ENDPOINT__: JSON.stringify((debug && anthropicEndpoint) || null),
     },
     jsx: 'automatic',
     jsxImportSource: 'preact',

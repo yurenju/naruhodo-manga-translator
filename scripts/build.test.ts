@@ -8,14 +8,17 @@ let prodDir: string;
 let e2eDir: string;
 let debugDir: string;
 
+/** debug build 才用：翻譯改經 API gateway（scripts/debug-provision.ts 的 anthropicEndpoint）。prod build 也給，證明會被忽略。 */
+const ENDPOINT = { url: 'https://gateway.example/anthropic/v1/messages', headers: { 'cf-aig-authorization': 'Bearer gw-token' } };
+
 beforeAll(async () => {
   prodDir = await mkdtemp(join(tmpdir(), 'manga-prod-'));
   e2eDir = await mkdtemp(join(tmpdir(), 'manga-e2e-'));
   debugDir = await mkdtemp(join(tmpdir(), 'manga-debug-'));
   await Promise.all([
-    build({ e2e: false, outDir: prodDir }),
+    build({ e2e: false, outDir: prodDir, anthropicEndpoint: ENDPOINT }),
     build({ e2e: true, outDir: e2eDir }),
-    build({ e2e: false, debug: true, outDir: debugDir }),
+    build({ e2e: false, debug: true, outDir: debugDir, anthropicEndpoint: ENDPOINT }),
   ]);
 }, 30_000);
 
@@ -197,6 +200,20 @@ describe('debug build', () => {
 
   it('Hosted Translation 連開發者自己跑的 `npm run worker:dev`（port 8787）', async () => {
     expect(await readText(debugDir, 'background.js')).toContain('"http://localhost:8787"');
+  });
+
+  it('有 test:provision：不靠點擊寫好自備金鑰的設定（#369）；正式版沒有', async () => {
+    expect(await readText(debugDir, 'background.js')).toContain('test:provision');
+    expect(await readText(prodDir, 'background.js')).not.toContain('test:provision');
+  });
+
+  it('給了 anthropicEndpoint：翻譯送到那裡、帶它的 header；正式版不理它', async () => {
+    const [debug, prod] = await Promise.all([readText(debugDir, 'offscreen.js'), readText(prodDir, 'offscreen.js')]);
+
+    expect(debug).toContain(ENDPOINT.url);
+    expect(debug).toContain('Bearer gw-token');
+    expect(prod).not.toContain(ENDPOINT.url);
+    expect(prod).not.toContain('gw-token');
   });
 });
 
