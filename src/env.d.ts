@@ -4,6 +4,8 @@ declare const __E2E__: boolean;
 declare const __DEBUG__: boolean;
 /** Hosted Translation 的 Worker 網址（scripts/build.ts 的 hostedApiUrl）。 */
 declare const __HOSTED_API_URL__: string;
+/** debug build 才可能有：翻譯改送到這裡（scripts/build.ts 的 anthropicEndpoint）；null＝直接打 api.anthropic.com。 */
+declare const __ANTHROPIC_ENDPOINT__: import('./offscreen/claude-translator.ts').ClaudeEndpoint | null;
 
 /** esbuild 用 text loader 把 .css 打包成字串（design tokens 放進覆蓋層的 shadow DOM，src/content/overlay.ts）。 */
 declare module '*.css' {

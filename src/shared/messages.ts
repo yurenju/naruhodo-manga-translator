@@ -151,7 +151,12 @@ export type Message =
   /** e2e build 才有：等同點外掛圖示（spec #27 第 12 節）。 */
   | { type: 'test:activate'; tabId: number }
   /** e2e build 才有：等同已啟動時再點一次外掛圖示（停止），但不關 side panel（測試的 panel 是獨立視窗）。 */
-  | { type: 'test:stop'; tabId: number };
+  | { type: 'test:stop'; tabId: number }
+  /**
+   * debug build 才有（#369）：不靠點擊把外掛設定成「用這把 key 自備金鑰翻譯」：翻譯模式、同意、onboarding 完成、存 key。
+   * 要在 test:activate 之前送，否則啟動時「猜作品名」那一步會因為還不能翻譯而跳過。
+   */
+  | { type: 'test:provision'; apiKey: string };
 
 /**
  * side panel 接到 content script 的 port 名稱（U10）：接著＝這個分頁的側邊欄開著。側邊欄關掉、文件卸載時 port 自動斷，

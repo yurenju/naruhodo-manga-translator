@@ -61,6 +61,21 @@ export function buildExpression(code: string, context: Context): string {
   return `(async () => {\n${prelude}return (\n${body}\n);\n})()`;
 }
 
+/** CDP Input.dispatchKeyEvent 要的 windowsVirtualKeyCode：debug:find 翻頁、debug:drive key 用得到的鍵。 */
+export const KEY_CODES: Readonly<Record<string, number>> = {
+  ArrowLeft: 37,
+  ArrowRight: 39,
+  ArrowUp: 38,
+  ArrowDown: 40,
+  PageUp: 33,
+  PageDown: 34,
+  Home: 36,
+  End: 35,
+  Enter: 13,
+  Escape: 27,
+  ' ': 32,
+};
+
 /** chrome.tabs.query 的一筆，只留挑分頁要用的欄位（debug build 有 <all_urls>，看得到 url）。 */
 export interface ChromeTab {
   id: number;

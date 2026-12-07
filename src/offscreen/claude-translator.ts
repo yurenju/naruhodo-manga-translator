@@ -30,8 +30,18 @@ const API_VERSION = '2026-10-21';
 /** spec 第 3.4 節：429 最多重試 3 次。529／5xx 同樣處理。 */
 const MAX_RETRIES = 3;
 
+/**
+ * 換掉 Messages API 的位置（只有 debug build 會給，scripts/debug-provision.ts 的 anthropicEndpoint）：例如經 API gateway 轉送，
+ * url 是完整的 /v1/messages 網址，headers 是 gateway 自己要的驗證。沒給就直接打 api.anthropic.com。
+ */
+export interface ClaudeEndpoint {
+  url: string;
+  headers: Record<string, string>;
+}
+
 export interface ClaudeDeps {
   apiKey: string;
+  endpoint?: ClaudeEndpoint;
   fetch(url: string, init: RequestInit): Promise<Response>;
   /** 重試前等待；signal 中止時應該 reject。 */
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
@@ -51,9 +61,9 @@ const HEADERS = (apiKey: string) => ({
  */
 export async function postMessages(deps: ClaudeDeps, body: unknown, signal?: AbortSignal): Promise<ApiResponse> {
   for (let attempt = 0; ; attempt++) {
-    const response = await deps.fetch(API_URL, {
+    const response = await deps.fetch(deps.endpoint?.url ?? API_URL, {
       method: 'POST',
-      headers: HEADERS(deps.apiKey),
+      headers: { ...HEADERS(deps.apiKey), ...deps.endpoint?.headers },
       body: JSON.stringify(body),
       signal,
     });
