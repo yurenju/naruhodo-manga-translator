@@ -10,16 +10,21 @@ So the debug build sends translation requests to a Cloudflare AI Gateway on `gat
 
 ## On the host
 
-1. **Custom secrets**, scoped to the sandbox, bound to `gateway.ai.cloudflare.com`, values resolved from 1Password on the host with `--ref` (`sbx secret set-custom --help` for the exact flags):
+1. **Custom secrets**, scoped to the sandbox, bound to `gateway.ai.cloudflare.com`, values resolved from 1Password on the host with `--ref` and cached for an hour with `--refresh 1h`:
 
    | Sandbox variable | Header | Value |
    | --- | --- | --- |
    | `NARUHODO_ANTHROPIC_KEY` | `x-api-key` | The Anthropic API key |
    | `NARUHODO_AIG_TOKEN` | `cf-aig-authorization` | An AI Gateway token with only the Run permission |
 
-   `--ref` resolves on demand: the first request after the sbx daemon or the computer restarts makes 1Password ask the host for approval. If nobody approves, `op read` times out and the request goes out with the placeholder: a 401 in the sandbox usually means this.
+   ```powershell
+   sbx secret set-custom --sandbox personal --host gateway.ai.cloudflare.com --env NARUHODO_ANTHROPIC_KEY --header x-api-key --ref "op://<vault>/<item>/<field>" --refresh 1h
+   sbx secret set-custom --sandbox personal --host gateway.ai.cloudflare.com --env NARUHODO_AIG_TOKEN --header cf-aig-authorization --ref "op://<vault>/<item>/<field>" --refresh 1h
+   ```
 
-   Measured in the sandbox (2026-12): the gateway's own log showed 1–6 s per Haiku request, while the sandbox waited 9–50 s for the first byte (TLS to the proxy took under 10 ms), and some requests failed with `401 invalid x-api-key`. So the proxy's secret resolution, not the model or the gateway, set the translation speed. When pages translate slowly or fail with 401 here, look at 1Password on the host first.
+   Never leave `--refresh` at its default, `on-demand`: that runs `op read` on the host for every request. With the 1Password desktop app integration one `op read` takes about 4 s even without an approval prompt, a request needs both secrets one after the other (about 8 s), concurrent requests queue behind each other, and after about 60 s the proxy gives up (daemon log: `secrets: failed to resolve custom secret` … `op read: context deadline exceeded`) and sends the placeholder, so the sandbox gets a 401. Measured on 2026-12-07 with `on-demand`: 9–50 s to the first byte while the gateway's log showed 1–2 s per request. With `--refresh 1h`: under 1.3 s, four concurrent requests included.
+
+   The first request after the cache expires (every hour, and after the sbx daemon or the computer restarts) still waits about 10 s for `op read`, and 1Password may ask the host for approval. The app approves per process, and the daemon starts a new `op` process each time, so the prompt can come back. If nobody approves, the request goes out with the placeholder: a 401 in the sandbox usually means this. After rotating a key, run the command again so the new value takes effect at once.
 
 2. **GitHub**: `sbx secret set github`, scoped to the sandbox.
 3. **Network policy** (`sbx policy allow network`, scoped to the sandbox): GitHub; `huggingface.co`, `**.hf.co` and `cdn-lfs.huggingface.co` (models, including the xethub CDN); `playwright.download.prss.microsoft.com` and `cdn.playwright.dev`; `archive.ubuntu.com` and `security.ubuntu.com` (for `--with-deps`); `nodejs.org`; `gateway.ai.cloudflare.com`; and the manga sites to test on with their image CDNs (keep their names on the host, [public-repo.md](public-repo.md)).
