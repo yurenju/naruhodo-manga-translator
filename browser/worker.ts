@@ -9,13 +9,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { E2E_WORKER_PORT_FILE } from '../scripts/build.ts';
+import { applyLocalMigrations, WORKER_CONFIG, WRANGLER } from '../scripts/local-d1.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const WRANGLER = join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
-const CONFIG = join(root, 'worker', 'wrangler.jsonc');
-const MIGRATIONS = join(root, 'worker', 'migrations');
 /** wrangler dev 冷啟動通常 3–5 秒（建 bundle、起 workerd）。 */
 const READY_TIMEOUT_MS = 30_000;
 
@@ -50,12 +46,8 @@ export async function startWorker({
   // build 挑完 port 到這裡之間被別人拿走了：重跑 npm run test:browser，build 會換一個空的
   if (await isUp()) throw new Error(`${WORKER_URL} 已經有東西在跑；重跑 npm run test:browser 會重新 build、換一個空的 port`);
   const persistTo = await mkdtemp(join(tmpdir(), 'naruhodo-d1-'));
-  const common = ['-c', CONFIG, '--env', env, '--persist-to', persistTo];
-  // 第一個 migration（#91）加進來之前沒有這個目錄，wrangler 會報錯
-  if (existsSync(MIGRATIONS)) {
-    const applied = spawnSync(process.execPath, [WRANGLER, 'd1', 'migrations', 'apply', 'DB', '--local', ...common], { encoding: 'utf8' });
-    if (applied.status !== 0) throw new Error(`D1 migrations 失敗：\n${applied.stdout}\n${applied.stderr}`);
-  }
+  const common = ['-c', WORKER_CONFIG, '--env', env, '--persist-to', persistTo];
+  applyLocalMigrations({ env, persistTo });
   // 一律給 --env-file：沒給的話 wrangler 會讀開發者殘留的 worker/.dev.vars（#175 起不再用它），裡面的值會蓋掉這裡要給的
   const vars = envFile ?? join(persistTo, '.dev.vars');
   if (!envFile) await writeFile(vars, '');

@@ -7,7 +7,8 @@
  * Paddle 的三個值由 --env-file 直接讀 ~/.config/naruhodo/paddle-sandbox.env（scripts/paddle-sandbox-wizard.sh 寫的）。
  * --env-file 指向不存在的檔案時 wrangler 會直接失敗，所以沒有那個檔案就不給；這時 wrangler 只要看到 worker/.dev.vars
  * 就只讀它、不看 env，key 會進不去，所以要求先刪掉它。
- * 其他參數原樣交給 wrangler dev，例如 `npm run worker:dev -- --port 8788`。
+ * 啟動前先對本機 D1 套用 migrations（#373）：新的 worktree 或清掉 worker/.wrangler 之後，資料庫裡還沒有表。
+ * 其他參數原樣交給 wrangler dev，例如 `npm run worker:dev -- --port 8788`；其中只有 --persist-to 也交給 migrations apply。
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -15,11 +16,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localWorkerGateway } from '../src/testing/gateway-forwarder.ts';
 import { gatewayProblem, readTestApiKey, TEST_API_KEY_ENV } from '../src/testing/test-api-key.ts';
+import { applyLocalMigrations, persistToDir, WORKER_CONFIG, WRANGLER } from './local-d1.ts';
 import { PADDLE_SANDBOX_ENV_FILE } from './paddle-tunnel.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const WRANGLER = join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
-const CONFIG = join(root, 'worker', 'wrangler.jsonc');
 
 const apiKey = readTestApiKey();
 if (!apiKey) {
@@ -41,7 +41,14 @@ if (!existsSync(PADDLE_SANDBOX_ENV_FILE)) {
   console.warn(`沒有 ${PADDLE_SANDBOX_ENV_FILE}：Paddle 相關端點不能用（scripts/paddle-sandbox-wizard.sh 會建立它）`);
   envFileArgs = [];
 }
-const args = [WRANGLER, 'dev', '-c', CONFIG, '--env', 'dev', ...envFileArgs, ...process.argv.slice(2)];
+try {
+  applyLocalMigrations({ env: 'dev', persistTo: persistToDir(process.argv.slice(2)) });
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
+console.log('本機 D1 migrations 已是最新');
+const args = [WRANGLER, 'dev', '-c', WORKER_CONFIG, '--env', 'dev', ...envFileArgs, ...process.argv.slice(2)];
 const gatewayForwarder = await localWorkerGateway(process.env);
 const child = spawn(process.execPath, args, { stdio: 'inherit', env: { ...process.env, CLAUDE_API_KEY: apiKey, ...gatewayForwarder.secrets } });
 child.on('exit', (code, signal) => void gatewayForwarder.close().then(() => process.exit(code ?? (signal ? 1 : 0))));
