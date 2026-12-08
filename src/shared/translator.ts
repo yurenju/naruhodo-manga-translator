@@ -3,6 +3,7 @@
  * e2e 用 FakeTranslator（spec 第 12 節）。LLM 只看文字，永遠不提供座標、不改閱讀順序（ADR 0001）。
  * 一頁分兩次呼叫（ADR 0005）：① translatePage 只回譯文；② proposeNotes 在背景整理 Series Notes。
  */
+import type { Result } from './failure.ts';
 import type { Orientation } from './page-text.ts';
 
 /** Series Notes 的一個條目（spec 第 4.2 節）。 */
@@ -155,11 +156,32 @@ export interface SeriesGuessOutput extends CallInfo {
   中文譯名: string;
 }
 
-export interface Translator {
+/** 一次已經計費的呼叫：用量（四種 token 都有）與模型。 */
+export type BilledCall = { usage: Required<Usage>; model: string };
+
+/**
+ * 這時不能翻（#370）：自備金鑰沒有 key、內建翻譯沒登入，或額度用完（三種 reason 同 Worker 402 的 HostedErrorReason）。
+ * 不是翻譯失敗：pipeline 跟沒有 Translator 時一樣只顯示原文與讀音，要設定、登入或額度的提示在 side panel。
+ */
+export type UnavailableReason = 'noApiKey' | 'signedOut' | 'freePagesExhausted' | 'freePagesPausedToday' | 'monthlyLimitReached';
+export type Unavailable = { kind: 'unavailable'; reason: UnavailableReason };
+
+/**
+ * Claude 回了答案、Anthropic 已經計費，但答案不能用：stop_reason 不是 end_turn（reason 是它的值），或不符合 schema（reason 是 'schema'）。
+ * 帶著這次呼叫的用量，Worker 把花掉的錢記進 log（#238）。message 給讀者看，不含 Claude 回答的任何文字。
+ */
+export type BilledFailure = { kind: 'billed'; message: string; reason: string; call: BilledCall };
+
+/** Translator 預期中的失敗（#370）。重試後仍失敗的 HTTP 錯誤、網路錯誤等非預期的錯誤照樣 throw。 */
+export type TranslatorFailure = Unavailable | BilledFailure;
+export type TranslatorResult<T, F extends TranslatorFailure = TranslatorFailure> = Result<T, F>;
+
+/** F 是這個實作會回的失敗：Claude 直連只有 BilledFailure，Hosted Translation 只有 Unavailable，FakeTranslator 沒有。 */
+export interface Translator<F extends TranslatorFailure = TranslatorFailure> {
   /** ①：只回譯文。 */
-  translatePage(input: TranslateInput, signal?: AbortSignal): Promise<TranslateOutput>;
+  translatePage(input: TranslateInput, signal?: AbortSignal): Promise<TranslatorResult<TranslateOutput, F>>;
   /** ②：只回 notes_changes；條目的譯名照抄這頁譯文裡用的。 */
-  proposeNotes(input: NotesInput, signal?: AbortSignal): Promise<NotesOutput>;
+  proposeNotes(input: NotesInput, signal?: AbortSignal): Promise<TranslatorResult<NotesOutput, F>>;
   /** 從頁面標題猜作品原名，自動歸類 Series（#186）。不算 Translated Page。 */
-  guessSeries(input: TitleSignals, signal?: AbortSignal): Promise<SeriesGuessOutput>;
+  guessSeries(input: TitleSignals, signal?: AbortSignal): Promise<TranslatorResult<SeriesGuessOutput, F>>;
 }

@@ -173,9 +173,12 @@ describe('共用的 request 組裝模組（Own API Key 與 Worker 共用）', ()
     const out = parseTranslateResponse(apiResponse({ items: [{ id: 'b1', zh: '早安', unreadable: false, sfx: false }] }));
 
     expect(out).toEqual({
-      items: [{ id: 'b1', 譯文: '早安', unreadable: false, sfx: false }],
-      usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 700, cacheWriteTokens: 0, costUsd: 0.000137 },
-      model: CLAUDE_MODEL,
+      ok: true,
+      value: {
+        items: [{ id: 'b1', 譯文: '早安', unreadable: false, sfx: false }],
+        usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 700, cacheWriteTokens: 0, costUsd: 0.000137 },
+        model: CLAUDE_MODEL,
+      },
     });
   });
 
@@ -184,7 +187,7 @@ describe('共用的 request 組裝模組（Own API Key 與 Worker 共用）', ()
       apiResponse({ names: [{ ja: 'ひなた', zh: '日向' }], items: [{ id: 'b1', zh: '早安，日向！', unreadable: false, sfx: false }] }),
     );
 
-    expect(out.items).toEqual([{ id: 'b1', 譯文: '早安，日向！', unreadable: false, sfx: false }]);
+    expect(out).toMatchObject({ ok: true, value: { items: [{ id: 'b1', 譯文: '早安，日向！', unreadable: false, sfx: false }] } });
   });
 
   it('解析 Notes 回應：轉成新增／補空欄位／建議修改', () => {
@@ -198,17 +201,19 @@ describe('共用的 request 組裝模組（Own API Key 與 Worker 共用）', ()
       }),
     );
 
-    expect(out.notes_changes).toEqual({
-      added: [{ 原文: 'パン屋', 讀音: 'ぱんや', 譯文: '麵包店', 類別: '地名' }],
-      filled: [],
-      suggestions: [],
+    expect(out).toMatchObject({
+      ok: true,
+      value: { notes_changes: { added: [{ 原文: 'パン屋', 讀音: 'ぱんや', 譯文: '麵包店', 類別: '地名' }], filled: [], suggestions: [] } },
     });
   });
 
-  it('回應被截斷或不符合 schema 時丟錯', () => {
-    expect(() => parseTranslateResponse(apiResponse({ items: [] }, 'max_tokens'))).toThrow('stop_reason: max_tokens');
-    expect(() => parseNotesResponse(apiResponse({ items: [] }))).toThrow('不符合 schema');
-    expect(() => parseTranslateResponse(apiResponse({ items: [{ id: 'b1', zh: '', unreadable: false }] }))).toThrow('不符合 schema');
+  it('回應被截斷或不符合 schema：BilledFailure，帶著原因', () => {
+    expect(parseTranslateResponse(apiResponse({ items: [] }, 'max_tokens'))).toMatchObject({
+      ok: false,
+      error: { kind: 'billed', reason: 'max_tokens', message: expect.stringContaining('stop_reason: max_tokens') },
+    });
+    expect(parseNotesResponse(apiResponse({ items: [] }))).toMatchObject({ ok: false, error: { reason: 'schema', message: expect.stringContaining('不符合 schema') } });
+    expect(parseTranslateResponse(apiResponse({ items: [{ id: 'b1', zh: '', unreadable: false }] }))).toMatchObject({ ok: false, error: { reason: 'schema' } });
   });
 });
 
@@ -239,12 +244,14 @@ describe('從頁面標題猜作品原名（#186）', () => {
   it('解析回應：原名、中文譯名與用量', () => {
     const parsed = parseSeriesGuessResponse(apiResponse({ status: 'work', original_title: '星降る町の郵便屋', zh_title: '星落小鎮的郵差' }));
 
-    expect(parsed).toMatchObject({ status: 'work', 原名: '星降る町の郵便屋', 中文譯名: '星落小鎮的郵差', model: CLAUDE_MODEL });
-    expect(parsed.usage.outputTokens).toBe(200);
+    expect(parsed).toMatchObject({
+      ok: true,
+      value: { status: 'work', 原名: '星降る町の郵便屋', 中文譯名: '星落小鎮的郵差', model: CLAUDE_MODEL, usage: { outputTokens: 200 } },
+    });
   });
 
-  it('status 不是 work／unknown 時丟錯', () => {
-    expect(() => parseSeriesGuessResponse(apiResponse({ status: 'maybe', original_title: '', zh_title: '' }))).toThrow('schema');
+  it('status 不是 work／unknown：BilledFailure（schema）', () => {
+    expect(parseSeriesGuessResponse(apiResponse({ status: 'maybe', original_title: '', zh_title: '' }))).toMatchObject({ ok: false, error: { reason: 'schema' } });
   });
 });
 

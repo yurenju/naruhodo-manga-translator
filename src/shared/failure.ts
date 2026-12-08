@@ -3,6 +3,9 @@
  * 這裡不能拉進 errors.ts 那些依賴 DOM／chrome 型別的程式碼。轉換用 errors.ts 的 toFailure／fromFailure。
  */
 
+/** 預期中的失敗用的回傳值（CODING_STANDARDS.md「錯誤處理」）；建構用 errors.ts 的 ok／err。 */
+export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
+
 /** 非預期錯誤的可序列化描述：能傳過 chrome.runtime.sendMessage。等到有接收端需要依種類分支，再新增 kind。 */
 export interface Failure {
   kind: 'unexpected';

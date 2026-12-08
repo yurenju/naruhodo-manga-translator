@@ -215,7 +215,7 @@ function OwnKey() {
   async function test() {
     setConnection('測試中…');
     const r = await send<TestConnectionResponse>({ type: 'panel:testConnection' });
-    setConnection(r.ok ? `連線成功（${r.model}）` : `連線失敗：${r.error.message}`);
+    setConnection(r.ok ? `連線成功（${r.model}）` : `連線失敗：${'error' in r ? r.error.message : '尚未設定 API key'}`);
   }
 
   return (

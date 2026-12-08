@@ -166,7 +166,7 @@ const offscreenTranslator: Translator = {
       input,
       ...(__E2E__ && fakeTranslator ? { fake: fakeTranslator } : {}),
     });
-    return unwrap(response, '翻譯').output;
+    return unwrap(response, '翻譯').result;
   },
   async proposeNotes(input) {
     if (__E2E__ && fakeTranslator) (globalThis.__notesInputs ??= []).push(input);
@@ -176,7 +176,7 @@ const offscreenTranslator: Translator = {
       input,
       ...(__E2E__ && fakeTranslator ? { fake: fakeTranslator } : {}),
     });
-    return unwrap(response, '整理 Notes').output;
+    return unwrap(response, '整理 Notes').result;
   },
   async guessSeries(input) {
     await ensureOffscreenDocument();
@@ -185,7 +185,7 @@ const offscreenTranslator: Translator = {
       input,
       ...(__E2E__ && fakeTranslator ? { fake: fakeTranslator } : {}),
     });
-    return unwrap(response, '猜作品原名').output;
+    return unwrap(response, '猜作品原名').result;
   },
 };
 
@@ -267,7 +267,12 @@ async function guessSeries(signals: TitleSignals): Promise<TitleGuess | undefine
     }, SERIES_GUESS_TIMEOUT_MS);
   });
   try {
-    const output = await Promise.race([translator.guessSeries(signals, controller.signal), timeout]);
+    const result = await Promise.race([translator.guessSeries(signals, controller.signal), timeout]);
+    if (result && !result.ok) {
+      trace('seriesGuess', { ms: Date.now() - startedAt, failure: result.error });
+      return undefined;
+    }
+    const output = result?.value;
     // 頁面標題（真實網站的作品名）不進 trace，只記結果的形狀
     trace('seriesGuess', { ms: Date.now() - startedAt, status: output?.status ?? 'timeout', costUsd: output?.usage.costUsd });
     const 原名 = output?.status === 'work' ? output.原名.trim() : '';

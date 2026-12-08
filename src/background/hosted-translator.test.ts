@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { value } from '../testing/result.ts';
 import type { NotesInput, NotesOutput, TranslateInput, TranslateOutput } from '../shared/translator.ts';
-import { createHostedTranslator, QuotaExhaustedError, type HostedDeps } from './hosted-translator.ts';
+import { createHostedTranslator, type HostedDeps } from './hosted-translator.ts';
 
 const input: TranslateInput = {
   seriesNotes: [{ seriesId: 's1', 原文: '霧島湊', 讀音: 'きりしまみなと', 譯文: '霧島湊', 類別: '人名', locked: false }],
@@ -33,6 +34,7 @@ const notesOutput: NotesOutput = {
 function response(body: unknown, init: { status?: number; headers?: Record<string, string> } = {}): Response {
   return new Response(JSON.stringify(body), { status: init.status ?? 200, headers: { 'content-type': 'application/json', ...init.headers } });
 }
+
 
 function setup(responses: (() => Response)[]) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -75,7 +77,7 @@ describe('Hosted Translation：request', () => {
   it('Notes 送到 Notes 端點', async () => {
     const { translator, calls } = setup([() => response(notesOutput)]);
 
-    const output = await translator.proposeNotes(notesInput);
+    const output = await value(translator.proposeNotes(notesInput));
 
     expect(calls[0]!.url).toBe('http://localhost:8788/v1/notes');
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual(notesInput);
@@ -87,7 +89,7 @@ describe('Hosted Translation：回應', () => {
   it('回傳 Worker 的譯文、用量與模型；延遲是外掛自己量的（含 Worker 那一段）', async () => {
     const { translator } = setup([() => response(translated)]);
 
-    const output = await translator.translatePage(input);
+    const output = await value(translator.translatePage(input));
 
     expect(output).toEqual({ ...translated, latencyMs: 2300 });
   });
@@ -100,23 +102,33 @@ describe('Hosted Translation：回應', () => {
     expect(deps.onSignedOut).not.toHaveBeenCalled();
   });
 
-  it('token 已失效（401 signedOut）：通知外掛已登出，丟出 Worker 的訊息，不重試', async () => {
+  it('token 已失效（401 signedOut）：通知外掛已登出，回 unavailable／signedOut，不重試', async () => {
     const { translator, calls, deps } = setup([() => response({ error: '請先登入', reason: 'signedOut' }, { status: 401 })]);
 
-    await expect(translator.translatePage(input)).rejects.toThrow('Hosted Translation 401：請先登入');
+    const result = await translator.translatePage(input);
+
+    expect(result).toEqual({ ok: false, error: { kind: 'unavailable', reason: 'signedOut' } });
     expect(calls).toHaveLength(1);
     expect(deps.onSignedOut).toHaveBeenCalledOnce();
   });
 
-  it('免費額度用完（402 freePagesExhausted）：丟出 QuotaExhaustedError 並通知額度變了，不重試', async () => {
-    const { translator, calls, deps } = setup([() => response({ error: '免費額度已用完', reason: 'freePagesExhausted' }, { status: 402 })]);
+  it.each(['freePagesExhausted', 'freePagesPausedToday', 'monthlyLimitReached'] as const)(
+    '額度用完（402 %s）：回 unavailable 帶著同一個 reason，通知額度變了，不重試',
+    async (reason) => {
+      const { translator, calls, deps } = setup([() => response({ error: '額度已用完', reason }, { status: 402 })]);
 
-    const error = await translator.translatePage(input).catch((e: unknown) => e);
+      const result = await translator.translatePage(input);
 
-    expect(error).toBeInstanceOf(QuotaExhaustedError);
-    expect(error).toMatchObject({ reason: 'freePagesExhausted', message: 'Hosted Translation 402：免費額度已用完' });
-    expect(calls).toHaveLength(1);
-    expect(deps.onQuotaChanged).toHaveBeenCalledOnce();
+      expect(result).toEqual({ ok: false, error: { kind: 'unavailable', reason } });
+      expect(calls).toHaveLength(1);
+      expect(deps.onQuotaChanged).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('402 帶著不認得的 reason：當成免費額度用完', async () => {
+    const { translator } = setup([() => response({ error: '額度已用完', reason: 'somethingNew' }, { status: 402 })]);
+
+    expect(await translator.translatePage(input)).toEqual({ ok: false, error: { kind: 'unavailable', reason: 'freePagesExhausted' } });
   });
 
   it('翻譯成功通知額度變了（扣了一頁）；Notes 不扣，不通知', async () => {
@@ -139,7 +151,7 @@ describe('Hosted Translation：回應', () => {
     const busy = () => response({ error: 'busy' }, { status: 429, headers: { 'retry-after': '2' } });
     const { translator, calls, deps } = setup([busy, () => response({ error: 'down' }, { status: 503 }), () => response(translated)]);
 
-    const output = await translator.translatePage(input);
+    const output = await value(translator.translatePage(input));
 
     expect(output.items).toEqual(translated.items);
     expect(calls).toHaveLength(3);

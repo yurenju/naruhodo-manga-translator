@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { readTestApiKey, TEST_API_KEY_ENV } from '../testing/test-api-key.ts';
 import { nodeClaudeDeps } from '../testing/node-claude.ts';
+import { value } from '../testing/result.ts';
 import { formatRegressionResult, runRegressionCase, type RegressionCase } from '../testing/translation-regression.ts';
 import { createClaudeJudge } from './claude-judge.ts';
 import { createClaudeTranslator } from './claude-translator.ts';
@@ -40,7 +41,7 @@ describe.skipIf(!apiKey)('翻譯回歸測試集（smoke）', () => {
     it(regressionCase.name, { timeout: 180_000 }, async () => {
       const result = await runRegressionCase(regressionCase, {
         translate: async (input) => {
-          const item = (await translator!.translatePage(input)).items[0];
+          const item = (await value(translator!.translatePage(input))).items[0];
           return { 譯文: item?.譯文 ?? '', unreadable: item?.unreadable ?? false };
         },
         judge,

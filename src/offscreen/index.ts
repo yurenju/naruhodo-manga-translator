@@ -31,7 +31,7 @@ import type { BalloonText, EraseData, LooseText, PageText, RatioRect } from '../
 import { grayOfRgba, type RgbaImage } from '../shared/pixels.ts';
 import { junctionVerdict, stitchWindow, type JunctionMeasure, type Rows } from '../shared/strip.ts';
 import { createTrace } from '../shared/trace.ts';
-import type { NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, TranslateInput, TranslateOutput } from '../shared/translator.ts';
+import type { NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, TranslateInput, TranslateOutput, TranslatorResult } from '../shared/translator.ts';
 import { createClaudeTranslator } from './claude-translator.ts';
 import { subImageRect, thumbnailSize, toImageRect, toSubRect } from './crop.ts';
 import { eraseLuminance } from './erase-color.ts';
@@ -42,7 +42,7 @@ import { detectExecutionProvider } from './models/model-files.ts';
 import { pageRgba } from './page-image.ts';
 import type { SegmentNameFix } from './pipeline/name-fix.ts';
 import { cropImage, splitSpread } from './spread.ts';
-import { detach, ignoreFailure, installErrorBoundary, toFailure } from '../shared/errors.ts';
+import { detach, err, ignoreFailure, installErrorBoundary, toFailure } from '../shared/errors.ts';
 import { respond } from '../shared/offscreen-response.ts';
 
 installErrorBoundary('offscreen');
@@ -469,18 +469,19 @@ async function claude() {
   return createClaudeTranslator({ apiKey, endpoint, fetch: (url, init) => fetch(url, init), sleep, now: () => performance.now() });
 }
 
-class NoApiKeyError extends Error {}
+/** key 剛被刪掉（SW 排工作時還在）：不能翻，不是失敗（#370）。 */
+const NO_API_KEY = err({ kind: 'unavailable', reason: 'noApiKey' } as const);
 
-async function translate(input: TranslateInput, fake: FakeTranslatorConfig | undefined): Promise<TranslateOutput> {
+async function translate(input: TranslateInput, fake: FakeTranslatorConfig | undefined): Promise<TranslatorResult<TranslateOutput>> {
   // e2e build 才有：FakeTranslator 取代 Claude（正式 build 裡 __E2E__ 是 false，整段與 ground truth 都不會打包）
   if (__E2E__ && fake) return createFakeTranslator(SYNTHETIC_GROUND_TRUTH, fake).translatePage(input);
   const translator = await claude();
-  if (!translator) throw new NoApiKeyError('尚未設定 API key');
+  if (!translator) return NO_API_KEY;
   trace('translate:request', { input });
   try {
-    const output = await translator.translatePage(input);
-    trace('translate:response', { output });
-    return output;
+    const result = await translator.translatePage(input);
+    trace(result.ok ? 'translate:response' : 'translate:error', result.ok ? { output: result.value } : { error: result.error });
+    return result;
   } catch (e) {
     trace('translate:error', { error: e });
     throw e;
@@ -488,15 +489,15 @@ async function translate(input: TranslateInput, fake: FakeTranslatorConfig | und
 }
 
 /** ②（ADR 0005）：失敗由 SW 跳過，不重試。 */
-async function proposeNotes(input: NotesInput, fake: FakeTranslatorConfig | undefined): Promise<NotesOutput> {
+async function proposeNotes(input: NotesInput, fake: FakeTranslatorConfig | undefined): Promise<TranslatorResult<NotesOutput>> {
   if (__E2E__ && fake) return createFakeTranslator(SYNTHETIC_GROUND_TRUTH, fake).proposeNotes(input);
   const translator = await claude();
-  if (!translator) throw new NoApiKeyError('尚未設定 API key');
+  if (!translator) return NO_API_KEY;
   trace('notes:request', { input });
   try {
-    const output = await translator.proposeNotes(input);
-    trace('notes:response', { output });
-    return output;
+    const result = await translator.proposeNotes(input);
+    trace(result.ok ? 'notes:response' : 'notes:error', result.ok ? { output: result.value } : { error: result.error });
+    return result;
   } catch (e) {
     trace('notes:error', { error: e });
     throw e;
@@ -504,15 +505,15 @@ async function proposeNotes(input: NotesInput, fake: FakeTranslatorConfig | unde
 }
 
 /** 猜作品原名（#186）：失敗由 SW 當成猜不出來。 */
-async function guessSeries(input: TitleSignals, fake: FakeTranslatorConfig | undefined): Promise<SeriesGuessOutput> {
+async function guessSeries(input: TitleSignals, fake: FakeTranslatorConfig | undefined): Promise<TranslatorResult<SeriesGuessOutput>> {
   if (__E2E__ && fake) return createFakeTranslator(SYNTHETIC_GROUND_TRUTH, fake).guessSeries(input);
   const translator = await claude();
-  if (!translator) throw new NoApiKeyError('尚未設定 API key');
+  if (!translator) return NO_API_KEY;
   trace('seriesGuess:request', { input });
   try {
-    const output = await translator.guessSeries(input);
-    trace('seriesGuess:response', { output });
-    return output;
+    const result = await translator.guessSeries(input);
+    trace(result.ok ? 'seriesGuess:response' : 'seriesGuess:error', result.ok ? { output: result.value } : { error: result.error });
+    return result;
   } catch (e) {
     trace('seriesGuess:error', { error: e });
     throw e;
@@ -522,7 +523,7 @@ async function guessSeries(input: TitleSignals, fake: FakeTranslatorConfig | und
 async function testConnection(): Promise<TestConnectionResponse> {
   try {
     const translator = await claude();
-    if (!translator) return { ok: false, error: toFailure(new NoApiKeyError('尚未設定 API key')) };
+    if (!translator) return { ok: false, reason: 'noApiKey' };
     return { ok: true, ...(await translator.testConnection()) };
   } catch (e) {
     return { ok: false, error: toFailure(e) };
@@ -551,15 +552,15 @@ chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) =
     return true;
   }
   if (message.type === 'offscreen:translate') {
-    detach(respond(translate(message.input, message.fake), (output): TranslateResponse => ({ output }), sendResponse), 'offscreen translate 回應');
+    detach(respond(translate(message.input, message.fake), (result): TranslateResponse => ({ result }), sendResponse), 'offscreen translate 回應');
     return true;
   }
   if (message.type === 'offscreen:proposeNotes') {
-    detach(respond(proposeNotes(message.input, message.fake), (output): ProposeNotesResponse => ({ output }), sendResponse), 'offscreen proposeNotes 回應');
+    detach(respond(proposeNotes(message.input, message.fake), (result): ProposeNotesResponse => ({ result }), sendResponse), 'offscreen proposeNotes 回應');
     return true;
   }
   if (message.type === 'offscreen:guessSeries') {
-    detach(respond(guessSeries(message.input, message.fake), (output): GuessSeriesResponse => ({ output }), sendResponse), 'offscreen guessSeries 回應');
+    detach(respond(guessSeries(message.input, message.fake), (result): GuessSeriesResponse => ({ result }), sendResponse), 'offscreen guessSeries 回應');
     return true;
   }
   if (message.type === 'offscreen:prefetchModels') {

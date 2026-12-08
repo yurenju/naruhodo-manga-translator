@@ -4,28 +4,32 @@
  * 在 SW 裡跑：不需要 offscreen document，token 也不經過任何訊息。
  *
  * 重試：429／503 是 Worker 本身忙，等一下再送；502 是 Anthropic 失敗，Worker 已經重試過，這裡不再重試。
- * 401 是 token 已失效（撤銷或閒置太久）：呼叫 onSignedOut 讓外掛回到未登入。
- * 402 是額度用完：丟出 QuotaExhaustedError，pipeline 把這頁當成沒翻譯（顯示原文與讀音），不當成失敗。
+ * 401 是 token 已失效（撤銷或閒置太久）：呼叫 onSignedOut 讓外掛回到未登入，回 unavailable（signedOut）。
+ * 402 是額度用完：回 unavailable 帶著額度的 reason，pipeline 把這頁當成沒翻譯（顯示原文與讀音），不當成失敗。
  * 翻譯成功（扣了一頁）與額度用完都呼叫 onQuotaChanged，side panel 重新讀剩餘頁數。
  */
 import { bearerHeader, NOTES_PATH, readHostedError, SERIES_GUESS_PATH, TRANSLATE_PATH, type HostedErrorReason } from '../shared/hosted-api.ts';
-import type { NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, TranslateInput, TranslateOutput, Translator } from '../shared/translator.ts';
+import { err, ok } from '../shared/errors.ts';
+import type {
+  NotesInput,
+  NotesOutput,
+  SeriesGuessOutput,
+  TitleSignals,
+  TranslateInput,
+  TranslateOutput,
+  Translator,
+  TranslatorResult,
+  Unavailable,
+  UnavailableReason,
+} from '../shared/translator.ts';
 
 const MAX_RETRIES = 3;
 
-/**
- * Worker 說額度用完（402）；reason 是 freePagesExhausted（免費額度用完）、freePagesPausedToday（今天全站的免費額度發完了，#241）
- * 或 monthlyLimitReached（本月額度用完）。
- */
-export class QuotaExhaustedError extends Error {
-  readonly reason: HostedErrorReason;
+/** Worker 402 的 reason：這三種是額度用完；不認得的當成免費額度用完。 */
+const QUOTA_REASONS: readonly UnavailableReason[] = ['freePagesExhausted', 'freePagesPausedToday', 'monthlyLimitReached'];
 
-  constructor(message: string, reason: HostedErrorReason) {
-    super(message);
-    this.name = 'QuotaExhaustedError';
-    this.reason = reason;
-  }
-}
+const quotaReason = (reason: HostedErrorReason | undefined): UnavailableReason =>
+  reason && QUOTA_REASONS.includes(reason as UnavailableReason) ? (reason as UnavailableReason) : 'freePagesExhausted';
 
 export interface HostedDeps {
   /** Worker 的網址（scripts/build.ts 依 build 決定）。 */
@@ -41,9 +45,9 @@ export interface HostedDeps {
   onQuotaChanged(): void;
 }
 
-export function createHostedTranslator(deps: HostedDeps): Translator {
+export function createHostedTranslator(deps: HostedDeps): Translator<Unavailable> {
   /** 送出並量延遲（含 Worker 那一段，讀者感受到的就是這個）；Worker 回的 latencyMs 只到 Anthropic，不用。 */
-  async function call<T extends { latencyMs: number }>(path: string, input: unknown, signal?: AbortSignal): Promise<T> {
+  async function call<T extends { latencyMs: number }>(path: string, input: unknown, signal?: AbortSignal): Promise<TranslatorResult<T, Unavailable>> {
     const started = deps.now();
     for (let attempt = 0; ; attempt++) {
       const response = await deps.fetch(deps.apiUrl + path, {
@@ -52,8 +56,11 @@ export function createHostedTranslator(deps: HostedDeps): Translator {
         body: JSON.stringify(input),
         signal,
       });
-      if (response.ok) return { ...((await response.json()) as T), latencyMs: deps.now() - started };
-      if (response.status === 401) deps.onSignedOut();
+      if (response.ok) return ok({ ...((await response.json()) as T), latencyMs: deps.now() - started });
+      if (response.status === 401) {
+        deps.onSignedOut();
+        return err({ kind: 'unavailable', reason: 'signedOut' });
+      }
       const retryable = response.status === 429 || response.status === 503;
       if (retryable && attempt < MAX_RETRIES) {
         const retryAfter = Number(response.headers.get('retry-after'));
@@ -61,19 +68,18 @@ export function createHostedTranslator(deps: HostedDeps): Translator {
         continue;
       }
       const error = await readHostedError(response);
-      const message = `Hosted Translation ${response.status}：${error.error}`;
       if (response.status === 402 && error.reason) {
         deps.onQuotaChanged();
-        throw new QuotaExhaustedError(message, error.reason);
+        return err({ kind: 'unavailable', reason: quotaReason(error.reason) });
       }
-      throw new Error(message);
+      throw new Error(`Hosted Translation ${response.status}：${error.error}`);
     }
   }
 
-  async function translatePage(input: TranslateInput, signal?: AbortSignal): Promise<TranslateOutput> {
-    const output = await call<TranslateOutput>(TRANSLATE_PATH, input, signal);
-    deps.onQuotaChanged();
-    return output;
+  async function translatePage(input: TranslateInput, signal?: AbortSignal): Promise<TranslatorResult<TranslateOutput, Unavailable>> {
+    const result = await call<TranslateOutput>(TRANSLATE_PATH, input, signal);
+    if (result.ok) deps.onQuotaChanged();
+    return result;
   }
 
   return {

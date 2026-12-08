@@ -8,7 +8,6 @@
  */
 import {
   addUsage,
-  BilledFailure,
   CLAUDE_MODEL,
   mergeRetranslated,
   notesRequest,
@@ -21,7 +20,8 @@ import {
   translateRequest,
   type ApiResponse,
 } from '../shared/claude-request.ts';
-import type { NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, TranslateInput, TranslateOutput, Translator } from '../shared/translator.ts';
+import { ok, type Result } from '../shared/errors.ts';
+import type { BilledFailure, TitleSignals, Translator } from '../shared/translator.ts';
 
 export { CLAUDE_MODEL, PROMPT_VERSION, costUsd, type ApiUsage } from '../shared/claude-request.ts';
 
@@ -80,15 +80,20 @@ export async function postMessages(deps: ClaudeDeps, body: unknown, signal?: Abo
   }
 }
 
-export function createClaudeTranslator(deps: ClaudeDeps): Translator & { testConnection(): Promise<{ model: string }> } {
+export function createClaudeTranslator(deps: ClaudeDeps): Translator<BilledFailure> & { testConnection(): Promise<{ model: string }> } {
   const post = (body: unknown, signal?: AbortSignal) => postMessages(deps, body, signal);
 
   /** 送出並量延遲；回應的檢查與轉換交給 parse。 */
-  async function call<T>(body: unknown, parse: (json: ApiResponse) => T, signal?: AbortSignal): Promise<T & { latencyMs: number }> {
+  async function call<T>(
+    body: unknown,
+    parse: (json: ApiResponse) => Result<T, BilledFailure>,
+    signal?: AbortSignal,
+  ): Promise<Result<T & { latencyMs: number }, BilledFailure>> {
     const started = deps.now();
     const json = await post(body, signal);
     const latencyMs = deps.now() - started;
-    return { ...parse(json), latencyMs };
+    const parsed = parse(json);
+    return parsed.ok ? ok({ ...parsed.value, latencyMs }) : parsed;
   }
 
   return {
@@ -97,28 +102,39 @@ export function createClaudeTranslator(deps: ClaudeDeps): Translator & { testCon
      * 所以 Hosted Translation 的補翻在同一個請求裡做完，只扣一頁，用量是兩次的總和。
      * 補翻失敗不讓整頁失敗：第一次的譯文已經付過錢、大部分是好的，照樣回傳。
      */
-    async translatePage(input: TranslateInput, signal?: AbortSignal): Promise<TranslateOutput> {
-      const first = await call(translateRequest(input), parseTranslateResponse, signal);
+    async translatePage(input, signal) {
+      const firstResult = await call(translateRequest(input), parseTranslateResponse, signal);
+      if (!firstResult.ok) return firstResult;
+      const first = firstResult.value;
       const suspects = suspectLines(input.items, first.items);
-      if (suspects.length === 0) return first;
+      if (suspects.length === 0) return firstResult;
       const asked = suspects.length;
+      const unchanged = { ...first, recheck: { asked, replaced: 0 } };
+      let second;
       try {
-        const second = await call(retranslateRequest(input, first.items, suspects), parseTranslateResponse, signal);
-        const { items, replaced } = mergeRetranslated(first.items, second.items, suspects);
-        return { ...first, items, usage: addUsage(first.usage, second.usage), latencyMs: first.latencyMs + second.latencyMs, recheck: { asked, replaced } };
+        second = await call(retranslateRequest(input, first.items, suspects), parseTranslateResponse, signal);
       } catch (e) {
         if (signal?.aborted) throw e;
-        // Claude 回了答案卻不能用：錢已經花了，照樣算進這一頁的用量（#238）
-        const usage = e instanceof BilledFailure ? addUsage(first.usage, e.call.usage) : first.usage;
-        return { ...first, usage, recheck: { asked, replaced: 0 } };
+        // 補翻的 HTTP 錯誤：沒有計費，用量只算第一次
+        return ok(unchanged);
       }
+      // Claude 回了答案卻不能用：錢已經花了，照樣算進這一頁的用量（#238）
+      if (!second.ok) return ok({ ...unchanged, usage: addUsage(first.usage, second.error.call.usage) });
+      const { items, replaced } = mergeRetranslated(first.items, second.value.items, suspects);
+      return ok({
+        ...first,
+        items,
+        usage: addUsage(first.usage, second.value.usage),
+        latencyMs: first.latencyMs + second.value.latencyMs,
+        recheck: { asked, replaced },
+      });
     },
 
-    async proposeNotes(input: NotesInput, signal?: AbortSignal): Promise<NotesOutput> {
+    async proposeNotes(input, signal) {
       return call(notesRequest(input), parseNotesResponse, signal);
     },
 
-    async guessSeries(input: TitleSignals, signal?: AbortSignal): Promise<SeriesGuessOutput> {
+    async guessSeries(input: TitleSignals, signal) {
       return call(seriesGuessRequest(input), parseSeriesGuessResponse, signal);
     },
 

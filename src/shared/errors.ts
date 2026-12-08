@@ -10,15 +10,13 @@
  * 改到還在用舊寫法的檔案時，順便改成新寫法（舊寫法的清單在 CODING_STANDARDS.md）。
  */
 import type { TraceContext } from './debug-trace.ts';
-import type { Failure } from './failure.ts';
+import type { Failure, Result } from './failure.ts';
 import { createTrace } from './trace.ts';
-
-export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
 
 export const ok = <T>(value: T): Result<T, never> => ({ ok: true, value });
 export const err = <E>(error: E): Result<never, E> => ({ ok: false, error });
 
-export type { Failure } from './failure.ts';
+export type { Failure, Result } from './failure.ts';
 
 /** 長得像 Error 就當 Error：別的 realm（offscreen、iframe）來的 Error，instanceof 認不出來。 */
 function isErrorLike(e: unknown): e is { name: string; message: string; stack?: unknown } {
