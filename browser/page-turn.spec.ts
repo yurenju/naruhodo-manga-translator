@@ -4,14 +4,12 @@
  * 翻譯佇列（後進先出、翻走的丟掉）的規則在 transcribe 的 unit。
  */
 import type { Page, Worker } from '@playwright/test';
-import { activateOnMockSite, expect, test } from './fixtures.ts';
+import { activateOnMockSite, expect, statusLines, test } from './fixtures.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
 
 const translateCalls = (sw: Worker) => sw.evaluate(() => globalThis.__translateCalls ?? 0);
 const captureCount = (sw: Worker) => sw.evaluate(() => globalThis.__captureLog?.length ?? 0);
-
-const statusLines = (panel: Page) => panel.getByRole('status', { name: '翻譯狀態' });
 
 /** 有覆蓋層譯文的 canvas 是第幾頁（0 起算）。 */
 function overlaidPages(page: Page): Promise<number[]> {

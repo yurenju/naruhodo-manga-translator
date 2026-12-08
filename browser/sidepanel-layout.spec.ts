@@ -2,7 +2,7 @@
  * #77：side panel 的版面。底部系列名稱原本是一個很寬的下拉選單，把窄的 side panel 撐出水平捲軸；#186 起作品在 Transcript 上方的作品卡。
  */
 import type { Page } from '@playwright/test';
-import { activateOnMockSite, expect, openSettings, test } from './fixtures.ts';
+import { activateOnMockSite, expect, openSettings, statusLines, test } from './fixtures.ts';
 
 /** Chrome side panel 能拉到的最窄寬度附近。 */
 const NARROW = { width: 320, height: 800 };
@@ -23,7 +23,7 @@ test.use({ fakeTranslator: true, viewport: null });
 
 test('窄寬度下 side panel 沒有水平捲軸', async ({ context, sw, extensionId, mockSite }) => {
   const { panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-  await expect(panel.getByRole('status', { name: '翻譯狀態' }).filter({ hasText: /^已翻譯・/ })).toHaveCount(2);
+  await expect(statusLines(panel).filter({ hasText: /^已翻譯・/ })).toHaveCount(2);
   // mock 網站的作品名很短；真實網站的作品名與網域長得多，舊版的下拉選單縮不到比最長選項窄
   // 作品在標題列（U13：原本的作品卡）
   const card = panel.getByRole('heading', { level: 1 });

@@ -1,6 +1,6 @@
 import type { ElementHandle, Page } from '@playwright/test';
 import { readGroundTruth } from '../src/testing/synthetic.ts';
-import { activateOnMockSite, expect, rescan, test } from './fixtures.ts';
+import { activateOnMockSite, expect, rescan, statusLines, test } from './fixtures.ts';
 
 /**
  * 用真的視窗（1280×1500）而不是 Playwright 模擬的 viewport：啟動時 side panel 會真的打開、把頁面擠窄，
@@ -98,7 +98,7 @@ test('每個 Page 的翻譯狀態在頁首右側，跟標題同一行', async ({
 
   for (const name of ['第 1 頁', '第 2 頁']) {
     const item = pageList(panel).getByRole('listitem', { name });
-    const status = item.getByRole('status', { name: '翻譯狀態' });
+    const status = statusLines(item);
     // 狀態列的格式在 view.test.ts；這裡只看它畫在哪裡
     await expect(status).toHaveText(/^已翻譯・/);
     const heading = (await item.getByRole('heading', { name }).boundingBox())!;

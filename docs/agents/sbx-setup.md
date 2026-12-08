@@ -58,7 +58,7 @@ Then follow [headless-debug-chrome.md](headless-debug-chrome.md#running-it).
 
 - All three variables (`NARUHODO_ANTHROPIC_KEY`, `NARUHODO_AIG_TOKEN`, `NARUHODO_ANTHROPIC_BASE_URL`) are already set, so `scripts/with-op.ts`, `report:replay` and `debug:chrome` run without `op run`: there is no `~/.config/naruhodo/op.env` here and none is needed. The approval the skill talks about happens on the host instead, when the sbx daemon refreshes the secret (about once an hour; see above).
 - Node's `fetch` goes through the sbx proxy only because `NODE_USE_ENV_PROXY=1` is set in the sandbox. Without it Node connects directly, the proxy never swaps the placeholders, and every request gets a 401.
-- The local Worker (`worker:dev`, and the Hosted Translation half of the browser smoke) is not tested in the sandbox yet. wrangler says it uses the proxy variables for fetch, but whether the sbx proxy swaps the secrets on those requests is unconfirmed. If it gets a 401 in the sandbox, run that part on the host.
+- The local Worker (`worker:dev`, and the Hosted Translation half of the browser smoke) does not get the real key in the sandbox: on 2026-12-08 the smoke's Hosted Translation test got `Hosted Translation 502：Claude API 401` right after the own-key test in the same run had passed, so the proxy did not swap the secrets on the Worker's requests. Run that part on the host.
 
 ### Checking it works
 

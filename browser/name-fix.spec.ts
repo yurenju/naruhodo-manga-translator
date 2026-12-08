@@ -5,13 +5,13 @@
  * background 什麼時候帶 Notes 在 transcribe 的 unit；這裡只確認 SW 讀出的 Notes 送得到 offscreen、修過的原文送得到翻譯。
  */
 import type { Series } from '../src/shared/series.ts';
-import { activateOnMockSite, expect, putNote, readStore, sentOriginals, test } from './fixtures.ts';
+import { activateOnMockSite, expect, putNote, readStore, sentOriginals, statusLines, test } from './fixtures.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
 
 test('Series Notes 有這個名字時，OCR 讀成形近字的名字修回來再送去翻譯', async ({ context, sw, extensionId, mockSite }) => {
   const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.canvasSitePagedUrl });
-  await expect(panel.getByRole('status', { name: '翻譯狀態' })).toHaveText([/^已翻譯・/]);
+  await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
   const [series] = await readStore<Series>(sw, 'series');
   await putNote(sw, { seriesId: series!.id, 原文: '霧嶋湊', 讀音: 'きりしまみなと', 譯文: '霧嶋湊', 類別: '人名', locked: false });
 

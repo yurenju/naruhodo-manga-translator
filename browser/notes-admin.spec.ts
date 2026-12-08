@@ -15,6 +15,7 @@ import {
   openSidePanel,
   readStore,
   retranslateVisible,
+  statusLines,
   test,
 } from './fixtures.ts';
 
@@ -27,7 +28,6 @@ test.use({ viewport: null, fakeTranslator: true, fakeNotes: [[パン, 霧島湊]
 /** 斷言 Notes「沒有」被寫入時等的時間（CODING_STANDARDS：只有斷言沒發生的事才用固定等待）。 */
 const NOTES_SETTLE_MS = 1000;
 
-const statusLine = (panel: Page) => panel.getByRole('status', { name: '翻譯狀態' });
 const staleHint = (panel: Page) => panel.getByRole('group', { name: '過時提示' });
 const notesSection = (panel: Page) => panel.getByRole('region', { name: '角色與用語' });
 
@@ -73,7 +73,7 @@ async function retranslateWithパン(sw: Parameters<typeof readStore>[0], panel:
 
 test('在 side panel 編輯條目會寫進 Notes（locked）；重新翻譯後 LLM 的建議列出來，按接受寫回', async ({ context, sw, extensionId, mockSite }) => {
   const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.canvasSitePagedUrl });
-  await expect(statusLine(panel)).toHaveText([/^已翻譯・/]);
+  await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
   await retranslateWithパン(sw, panel, tabId);
   await openNotes(panel);
   await expect(notesSection(panel).getByRole('row', { name: /パン/ })).toContainText('麵包');
@@ -96,12 +96,12 @@ test('在 side panel 編輯條目會寫進 Notes（locked）；重新翻譯後 L
 
 test('在別頁改了某頁用到的條目，翻回那頁（快取）出現過時提示', async ({ context, sw, extensionId, mockSite }) => {
   const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.canvasSitePagedUrl });
-  await expect(statusLine(panel)).toHaveText([/^已翻譯・/]);
+  await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
   await retranslateWithパン(sw, panel, tabId);
 
   // ← 鍵＝下一頁（RTL）；在 p02 改 p01 用到的パン
   await page.keyboard.press('ArrowLeft');
-  await expect(statusLine(panel)).toHaveText([/^已翻譯・/]);
+  await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
   await openNotes(panel);
   await editNote(panel, 'パン', { 譯文: '胖' });
   await expect.poll(() => entryOf(sw, 'パン')).toMatchObject({ 譯文: '胖' });
@@ -114,7 +114,7 @@ test('在別頁改了某頁用到的條目，翻回那頁（快取）出現過�
 
 test('匯出 JSON 真的下載得到檔案，在乾淨的 profile 選檔匯入後 Notes 與快取都在', async ({ context, sw, extensionId, mockSite }) => {
   const { panel } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.canvasSitePagedUrl });
-  await expect(statusLine(panel)).toHaveText([/^已翻譯・/]);
+  await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
   // Notes 在背景整理（ADR 0005）：寫進去之後再匯出
   await expect.poll(async () => (await entryOf(sw, 'パン'))?.譯文).toBe('麵包');
   await openSettings(panel);
@@ -169,7 +169,7 @@ test('刪除條目（預設勾「之後不要再記」）：條目消失、記�
 
 test('刪除作品：先確認，刪完資料都不在、tab 停用、side panel 顯示「這部作品已刪除」', async ({ context, sw, extensionId, mockSite }) => {
   const { panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.canvasSitePagedUrl });
-  await expect(statusLine(panel)).toHaveText([/^已翻譯・/]);
+  await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
   await expect.poll(async () => (await entryOf(sw, 'パン'))?.譯文).toBe('麵包');
   await openNotes(panel);
 

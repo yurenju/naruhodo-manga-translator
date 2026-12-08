@@ -7,7 +7,7 @@ import type { Page, Worker } from '@playwright/test';
 import type { Message, SeriesResponse } from '../src/shared/messages.ts';
 import type { PageTranslation } from '../src/shared/page-text.ts';
 import type { Series } from '../src/shared/series.ts';
-import { activateOnMockSite, expect, readStore, testActivate, testStop, test } from './fixtures.ts';
+import { activateOnMockSite, expect, readStore, statusLines, test, testActivate, testStop } from './fixtures.ts';
 
 /** 跟 cache.spec.ts 一樣用真的視窗：截圖與 rect 才對得上。 */
 test.use({ viewport: null });
@@ -137,8 +137,7 @@ test.describe('FakeTranslator', () => {
 
   test('Provisional Series 合併進既有 Series：store 裡快取改掛目標、臨時 Series 刪掉，不重翻', async ({ context, sw, extensionId, mockSite }) => {
     const first = await activateOnMockSite({ context, sw, extensionId, mockSite });
-    const statusLines = first.panel.getByRole('status', { name: '翻譯狀態' });
-    await expect(statusLines.filter({ hasText: /^已翻譯・/ })).toHaveCount(2);
+    await expect(statusLines(first.panel).filter({ hasText: /^已翻譯・/ })).toHaveCount(2);
     await createSeries(first.panel, '範例作品');
     const target = (await seriesNamed(sw, '範例作品'))!;
     // 選了新的 Series 會重新擷取、用新 ID 翻譯：等它寫完，目標就有這兩頁的快取
@@ -153,7 +152,7 @@ test.describe('FakeTranslator', () => {
       url: new URL('episode-2/', mockSite.canvasSiteUrl).href,
       beforeActivate: (_panel, page) => page.evaluate(() => void (document.title = '')),
     });
-    await expect(other.panel.getByRole('status', { name: '翻譯狀態' }).filter({ hasText: /^已翻譯・/ })).toHaveCount(2);
+    await expect(statusLines(other.panel).filter({ hasText: /^已翻譯・/ })).toHaveCount(2);
     const provisionalId = (await currentSeries(other.panel, other.tabId))!;
     expect((await readStore<PageTranslation>(sw, 'pageTranslations')).filter((t) => t.seriesId === provisionalId)).toHaveLength(2);
     const calls = await sw.evaluate(() => globalThis.__translateCalls ?? 0);

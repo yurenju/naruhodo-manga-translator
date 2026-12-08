@@ -6,7 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, test as base, type BrowserContext, type Page, type Worker } from '@playwright/test';
+import { chromium, test as base, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test';
 import type { Message, PagesResponse, PipelineConfig, TestConfig } from '../src/shared/messages.ts';
 import type { NotesEntry } from '../src/shared/translator.ts';
 import { startMockSite, type MockSite } from './mock-site/server.ts';
@@ -166,6 +166,15 @@ export const test = base.extend<{
 });
 
 export const expect = test.expect;
+
+/**
+ * 每個 Page 自己的翻譯狀態（「已翻譯・模型・秒數・費用」「快取・…」）。底部的狀態列（contentinfo）只放有事要做的東西，
+ * 翻好的結果不在那裡（按鈕放置方案）。smoke 也用這個，UI 改了改這裡就一起改到。
+ */
+export const statusLines = (scope: Page | Locator) => scope.getByRole('status', { name: '翻譯狀態' });
+
+/** 底部狀態列裡辨識模型的下載、載入進度；模型 ready 之後就不在了。 */
+export const modelProgress = (panel: Page) => panel.getByRole('contentinfo', { name: '狀態列' }).getByRole('status', { name: '辨識模型' });
 
 /** 打開仿 canvas 網站並等全部 canvas 畫完。url：同網站的另一個網址（預設 site.canvasSiteUrl）。 */
 export async function openMockSite(context: BrowserContext, site: MockSite, url = site.canvasSiteUrl): Promise<Page> {
