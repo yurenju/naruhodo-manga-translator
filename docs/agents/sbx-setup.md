@@ -1,12 +1,12 @@
 # Docker Sandbox (sbx) setup
 
-The sbx-specific steps for running the [headless debug Chrome](headless-debug-chrome.md) inside a Docker Sandbox (the `personal` sandbox). Nothing in the code knows about sbx: these steps only make the environment look the way that doc expects. Requires sbx **v0.55** or later (custom secret header binding changed in v0.55).
+The sbx-specific steps for running the [headless debug Chrome](headless-debug-chrome.md) and the [translation tools](#translation-tools-in-the-sandbox) (`/fix-translation-report`) inside a Docker Sandbox (the `personal` sandbox). Nothing in the code knows about sbx: these steps only make the environment look the way that doc expects. Requires sbx **v0.55** or later (custom secret header binding changed in v0.55).
 
 ## Why translation goes through an AI Gateway
 
 Inside a sandbox that runs a Claude agent, the sbx proxy strips `x-api-key` and `Authorization` from every request to `api.anthropic.com` and puts in the host's Claude Code subscription credential (daemon log: `proxy: overriding client-supplied credential with host credential (security policy)`). There is no setting to turn that off, so a custom secret bound to `api.anthropic.com` never takes effect and translation would bill the subscription.
 
-So the debug build sends translation requests to a Cloudflare AI Gateway on `gateway.ai.cloudflare.com` instead (`NARUHODO_ANTHROPIC_BASE_URL`), where the proxy does swap in the custom secrets. Claude Code itself keeps using the subscription. A new AI Gateway always requires authentication, hence the second secret for `cf-aig-authorization`.
+Every local Claude call goes to a Cloudflare AI Gateway on `gateway.ai.cloudflare.com` anyway, on every machine ([ADR 0019](../adr/0019-local-claude-calls-go-through-ai-gateway.md), [testing.md](testing.md#the-real-claude-key-and-the-ai-gateway-smoke-local-worker-debug-chrome)), and there the proxy does swap in the custom secrets. Claude Code itself keeps using the subscription. A new AI Gateway always requires authentication, hence the second secret for `cf-aig-authorization`.
 
 ## On the host
 
@@ -37,6 +37,11 @@ So the debug build sends translation requests to a Cloudflare AI Gateway on `gat
    export NARUHODO_ANTHROPIC_KEY=<placeholder sbx gave the custom secret>
    export NARUHODO_AIG_TOKEN=<placeholder sbx gave the custom secret>
    export NARUHODO_ANTHROPIC_BASE_URL=https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/anthropic
+   # shells sbx did not open (SSH) lack these; without them requests skip the proxy's secret swap
+   export HTTPS_PROXY=http://gateway.docker.internal:3128 HTTP_PROXY=http://gateway.docker.internal:3128
+   export https_proxy=$HTTPS_PROXY http_proxy=$HTTP_PROXY
+   export NO_PROXY=localhost,127.0.0.1,::1,gateway.docker.internal no_proxy=$NO_PROXY
+   export NODE_USE_ENV_PROXY=1
    ```
 
    The real values never enter the sandbox: `env | grep NARUHODO_` shows only placeholders. After the first successful translation, check the gateway's logs in Cloudflare for any stored plaintext key.
@@ -46,3 +51,32 @@ So the debug build sends translation requests to a Cloudflare AI Gateway on `gat
 4. **Proxy CA**: the sbx proxy intercepts TLS for hosts with a custom secret, so Chromium must trust its CA. The CA is at `/usr/local/share/ca-certificates/proxy-ca.crt`; import it into `~/.pki/nssdb` as in [headless-debug-chrome.md](headless-debug-chrome.md#one-time-setup). Hosts the proxy only tunnels (Hugging Face, the manga sites) work without it, so a missing CA shows up only as failed translation.
 
 Then follow [headless-debug-chrome.md](headless-debug-chrome.md#running-it).
+
+## Translation tools in the sandbox
+
+`/fix-translation-report` needs `npm run report:replay`, `npm run smoke:regressions` and sometimes `npm run smoke`. In the sandbox they need nothing beyond the setup above:
+
+- All three variables (`NARUHODO_ANTHROPIC_KEY`, `NARUHODO_AIG_TOKEN`, `NARUHODO_ANTHROPIC_BASE_URL`) are already set, so `scripts/with-op.ts`, `report:replay` and `debug:chrome` run without `op run`: there is no `~/.config/naruhodo/op.env` here and none is needed. The approval the skill talks about happens on the host instead, when the sbx daemon refreshes the secret (about once an hour; see above).
+- Node's `fetch` goes through the sbx proxy only because `NODE_USE_ENV_PROXY=1` is set in the sandbox. Without it Node connects directly, the proxy never swaps the placeholders, and every request gets a 401.
+- The local Worker (`worker:dev`, and the Hosted Translation half of the browser smoke) is not tested in the sandbox yet. wrangler says it uses the proxy variables for fetch, but whether the sbx proxy swaps the secrets on those requests is unconfirmed. If it gets a 401 in the sandbox, run that part on the host.
+
+### Checking it works
+
+Run these in the sandbox before a `/fix-translation-report` session. The placeholders are not secrets, so the command is safe to run and to show.
+
+```bash
+curl -sv -o /dev/null https://gateway.ai.cloudflare.com/ 2>&1 | grep issuer
+```
+
+The issuer must be `Docker Sandboxes Proxy CA`. A public CA (for example `Google Trust Services`) means the request went through the transparent tunnel, where the proxy does not swap headers: the gateway gets the placeholders and answers `401` with `AiGatewayError` code `2009` (`Unauthorized`) within a fraction of a second. Two causes, in the order to check them:
+
+- **The shell has no proxy variables.** The proxy swaps secrets only on requests sent explicitly through `HTTPS_PROXY=http://gateway.docker.internal:3128`. `sbx exec` sets the variables, but a shell from somewhere else (SSH, for one) may not. `/etc/sandbox-persistent.sh` therefore exports `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (both cases) and `NODE_USE_ENV_PROXY=1`. Check with `env | grep -i proxy` in a new shell. If they are missing, the shell does not source that file: add `source /etc/sandbox-persistent.sh` to `~/.bashrc`.
+- **No custom secret is bound** to `gateway.ai.cloudflare.com` for this sandbox. Check on the host (step 1 above). Nothing in the sandbox can fix it.
+
+A `429 rate_limit_error` instead means the request went to `api.anthropic.com`, where the proxy puts in the host's subscription credential: `NARUHODO_ANTHROPIC_BASE_URL` is missing, or a tool builds its `ClaudeDeps` without `nodeClaudeDeps`.
+
+```bash
+npm run report:replay -- <Discussion number> --times 1
+```
+
+One translation, under $0.001. `401` after about 10 s rather than at once usually means the host's `op read` waited for an approval nobody gave.

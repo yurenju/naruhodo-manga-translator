@@ -31,12 +31,17 @@ const API_VERSION = '2026-10-21';
 const MAX_RETRIES = 3;
 
 /**
- * 換掉 Messages API 的位置（只有 debug build 會給，scripts/debug-provision.ts 的 anthropicEndpoint）：例如經 API gateway 轉送，
- * url 是完整的 /v1/messages 網址，headers 是 gateway 自己要的驗證。沒給就直接打 api.anthropic.com。
+ * 換掉 Messages API 的位置：本地開發與測試一律經 Cloudflare AI Gateway（ADR 0019），只有正式版直接打 api.anthropic.com（沒給就是這樣）。
+ * url 是完整的 /v1/messages 網址，headers 是 gateway 自己要的驗證。
  */
 export interface ClaudeEndpoint {
   url: string;
   headers: Record<string, string>;
+}
+
+/** AI Gateway 的 Anthropic 前綴（…/anthropic）與 token → endpoint：後面接 /v1/messages，帶 cf-aig-authorization。 */
+export function gatewayEndpoint(baseUrl: string, token: string): ClaudeEndpoint {
+  return { url: `${baseUrl.replace(/\/+$/, '')}/v1/messages`, headers: { 'cf-aig-authorization': `Bearer ${token}` } };
 }
 
 export interface ClaudeDeps {

@@ -2,15 +2,10 @@
  * debug Chrome 的「開瀏覽器」與「自動設定外掛」（#369）：有畫面（Windows 一般 Chrome）與 headless（沒有畫面的 Linux）共用。
  * 只讀標準環境變數，不知道自己跑在哪裡。怎麼在沒有畫面的 Linux 上用：docs/agents/headless-debug-chrome.md。
  *
- * 環境變數：
- *   NARUHODO_ANTHROPIC_KEY        自動設定用的 Claude key（沒有就改走 1Password：scripts/with-op.ts）
- *   NARUHODO_ANTHROPIC_BASE_URL   翻譯改送到這裡（例如 API gateway 的 /anthropic 前綴），後面接 /v1/messages
- *   NARUHODO_AIG_TOKEN            送往上面那個網址時多帶 cf-aig-authorization: Bearer <它>
+ * key 與 AI Gateway 的環境變數由 scripts/debug-chrome.ts 處理（src/testing/test-api-key.ts，ADR 0019）。
  */
 import { spawn } from 'node:child_process';
 import { posix, win32 } from 'node:path';
-import type { ClaudeEndpoint } from '../src/offscreen/claude-translator.ts';
-import { TEST_API_KEY_ENV } from '../src/testing/test-api-key.ts';
 import { evalInExtensionsPage, isListening, poll, withExtensionPage, type Cdp } from './debug-cdp.ts';
 
 type Env = Record<string, string | undefined>;
@@ -22,28 +17,6 @@ export function dataDir({ platform, env, home }: { platform: NodeJS.Platform; en
   const path = pathFor(platform);
   if (platform === 'win32') return path.join(env.LOCALAPPDATA || path.join(env.USERPROFILE || home, 'AppData', 'Local'), 'naruhodo');
   return path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'naruhodo');
-}
-
-export type KeySource = { kind: 'env'; apiKey: string } | { kind: 'op' } | { kind: 'missing'; message: string };
-
-/** 自動設定要存進外掛的 key：環境變數優先；沒有就看有沒有 1Password CLI（Windows 上的用法）。 */
-export function keySource(env: Env, hasOp: boolean): KeySource {
-  const apiKey = env[TEST_API_KEY_ENV];
-  if (apiKey) return { kind: 'env', apiKey };
-  if (hasOp) return { kind: 'op' };
-  return {
-    kind: 'missing',
-    message: `自動設定外掛需要 Claude key：設環境變數 ${TEST_API_KEY_ENV}，或裝 1Password CLI（op）並建立 ~/.config/naruhodo/op.env（scripts/with-op.ts）。`,
-  };
-}
-
-/** 翻譯要不要改送到別的地方（只有 debug build 會用，scripts/build.ts）；沒設 NARUHODO_ANTHROPIC_BASE_URL 就直接打 api.anthropic.com。 */
-export function anthropicEndpoint(env: Env): ClaudeEndpoint | undefined {
-  const base = env.NARUHODO_ANTHROPIC_BASE_URL;
-  if (!base) return undefined;
-  const token = env.NARUHODO_AIG_TOKEN;
-  if (!token) console.warn('有 NARUHODO_ANTHROPIC_BASE_URL 但沒有 NARUHODO_AIG_TOKEN：要驗證的 gateway 會回 401');
-  return { url: `${base.replace(/\/+$/, '')}/v1/messages`, headers: token ? { 'cf-aig-authorization': `Bearer ${token}` } : {} };
 }
 
 export interface BrowserPlan {

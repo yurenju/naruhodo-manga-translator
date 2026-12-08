@@ -26,6 +26,8 @@ disable-model-invocation: true
 
 `report:replay`（資料齊全時）、`smoke:regressions`、`smoke` 每跑一次，開發者都要在 1Password 核准一次。這是刻意的：開發者因此看得到 agent 在用 key（[docs/agents/testing.md](../../../docs/agents/testing.md)）。跑之前告訴開發者要核准什麼；核准被拒或逾時，指令會失敗，等開發者回來再跑。能一起跑的就一次跑完，少跳幾次核准。
 
+Claude 呼叫一律經 AI Gateway（[ADR 0019](../../../docs/adr/0019-local-claude-calls-go-through-ai-gateway.md)）。key 與 gateway 的三個環境變數都已經在環境裡時（Docker Sandbox）不經 `op run`，核准改在 host 上、約一小時一次。第一次用之前照 [docs/agents/sbx-setup.md](../../../docs/agents/sbx-setup.md#checking-it-works) 檢查；回 401 就停下來請開發者看 host 上的 sbx secret，不要自己找別的路拿 key。
+
 ### 回歸案例：改寫，先紅後綠
 
 回歸測試集在 `src/offscreen/translation-regressions.smoke.ts`（框架：`src/testing/translation-regression.ts`），只跑它用 `npm run smoke:regressions`，加 `-- -t "<案例名稱>"` 只跑一筆。

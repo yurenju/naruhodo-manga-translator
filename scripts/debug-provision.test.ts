@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anthropicEndpoint, browserPlan, dataDir, keySource } from './debug-provision.ts';
+import { browserPlan, dataDir } from './debug-provision.ts';
 
 describe('dataDir：debug Chrome 的外掛、profile 與錄製放哪', () => {
   it('Windows 照舊用 %LOCALAPPDATA%\\naruhodo', () => {
@@ -13,42 +13,6 @@ describe('dataDir：debug Chrome 的外掛、profile 與錄製放哪', () => {
   it('沒設 XDG_DATA_HOME 就用 ~/.local/share/naruhodo', () => {
     expect(dataDir({ platform: 'linux', env: {}, home: '/home/a' })).toBe('/home/a/.local/share/naruhodo');
     expect(dataDir({ platform: 'darwin', env: { XDG_DATA_HOME: '' }, home: '/Users/a' })).toBe('/Users/a/.local/share/naruhodo');
-  });
-});
-
-describe('keySource：自動設定用的 Claude key 從哪來', () => {
-  it('有 NARUHODO_ANTHROPIC_KEY 就用它，不管有沒有 op', () => {
-    expect(keySource({ NARUHODO_ANTHROPIC_KEY: 'sk-ant-x' }, true)).toEqual({ kind: 'env', apiKey: 'sk-ant-x' });
-  });
-
-  it('沒有環境變數、有 op：交給 with-op 跑', () => {
-    expect(keySource({}, true)).toEqual({ kind: 'op' });
-  });
-
-  it('兩個都沒有：錯誤訊息說要設哪個環境變數', () => {
-    const source = keySource({ NARUHODO_ANTHROPIC_KEY: '' }, false);
-
-    expect(source.kind).toBe('missing');
-    expect(source.kind === 'missing' && source.message).toContain('NARUHODO_ANTHROPIC_KEY');
-  });
-});
-
-describe('anthropicEndpoint：翻譯要不要改經 API gateway', () => {
-  it('沒設 NARUHODO_ANTHROPIC_BASE_URL：不換（直接打 api.anthropic.com）', () => {
-    expect(anthropicEndpoint({ NARUHODO_AIG_TOKEN: 't' })).toBeUndefined();
-  });
-
-  it('設了：base URL 後面接 /v1/messages（結尾的斜線不重複）', () => {
-    expect(anthropicEndpoint({ NARUHODO_ANTHROPIC_BASE_URL: 'https://gw.example/acct/gw/anthropic/' })).toEqual({
-      url: 'https://gw.example/acct/gw/anthropic/v1/messages',
-      headers: {},
-    });
-  });
-
-  it('有 NARUHODO_AIG_TOKEN：多帶 cf-aig-authorization', () => {
-    expect(anthropicEndpoint({ NARUHODO_ANTHROPIC_BASE_URL: 'https://gw.example/anthropic', NARUHODO_AIG_TOKEN: 'tok' })?.headers).toEqual({
-      'cf-aig-authorization': 'Bearer tok',
-    });
   });
 });
 

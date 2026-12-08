@@ -7,23 +7,26 @@ import { build, E2E_WORKER_PORTS, pickE2eWorkerPort } from './build.ts';
 let prodDir: string;
 let e2eDir: string;
 let debugDir: string;
+let e2eGatewayDir: string;
 
-/** debug build 才用：翻譯改經 API gateway（scripts/debug-provision.ts 的 anthropicEndpoint）。prod build 也給，證明會被忽略。 */
+/** debug 與 e2e build 用：本地的翻譯經 AI Gateway（ADR 0019，src/testing/test-api-key.ts 的 anthropicEndpoint）。prod build 也給，證明會被忽略。 */
 const ENDPOINT = { url: 'https://gateway.example/anthropic/v1/messages', headers: { 'cf-aig-authorization': 'Bearer gw-token' } };
 
 beforeAll(async () => {
   prodDir = await mkdtemp(join(tmpdir(), 'manga-prod-'));
   e2eDir = await mkdtemp(join(tmpdir(), 'manga-e2e-'));
   debugDir = await mkdtemp(join(tmpdir(), 'manga-debug-'));
+  e2eGatewayDir = await mkdtemp(join(tmpdir(), 'manga-e2e-gateway-'));
   await Promise.all([
     build({ e2e: false, outDir: prodDir, anthropicEndpoint: ENDPOINT }),
     build({ e2e: true, outDir: e2eDir }),
     build({ e2e: false, debug: true, outDir: debugDir, anthropicEndpoint: ENDPOINT }),
+    build({ e2e: true, outDir: e2eGatewayDir, workerPort: E2E_WORKER_PORTS.first, anthropicEndpoint: ENDPOINT }),
   ]);
 }, 30_000);
 
 afterAll(async () => {
-  await Promise.all([prodDir, e2eDir, debugDir].map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all([prodDir, e2eDir, debugDir, e2eGatewayDir].map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 const readJson = async (dir: string, file: string) => JSON.parse(await readFile(join(dir, file), 'utf8'));
@@ -214,6 +217,14 @@ describe('debug build', () => {
     expect(debug).toContain('Bearer gw-token');
     expect(prod).not.toContain(ENDPOINT.url);
     expect(prod).not.toContain('gw-token');
+  });
+
+  it('e2e build 給了 anthropicEndpoint 也帶上（browser smoke 打真 API 時經 gateway）；沒給就沒有', async () => {
+    const [withGateway, without] = await Promise.all([readText(e2eGatewayDir, 'offscreen.js'), readText(e2eDir, 'offscreen.js')]);
+
+    expect(withGateway).toContain(ENDPOINT.url);
+    expect(withGateway).toContain('Bearer gw-token');
+    expect(without).not.toContain(ENDPOINT.url);
   });
 });
 

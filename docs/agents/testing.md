@@ -8,7 +8,7 @@
 | Worker | Does the Worker's HTTP API answer right? | `npm test` (vitest project `worker`) | no | — | Anthropic faked with `vi.spyOn(fetch)` | shares unit's 15 s | every change |
 | browser test | Do the pieces connect? | `npm run test:browser` | real (mock site) | FakeEngine (replayed) | FakeTranslator (in the extension, or in the local Worker) | none: much of the extension can only be checked in a browser | CI: `npm run ci:browser` and every PR push; locally only to write a browser test or reproduce a CI failure (below) |
 | e2e | Still right with the real models? | `npm run e2e` | real (mock site) | real models (wasm) | FakeTranslator | none; run only when needed | see below |
-| smoke | Does the real Claude API still work? | `npm run smoke` | real (mock site) | real models | real Claude API (direct, and through the local Worker) | — | only when the Claude integration changes; costs money; the key comes from 1Password (below) |
+| smoke | Does the real Claude API still work? | `npm run smoke` | real (mock site) | real models | real Claude API through the AI Gateway (from the extension, and through the local Worker) | — | only when the Claude integration changes; costs money; the key comes from 1Password (below) |
 | smoke:paddle | Do a real Paddle sandbox checkout (quarterly and yearly) and a refund reach the Worker? | `npm run smoke:paddle` | real (mock site + local product site) | FakeEngine | — (Paddle sandbox: real checkout overlay, test card, webhook through a cloudflared tunnel) | — | only when the Paddle integration changes; needs `~/.config/naruhodo/paddle-sandbox.env`; takes about 15 minutes (the sandbox approves the refund after ~8); a CAPTCHA on the payment screen means stop and ask the developer |
 
 A layer over its budget is a signal that tests have drifted up: find the ones that belong lower.
@@ -36,20 +36,32 @@ npm run test:browser -- browser/page-turn.spec.ts -g "翻頁"
 
 Done means the CI `browser` job is green: before reporting a PR done (or marking an integration branch's draft PR ready), check CI. A failure there in a spec you did not touch is yours to fix. implement-spec's ticket sessions follow the same rule.
 
-## The real Claude key (smoke, local Worker)
+## The real Claude key and the AI Gateway (smoke, local Worker, debug Chrome)
 
-`npm run smoke` and `npm run worker:dev` (the local Worker on `env.dev`, real Anthropic and Paddle sandbox) run under `op run` (`scripts/with-op.ts`): the 1Password CLI resolves the key once when the command starts, puts it in `NARUHODO_ANTHROPIC_KEY` for every process underneath, and it is gone when the command ends. The key is never written to disk: not in `~/.config`, not in `worker/.dev.vars`, not in a temporary file. The local Worker gets it as `CLAUDE_API_KEY` in its environment; `env.dev`'s `secrets.required` in `worker/wrangler.jsonc` is what makes wrangler read secrets from the environment.
+Every Claude call made on a developer's machine goes through the Cloudflare AI Gateway; only production (the released extension's Own API Key and the production Worker) talks to `api.anthropic.com` directly ([ADR 0019](../adr/0019-local-claude-calls-go-through-ai-gateway.md)). That covers the debug build (`debug:chrome`), the e2e build when the browser smoke calls the real API, the local Worker (`worker:dev`, `env.dev`), `report:replay`, the smoke tests and the translation regression suite. A tool that would call Claude without the gateway settings stops with an error that points here; it never falls back to `api.anthropic.com`. The one exception is building: `build:e2e` without the settings builds an extension that talks to `api.anthropic.com`, because CI's browser tests use the same build and never call the real API.
+
+Three environment variables, the same on every operating system:
+
+| Variable | What it is |
+| --- | --- |
+| `NARUHODO_ANTHROPIC_KEY` | The Anthropic API key, sent as `x-api-key` |
+| `NARUHODO_AIG_TOKEN` | The AI Gateway token (Run permission only), sent as `cf-aig-authorization: Bearer <token>` |
+| `NARUHODO_ANTHROPIC_BASE_URL` | The gateway's Anthropic prefix, `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/anthropic`; `/v1/messages` is appended |
+
+The tools look only at these variables and never at which machine they run on. When all three are already in the environment, they are used as they are; that is a Docker Sandbox, where the two secrets are placeholders the sbx proxy swaps on their way to the gateway ([sbx-setup.md](sbx-setup.md#translation-tools-in-the-sandbox)). When any of them is missing, the command runs under `op run` (`scripts/with-op.ts`; `report:replay` and `debug:chrome` re-run themselves under it): the 1Password CLI resolves the secrets once when the command starts, puts them in the environment of every process underneath, and they are gone when the command ends. They are never written to disk: not in `~/.config`, not in `worker/.dev.vars`, not in a temporary file. The local Worker gets them as `CLAUDE_API_KEY`, `CLAUDE_AIG_TOKEN` and `CLAUDE_API_BASE_URL` (`scripts/worker-dev.ts`); `env.dev`'s `secrets.required` in `worker/wrangler.jsonc` is what makes wrangler read them from the environment, and production declares none of the gateway names (`scripts/wrangler-config.test.ts`).
 
 The translation regression suite (`src/offscreen/translation-regressions.smoke.ts`) is part of `npm run smoke`: one rewritten case per fixed Translation Report, each re-translated 10 times and passing at 9 (`src/testing/translation-regression.ts`, unit-tested with a fake translator). `npm run smoke:regressions` runs only that file (add `-- -t "<case name>"` for one case).
 
-`npm run report:replay -- <Discussion number>` (`scripts/report-replay.ts`) re-translates the Line a Problem Report names, 10 times by default (`--times N`; `--file <path>` reads a report from disk instead): it parses the report first and goes through `op run` only when the report has the Line's text, so an old report fails without asking for the key.
+`npm run report:replay -- <Discussion number>` (`scripts/report-replay.ts`) re-translates the Line a Problem Report names, 10 times by default (`--times N`; `--file <path>` reads a report from disk instead): it parses the report first and asks for the secrets only when the report has the Line's text, so an old report fails without asking for the key.
 
-Each run asks for 1Password approval once. That prompt is on purpose: it is how the developer sees that an agent is spending the key. An agent runs these commands only when the developer is there to approve; a denied or timed-out approval fails the command, it does not skip.
+With `op run`, each run asks for 1Password approval once. That prompt is on purpose: it is how the developer sees that an agent is spending the key. An agent runs these commands only when the developer is there to approve; a denied or timed-out approval fails the command, it does not skip. In a Docker Sandbox the approval happens on the host instead, about once an hour.
 
-The reference lives outside the repo in `~/.config/naruhodo/op.env`, the only place looked at; the developer creates it:
+For `op run`, the file lives outside the repo in `~/.config/naruhodo/op.env` (on Windows `%USERPROFILE%\.config\naruhodo\op.env`), the only place looked at; the developer creates it with references to 1Password (not the values) and the gateway URL:
 
 ```
 NARUHODO_ANTHROPIC_KEY=op://<vault>/<item>/<field>
+NARUHODO_AIG_TOKEN=op://<vault>/<item>/<field>
+NARUHODO_ANTHROPIC_BASE_URL=https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/anthropic
 ```
 
 Running a smoke file directly (`npx vitest`/`npx playwright test` without `op run`) skips with "已跳過". Don't name the variable `ANTHROPIC_API_KEY`: Claude Code signs in with it.

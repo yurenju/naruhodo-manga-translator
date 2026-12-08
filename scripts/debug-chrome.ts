@@ -17,8 +17,6 @@
  * 選項：--headless、--fresh、--chrome <path>（例如 Playwright 的 Chromium）、--profile <dir>、--port <n>、--load-extension（只有 Chromium 認得）
  * --profile 用短路徑：Chrome 在 profile 底下的 IndexedDB 路徑很深，超過 Windows 260 字元時外掛的 IndexedDB 會開不起來（LOCK: File not found）。
  */
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { appendFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -26,11 +24,12 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { parseTrace } from '../src/shared/debug-trace.ts';
 import { detach } from '../src/shared/errors.ts';
+import { anthropicEndpoint, gatewayProblem, localClaudeMissing, readTestApiKey } from '../src/testing/test-api-key.ts';
 import { build } from './build.ts';
 import { connectCdp, EXTENSION_NAME, extensionId, isListening, type Cdp } from './debug-cdp.ts';
-import { anthropicEndpoint, browserPlan, dataDir, keySource, launchBrowser, provision, reloadExtension } from './debug-provision.ts';
+import { browserPlan, dataDir, launchBrowser, provision, reloadExtension } from './debug-provision.ts';
 import { extractImages, sessionName, sessionsToPrune } from './debug-session.ts';
-import { OP_ENV_FILE, opEnvProblem, runWithOp } from './with-op.ts';
+import { readyOrRerunUnderOp } from './with-op.ts';
 
 const BASE_DIR = dataDir({ platform: process.platform, env: process.env, home: homedir() });
 export const EXTENSION_DIR = join(BASE_DIR, 'extension');
@@ -171,19 +170,6 @@ function option(name: string): string | undefined {
   return i === -1 ? undefined : process.argv[i + 1];
 }
 
-const hasOp = () => spawnSync('op', ['--version'], { stdio: 'ignore' }).status === 0;
-
-/** 自動設定要用的 key；只有 1Password 時改在 op run 底下重跑整個指令（跳一次授權），回傳 undefined＝已經交給子行程。 */
-function apiKeyOrRerun(): string | undefined {
-  const source = keySource(process.env, hasOp());
-  if (source.kind === 'env') return source.apiKey;
-  if (source.kind === 'missing') throw new Error(source.message);
-  const problem = opEnvProblem(existsSync(OP_ENV_FILE) ? readFileSync(OP_ENV_FILE, 'utf8') : undefined);
-  if (problem) throw new Error(problem);
-  runWithOp(OP_ENV_FILE, [process.execPath, ...process.argv.slice(1)]);
-  return undefined;
-}
-
 async function main(): Promise<void> {
   const port = Number(option('--port') ?? DEFAULT_PORT);
   const reload = process.argv.includes('--reload');
@@ -200,14 +186,16 @@ async function main(): Promise<void> {
     profile: option('--profile'),
     loadExtension: process.argv.includes('--load-extension') || undefined,
   });
-  // 先確定拿得到 key 再 build、開瀏覽器：沒有 key 的 headless profile 只會辨識、不翻譯
-  const apiKey = plan.provision && !reload ? apiKeyOrRerun() : undefined;
-  if (plan.provision && !reload && apiKey === undefined) return;
+  // 先確定拿得到 key 與 gateway 設定再 build、開瀏覽器：沒有 key 的 headless profile 只會辨識、不翻譯
+  const needKey = plan.provision && !reload;
+  // 不分作業系統：值都在環境裡就直接用，不然在 op run 底下重跑（ADR 0019）
+  const missing = needKey ? localClaudeMissing(process.env) : gatewayProblem(process.env);
+  if (!readyOrRerunUnderOp(missing, [process.execPath, ...process.argv.slice(1)])) return;
+  const apiKey = needKey ? readTestApiKey() : undefined;
 
   const endpoint = anthropicEndpoint(process.env);
   await build({ e2e: false, debug: true, outDir: EXTENSION_DIR, anthropicEndpoint: endpoint });
-  // endpoint 是 build 時寫進去的：debug:reload 的環境裡少了 NARUHODO_ANTHROPIC_BASE_URL 就會改回直接打 Anthropic，所以每次都印出來
-  console.log(`built debug → ${EXTENSION_DIR}（翻譯送到 ${endpoint ? new URL(endpoint.url).origin : 'https://api.anthropic.com'}）`);
+  console.log(`built debug → ${EXTENSION_DIR}（翻譯送到 ${new URL(endpoint.url).origin}）`);
 
   if (reload) {
     if (!(await isListening(port))) throw new Error(`port ${port} 沒有開著的瀏覽器；先跑 npm run debug:chrome`);
