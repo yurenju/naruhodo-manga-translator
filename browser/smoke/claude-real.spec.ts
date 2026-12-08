@@ -5,6 +5,7 @@
  * - e2e build：仿 canvas 網站的 p01 經過本機 OCR 後送給 Haiku 5.5，逐字稿出現譯文，Page 的翻譯狀態顯示模型・秒數・費用，
  *   底部的狀態列不再留著辨識模型的下載進度（#365）。
  *   自備 API key 經 gateway 打 Anthropic 一次；內建翻譯經過本機 Worker（wrangler dev --env dev，同一把 key 放在它的 env）一次（#90），
+ *   Worker 經本機轉送器打 gateway（workerd 不走 proxy，src/testing/gateway-forwarder.ts），
  *   先用 email 驗證碼登入（env.dev 的寄信是假的實作，#91）。內建翻譯的翻譯狀態不顯示模型與費用（#92），只有秒數。
  * key 與 gateway 設定由 `npm run smoke` 經過 op run 從 1Password 放進環境（#175；Docker Sandbox 則已經在環境裡）；直接跑這個檔、沒有 key 時跳過並印出「已跳過」。
  * key 只在這個測試程序與它啟動的 Worker 裡，不印出、不寫進檔案。
@@ -13,7 +14,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import type { TranslationMode } from '../../src/shared/translation-mode.ts';
-import { anthropicEndpoint, gatewayProblem, readTestApiKey, TEST_API_KEY_ENV, workerGatewaySecrets } from '../../src/testing/test-api-key.ts';
+import { localWorkerGateway } from '../../src/testing/gateway-forwarder.ts';
+import { anthropicEndpoint, gatewayProblem, readTestApiKey, TEST_API_KEY_ENV } from '../../src/testing/test-api-key.ts';
 import { activateOnMockSite, expect, modelProgress, openSettings, selectTranslationMode, statusLines, test } from '../fixtures.ts';
 import { signInFromPanel } from '../sign-in.ts';
 import { startWorker } from '../worker.ts';
@@ -50,7 +52,14 @@ test.describe('e2e build', () => {
 
   test('Hosted Translation：本機 OCR → 本機 Worker（wrangler dev --env dev）→ Haiku 5.5', async ({ context, sw, extensionId, mockSite }) => {
     // key 只放在 wrangler 子行程的 env，不寫進檔案、不放在命令列參數裡
-    const stopWorker = await startWorker({ env: 'dev', secrets: { CLAUDE_API_KEY: apiKey!, ...workerGatewaySecrets(process.env) } });
+    const gateway = await localWorkerGateway(process.env);
+    let stopWorker: () => Promise<void>;
+    try {
+      stopWorker = await startWorker({ env: 'dev', secrets: { CLAUDE_API_KEY: apiKey!, ...gateway.secrets } });
+    } catch (error) {
+      await gateway.close();
+      throw error;
+    }
     try {
       const { panel } = await activateOnMockSite({
         context,
@@ -70,6 +79,7 @@ test.describe('e2e build', () => {
       await expectTranslatedP01(panel, 'hosted');
     } finally {
       await stopWorker();
+      await gateway.close();
     }
   });
 });
