@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { value } from '../testing/result.ts';
 import { readGroundTruth } from '../testing/synthetic.ts';
 import { createFakeTranslator, fakeSeriesGuess, NO_MATCH } from './fake-translator.ts';
 
@@ -6,7 +7,7 @@ const translator = createFakeTranslator([readGroundTruth('p01-basic'), readGroun
 
 describe('FakeTranslator', () => {
   it('依原文找到合成頁 ground truth，回傳它的譯文，ground truth 的狀聲詞回 sfx；OCR 錯一兩個字也找得到', async () => {
-    const output = await translator.translatePage({
+    const output = await value(translator.translatePage({
       seriesNotes: [],
       priorPages: [],
       items: [
@@ -16,7 +17,7 @@ describe('FakeTranslator', () => {
         { id: 'l1', kind: 'loose', 原文: 'ハァ…ハァ…', orientation: 'vertical' },
         { id: 'l2', kind: 'loose', 原文: 'ドドドド', orientation: 'vertical' },
       ],
-    });
+    }));
 
     expect(output.items).toEqual([
       { id: 'b1', 譯文: '早安！今天好早喔', unreadable: false, sfx: false },
@@ -27,11 +28,11 @@ describe('FakeTranslator', () => {
   });
 
   it('找不到對應的原文時回傳固定字串', async () => {
-    const output = await translator.translatePage({
+    const output = await value(translator.translatePage({
       seriesNotes: [],
       priorPages: [],
       items: [{ id: 'x', kind: 'balloon', 原文: '全然関係ない文章です', orientation: 'vertical' }],
-    });
+    }));
 
     expect(output.items).toEqual([{ id: 'x', 譯文: NO_MATCH, unreadable: false, sfx: false }]);
   });
@@ -45,8 +46,8 @@ describe('FakeTranslator', () => {
       { kind: 'loose' as const, 原文: '朝七時', 譯文: '早上七點' },
     ];
 
-    const first = await withNotes.proposeNotes({ seriesNotes: [], items });
-    const again = await withNotes.proposeNotes({ seriesNotes: [{ ...パン, seriesId: 's', locked: false }], items });
+    const first = await value(withNotes.proposeNotes({ seriesNotes: [], items }));
+    const again = await value(withNotes.proposeNotes({ seriesNotes: [{ ...パン, seriesId: 's', locked: false }], items }));
 
     expect(first.notes_changes.added).toEqual([パン]);
     expect(again.notes_changes.added).toEqual([]);
@@ -57,7 +58,7 @@ describe('FakeTranslator', () => {
     const withNotes = createFakeTranslator([readGroundTruth('p01-basic')], { notes: [パン] });
     const items = [{ kind: 'balloon' as const, 原文: 'うん、パンを買いに行くんだ', 譯文: '嗯，我要去買胖' }];
 
-    const output = await withNotes.proposeNotes({ seriesNotes: [{ ...パン, 讀音: '', 譯文: '胖', seriesId: 's', locked: true }], items });
+    const output = await value(withNotes.proposeNotes({ seriesNotes: [{ ...パン, 讀音: '', 譯文: '胖', seriesId: 's', locked: true }], items }));
 
     expect(output.notes_changes).toEqual({
       added: [],
@@ -67,8 +68,8 @@ describe('FakeTranslator', () => {
   });
 
   it('不花錢、不改 Series Notes', async () => {
-    const output = await translator.translatePage({ seriesNotes: [], priorPages: [], items: [] });
-    const notes = await translator.proposeNotes({ seriesNotes: [], items: [] });
+    const output = await value(translator.translatePage({ seriesNotes: [], priorPages: [], items: [] }));
+    const notes = await value(translator.proposeNotes({ seriesNotes: [], items: [] }));
 
     expect(output.usage.costUsd).toBe(0);
     expect(notes.notes_changes).toEqual({ added: [], filled: [], suggestions: [] });
@@ -80,14 +81,14 @@ describe('FakeTranslator：模擬無法辨識', () => {
   it('指定的 ground truth 原文回傳 unreadable，譯文留空', async () => {
     const fake = createFakeTranslator([readGroundTruth('p01-basic')], { unreadableTexts: ['もちろん！'] });
 
-    const output = await fake.translatePage({
+    const output = await value(fake.translatePage({
       seriesNotes: [],
       priorPages: [],
       items: [
         { id: 'b1', kind: 'balloon', 原文: 'もちろん', orientation: 'vertical' },
         { id: 'b2', kind: 'balloon', 原文: 'いいにおい！', orientation: 'vertical' },
       ],
-    });
+    }));
 
     expect(output.items).toEqual([
       { id: 'b1', 譯文: '', unreadable: true, sfx: false },

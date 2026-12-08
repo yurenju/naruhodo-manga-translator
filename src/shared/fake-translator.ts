@@ -2,6 +2,7 @@
  * e2e 用的 Translator（spec #27 第 12 節）：回傳合成頁 ground truth 的譯文，不花錢、結果固定、不需要 API key。
  * TranslateInput 沒有座標，所以用原文相似度（1 − 字元編輯距離 / 長度）把 OCR 結果對回 ground truth。
  */
+import { ok } from './errors.ts';
 import { normalizeText } from './series-notes.ts';
 import type { NotesChanges, NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, TranslateInput, TranslateOutput, Translator } from './translator.ts';
 
@@ -82,12 +83,12 @@ const NO_COST = { usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, 
 export function createFakeTranslator(
   pages: readonly { texts: readonly GroundTruthText[] }[],
   { unreadableTexts = [], notes = [] }: FakeTranslatorOptions = {},
-): Translator {
+): Translator<never> {
   const texts = pages.flatMap((p) => p.texts);
   const unreadable = new Set(unreadableTexts);
   return {
-    async translatePage(input: TranslateInput): Promise<TranslateOutput> {
-      return {
+    async translatePage(input: TranslateInput) {
+      return ok<TranslateOutput>({
         items: input.items.map((item) => {
           let best: GroundTruthText | undefined;
           let bestScore = MIN_SIMILARITY;
@@ -104,13 +105,13 @@ export function createFakeTranslator(
             : { id: item.id, 譯文: NO_MATCH, unreadable: false, sfx: false };
         }),
         ...NO_COST,
-      };
+      });
     },
-    async proposeNotes(input: NotesInput): Promise<NotesOutput> {
-      return { notes_changes: notesChanges(notes, input), ...NO_COST };
+    async proposeNotes(input: NotesInput) {
+      return ok<NotesOutput>({ notes_changes: notesChanges(notes, input), ...NO_COST });
     },
-    async guessSeries(input: TitleSignals): Promise<SeriesGuessOutput> {
-      return { ...fakeSeriesGuess(input), ...NO_COST };
+    async guessSeries(input: TitleSignals) {
+      return ok<SeriesGuessOutput>({ ...fakeSeriesGuess(input), ...NO_COST });
     },
   };
 }

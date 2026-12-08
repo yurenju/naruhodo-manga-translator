@@ -5,8 +5,7 @@
  */
 import { SYNTHETIC_GROUND_TRUTH } from '../../src/background/synthetic-ground-truth.ts';
 import { createClaudeTranslator, gatewayEndpoint } from '../../src/offscreen/claude-translator.ts';
-import { BilledFailure } from '../../src/shared/claude-request.ts';
-import { ignoreFailure } from '../../src/shared/errors.ts';
+import { err, ignoreFailure, ok, type Result } from '../../src/shared/errors.ts';
 import { createFakeTranslator } from '../../src/shared/fake-translator.ts';
 import { isPracticeSpreadPage, type PracticeSpreadText } from '../../src/shared/practice-spread.ts';
 import { stripPages, stripPagesAdded } from '../../src/shared/strip.ts';
@@ -39,7 +38,7 @@ import {
   type Quota,
   type VerifyCodeResponse,
 } from '../../src/shared/hosted-api.ts';
-import type { CallInfo, SeriesGuessOutput, TranslateOutput, Translator, UsageObservations } from '../../src/shared/translator.ts';
+import type { BilledFailure, CallInfo, TranslateOutput, Translator, UsageObservations } from '../../src/shared/translator.ts';
 import { accountEmail, authenticate, deleteAccount, revokeSession, sendCode, verifyCode } from './auth.ts';
 import {
   continuable,
@@ -77,7 +76,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * env.test（browser test）用 FakeTranslator 取代 Anthropic；其他用 Worker 的 key 呼叫 Claude，429／5xx 的重試在 claude-translator.ts。
  * env.dev 經 AI Gateway（ADR 0019）；production 沒有 gateway 設定，直接打 api.anthropic.com。
  */
-function translator(env: Env): Translator {
+function translator(env: Env): Translator<BilledFailure> {
   if (__FAKE_ANTHROPIC__) return createFakeTranslator(SYNTHETIC_GROUND_TRUTH);
   const endpoint = env.CLAUDE_API_BASE_URL && env.CLAUDE_AIG_TOKEN ? gatewayEndpoint(env.CLAUDE_API_BASE_URL, env.CLAUDE_AIG_TOKEN) : undefined;
   return createClaudeTranslator({ apiKey: env.CLAUDE_API_KEY ?? '', endpoint, fetch: (url, init) => fetch(url, init), sleep, now: () => Date.now() });
@@ -116,29 +115,40 @@ const authed =
     return accountId ? handler(ctx, accountId) : signedOut();
   };
 
+/** Anthropic 呼叫失敗（429／5xx 重試後仍失敗、其他 HTTP 錯誤、網路錯誤）：回 502 與錯誤訊息。沒有計費，不印 log。 */
+const anthropicFailed = (e: unknown): Response => error(502, e instanceof Error ? e.message : String(e));
+
 /**
- * Anthropic 呼叫失敗：回 502 與錯誤訊息。Claude 回了答案卻不能用（BilledFailure，錢已經花了）時，另外在 Worker Logs 印一行
+ * Claude 回了答案卻不能用（BilledFailure，錢已經花了）：一樣回 502 與錯誤訊息，另外在 Worker Logs 印一行
  * anthropic_billed_failure，#17 對帳時算得到這筆錢（#238）。不寫 D1：寫成用量紀錄的話，CONTINUABLE 這類查詢會把它當成翻好的頁。
- * 這一行只有數字與原因，不放 Account id，也不放任何原文或譯文。429／5xx 重試後仍失敗、或其他 HTTP 錯誤沒有計費，不印。
+ * 這一行只有數字與原因，不放 Account id，也不放任何原文或譯文。
  */
-function anthropicFailed(kind: UsageKind, e: unknown): Response {
-  if (e instanceof BilledFailure) {
-    const { usage, model } = e.call;
-    console.warn(
-      JSON.stringify({
-        event: 'anthropic_billed_failure',
-        kind,
-        model,
-        input_tokens: usage.inputTokens,
-        output_tokens: usage.outputTokens,
-        cache_read_tokens: usage.cacheReadTokens,
-        cache_write_tokens: usage.cacheWriteTokens,
-        cost_usd: usage.costUsd,
-        reason: e.reason,
-      }),
-    );
+function billedFailed(kind: UsageKind, { call: { usage, model }, reason, message }: BilledFailure): Response {
+  console.warn(
+    JSON.stringify({
+      event: 'anthropic_billed_failure',
+      kind,
+      model,
+      input_tokens: usage.inputTokens,
+      output_tokens: usage.outputTokens,
+      cache_read_tokens: usage.cacheReadTokens,
+      cache_write_tokens: usage.cacheWriteTokens,
+      cost_usd: usage.costUsd,
+      reason,
+    }),
+  );
+  return error(502, message);
+}
+
+/** 呼叫 Translator：非預期的錯誤與 BilledFailure 都變成 502 回應，成功的交回 output。 */
+async function callAnthropic<O>(kind: UsageKind, run: () => Promise<Result<O, BilledFailure>>): Promise<Result<O, Response>> {
+  let result: Result<O, BilledFailure>;
+  try {
+    result = await run();
+  } catch (e) {
+    return err(anthropicFailed(e));
   }
-  return error(502, e instanceof Error ? e.message : String(e));
+  return result.ok ? result : err(billedFailed(kind, result.error));
 }
 
 /** 額度用完：沒訂閱是免費額度用完，訂閱中是本月額度用完（重置日期由外掛重讀 GET /v1/account）。 */
@@ -185,7 +195,7 @@ const llm =
   <I, O extends CallInfo>(
     kind: UsageKind,
     parse: (body: unknown) => I | undefined,
-    run: (t: Translator, input: I) => Promise<O>,
+    run: (t: Translator<BilledFailure>, input: I) => Promise<Result<O, BilledFailure>>,
     { pageRecord = () => undefined, practice = () => false, strip = () => undefined, observe = () => ({}) }: LlmRules<I, O> = {},
   ): AuthedHandler =>
   async ({ request, env, now }, accountId) => {
@@ -214,12 +224,9 @@ const llm =
           : page !== undefined && (await continuable(env.DB, accountId, page, now));
       if (blocked && !(await free())) return blocked;
     }
-    let output: O;
-    try {
-      output = await run(translator(env), input);
-    } catch (e) {
-      return anthropicFailed(kind, e);
-    }
+    const called = await callAnthropic(kind, () => run(translator(env), input));
+    if (!called.ok) return called.error;
+    const output = called.value;
     const record = await recordUsage(env.DB, accountId, kind, output, now, page, isPractice, stripInput !== undefined, observe(input, output));
     if (stripInput) {
       // 這一串排在這筆前面的句數加上這次的，跨過幾個 8 句就扣幾頁；第一頁就扣不到回 402（譯文丟掉），之後扣不到的照樣回譯文
@@ -301,7 +308,10 @@ const ROUTES: Record<string, Handler> = {
     llm(
       'translate',
       parseTranslateInput,
-      async (t, input) => withEmptyReadings(await t.translatePage(input)),
+      async (t, input) => {
+        const result = await t.translatePage(input);
+        return result.ok ? ok(withEmptyReadings(result.value)) : result;
+      },
       {
         pageRecord: (input) => input.pageUsageRecordId,
         practice: (input) => isPracticeSpreadPage(input.items.map((item) => item.原文), practiceSpread as PracticeSpreadText),
@@ -318,12 +328,9 @@ const ROUTES: Record<string, Handler> = {
     const input = parseTitleSignals(await jsonBody(request));
     if (input === undefined) return invalid();
     if (!(await env.SERIES_GUESS_BY_ACCOUNT.limit({ key: accountId })).success) return error(429, '猜作品太頻繁', 'rateLimited');
-    let output: SeriesGuessOutput;
-    try {
-      output = await translator(env).guessSeries(input);
-    } catch (e) {
-      return anthropicFailed('series_guess', e);
-    }
+    const called = await callAnthropic('series_guess', () => translator(env).guessSeries(input));
+    if (!called.ok) return called.error;
+    const output = called.value;
     await recordUsage(env.DB, accountId, 'series_guess', output, now);
     return Response.json(output);
   }),

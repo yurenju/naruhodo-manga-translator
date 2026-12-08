@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { detach } from '../shared/errors.ts';
+import { detach, err, ok } from '../shared/errors.ts';
 import { sameLongPage } from '../shared/long-page.ts';
 import type { AnalyzeRequest, LineBox, PageThumb, PageView } from '../shared/messages.ts';
 import type { Capture } from './scan.ts';
 import type { PageText, PageTranslation } from '../shared/page-text.ts';
 import { editEntry, type NotesSuggestion, type SeriesNotes } from '../shared/series-notes.ts';
-import type { NotesChanges, NotesEntry, NotesInput, TranslateInput, TranslateOutput, Translator } from '../shared/translator.ts';
+import type { NotesChanges, NotesEntry, NotesInput, TranslateInput, TranslateOutput, Translator, TranslatorFailure } from '../shared/translator.ts';
 import { createClaudeTranslator } from '../offscreen/claude-translator.ts';
-import { QuotaExhaustedError } from './hosted-translator.ts';
+import { value } from '../testing/result.ts';
 import { createTranscriber, type NotesStore, type PageCache, type TranscriberDeps } from './transcribe.ts';
 
 const rect = { x: 0, y: 0, w: 1, h: 1 };
@@ -106,10 +106,10 @@ const noChanges = (): NotesChanges => ({ added: [], filled: [], suggestions: [] 
 /** ② 什麼都不改；猜不出作品（transcriber 不猜作品，只是 Translator 要有這個方法）。 */
 const noNotes: Pick<Translator, 'proposeNotes' | 'guessSeries'> = {
   async proposeNotes() {
-    return { notes_changes: noChanges(), usage: { inputTokens: 500, outputTokens: 80, cacheReadTokens: 0, costUsd: 0.0001 }, model: 'claude-haiku-5-5', latencyMs: 1500 };
+    return ok({ notes_changes: noChanges(), usage: { inputTokens: 500, outputTokens: 80, cacheReadTokens: 0, costUsd: 0.0001 }, model: 'claude-haiku-5-5', latencyMs: 1500 });
   },
   async guessSeries() {
-    return { status: 'unknown', 原名: '', 中文譯名: '', usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 }, model: 'claude-haiku-5-5', latencyMs: 0 };
+    return ok({ status: 'unknown' as const, 原名: '', 中文譯名: '', usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 }, model: 'claude-haiku-5-5', latencyMs: 0 });
   },
 };
 
@@ -118,12 +118,12 @@ function translatorReturning(zh: string, calls: TranslateInput[] = []): Translat
     ...noNotes,
     async translatePage(input) {
       calls.push(input);
-      return {
+      return ok({
         items: input.items.map((i) => ({ id: i.id, 譯文: `${zh}-${i.id}`, unreadable: false })),
         usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 700, costUsd: 0.000137 },
         model: 'claude-haiku-5-5',
         latencyMs: 2300,
-      };
+      });
     },
   };
 }
@@ -155,7 +155,7 @@ describe('逐字稿：本機流水線＋Translator', () => {
       ...noNotes,
       async translatePage(i) {
         input = i;
-        return {
+        return ok({
           items: [
             { id: 'b1', 譯文: '今天', unreadable: false, sfx: false },
             { id: 'l1', 譯文: '咚', unreadable: true, sfx: true },
@@ -163,7 +163,7 @@ describe('逐字稿：本機流水線＋Translator', () => {
           usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 },
           model: 'fake',
           latencyMs: 0,
-        };
+        });
       },
     };
     const { transcriber, published } = setup({ getTranslator: () => translator });
@@ -402,11 +402,11 @@ describe('翻譯此頁', () => {
     expect(transcriber.get(1)[0]!.transcript).toEqual({ state: 'done', text: pageText, translated: false, translateError: 'Claude API 500：boom' });
   });
 
-  it('額度用完（QuotaExhaustedError）不算翻譯失敗：顯示原文與 kuromoji 讀音，不帶錯誤，記下是哪種額度（Page 上的紅標籤）', async () => {
-    const translator: Translator = {
-      ...noNotes,
-      translatePage: async () => Promise.reject(new QuotaExhaustedError('Hosted Translation 402：免費額度已用完', 'freePagesExhausted')),
-    };
+  /** translatePage 回這個預期中的失敗的 Translator。 */
+  const failingWith = (failure: TranslatorFailure): Translator => ({ ...noNotes, translatePage: async () => err(failure) });
+
+  it('額度用完（unavailable）不算翻譯失敗：顯示原文與 kuromoji 讀音，不帶錯誤，記下是哪種額度（Page 上的紅標籤）', async () => {
+    const translator = failingWith({ kind: 'unavailable', reason: 'freePagesExhausted' });
     const { transcriber } = setup({ getTranslator: () => translator });
 
     await transcriber.update(1, [thumb('a1')], capture);
@@ -415,10 +415,7 @@ describe('翻譯此頁', () => {
   });
 
   it('本月額度用完：記成 monthly', async () => {
-    const translator: Translator = {
-      ...noNotes,
-      translatePage: async () => Promise.reject(new QuotaExhaustedError('Hosted Translation 402：本月額度已用完', 'monthlyLimitReached')),
-    };
+    const translator = failingWith({ kind: 'unavailable', reason: 'monthlyLimitReached' });
     const { transcriber } = setup({ getTranslator: () => translator });
 
     await transcriber.update(1, [thumb('a1')], capture);
@@ -427,15 +424,43 @@ describe('翻譯此頁', () => {
   });
 
   it('今天全站的免費額度發完了（Daily Free Pages Cap）：記成 pausedToday，不是自己的免費額度用完', async () => {
-    const translator: Translator = {
-      ...noNotes,
-      translatePage: async () => Promise.reject(new QuotaExhaustedError('Hosted Translation 402：今天的免費額度已經發完', 'freePagesPausedToday')),
-    };
+    const translator = failingWith({ kind: 'unavailable', reason: 'freePagesPausedToday' });
     const { transcriber } = setup({ getTranslator: () => translator });
 
     await transcriber.update(1, [thumb('a1')], capture);
 
     expect(transcriber.get(1)[0]!.transcript).toMatchObject({ translated: false, quotaExhausted: 'pausedToday' });
+  });
+
+  it.each(['noApiKey', 'signedOut'] as const)(
+    '翻到一半失去翻譯資格（%s）：跟沒有 Translator 一樣只顯示原文與讀音，不帶錯誤（要設定或登入的提示在 side panel）',
+    async (reason) => {
+      const translator = failingWith({ kind: 'unavailable', reason });
+      const { transcriber } = setup({ getTranslator: () => translator });
+
+      await transcriber.update(1, [thumb('a1')], capture);
+
+      expect(transcriber.get(1)[0]!.transcript).toEqual({ state: 'done', text: pageText, translated: false });
+    },
+  );
+
+  it('Claude 回了答案卻不能用（billed）：跟其他翻譯失敗一樣顯示錯誤訊息', async () => {
+    const translator = failingWith({
+      kind: 'billed',
+      message: 'Claude 沒有完成回答（stop_reason: max_tokens）',
+      reason: 'max_tokens',
+      call: { usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 }, model: 'claude-haiku-5-5' },
+    });
+    const { transcriber } = setup({ getTranslator: () => translator });
+
+    await transcriber.update(1, [thumb('a1')], capture);
+
+    expect(transcriber.get(1)[0]!.transcript).toEqual({
+      state: 'done',
+      text: pageText,
+      translated: false,
+      translateError: 'Claude 沒有完成回答（stop_reason: max_tokens）',
+    });
   });
 
   it('還沒設定 key 時按「翻譯此頁」不改變逐字稿', async () => {
@@ -533,7 +558,7 @@ describe('翻譯此頁', () => {
 
 describe('翻譯快取', () => {
   function countingTranslator() {
-    const translator = { ...noNotes, translatePage: vi.fn(async () => translatedOutput()) } satisfies Translator;
+    const translator = { ...noNotes, translatePage: vi.fn(async () => ok(translatedOutput())) } satisfies Translator;
     return translator;
   }
 
@@ -730,7 +755,7 @@ describe('翻譯快取', () => {
       proposeNotes,
       translatePage: async () => {
         deleted = true;
-        return translatedOutput();
+        return ok(translatedOutput());
       },
     };
     const { transcriber } = setup({
@@ -918,7 +943,7 @@ describe('翻譯佇列（#34）', () => {
   });
 
   it('翻走再翻回來：命中快取（狀態是「快取」），不再翻譯', async () => {
-    const translator = { ...noNotes, translatePage: vi.fn(async () => translatedOutput()) } satisfies Translator;
+    const translator = { ...noNotes, translatePage: vi.fn(async () => ok(translatedOutput())) } satisfies Translator;
     const { transcriber } = setup({ getTranslator: () => translator });
     await transcriber.update(1, [thumb('a1')], capture);
     await transcriber.update(1, [thumb('a2')], capture);
@@ -943,7 +968,7 @@ describe('翻譯佇列（#34）', () => {
   });
 
   it('Series 換了 ID（reassignSeries，#36 合併）：之後重新翻譯寫進新的 ID', async () => {
-    const translator = { ...noNotes, translatePage: vi.fn(async () => translatedOutput()) } satisfies Translator;
+    const translator = { ...noNotes, translatePage: vi.fn(async () => ok(translatedOutput())) } satisfies Translator;
     const cache = memoryCache();
     const { transcriber } = setup({ getTranslator: () => translator, cache });
     await transcriber.update(1, [thumb('a1')], capture);
@@ -1000,7 +1025,7 @@ describe('翻譯佇列（#34）', () => {
   });
 
   it('按了重新翻譯、擷取前就翻頁（同一個 anchor 換成別頁）：新的那頁照常用快取，不多翻', async () => {
-    const translator = { ...noNotes, translatePage: vi.fn(async () => translatedOutput()) } satisfies Translator;
+    const translator = { ...noNotes, translatePage: vi.fn(async () => ok(translatedOutput())) } satisfies Translator;
     const { transcriber } = setup({ getTranslator: () => translator });
     await transcriber.update(1, [thumb('a1', HASHES.a2)], capture);
     await transcriber.update(1, [thumb('a1')], capture);
@@ -1031,7 +1056,7 @@ describe('翻譯佇列（#34）', () => {
   });
 
   it('同 origin 重新整理（resetPages）：同一頁重新從快取拿', async () => {
-    const translator = { ...noNotes, translatePage: vi.fn(async () => translatedOutput()) } satisfies Translator;
+    const translator = { ...noNotes, translatePage: vi.fn(async () => ok(translatedOutput())) } satisfies Translator;
     const { transcriber, published } = setup({ getTranslator: () => translator });
     await transcriber.update(1, [thumb('a1')], capture);
 
@@ -1175,7 +1200,7 @@ function translatorWithNotes(changes: NotesChanges[], inputs: TranslateInput[] =
     translatePage: (input) => translatorReturning('譯', inputs).translatePage(input),
     async proposeNotes(input) {
       notesInputs.push(structuredClone(input));
-      return { ...(await noNotes.proposeNotes(input)), notes_changes: changes[call++] ?? noChanges() };
+      return ok({ ...(await value(noNotes.proposeNotes(input))), notes_changes: changes[call++] ?? noChanges() });
     },
   };
 }
@@ -1189,7 +1214,7 @@ function gatedNotes(sent: { input: NotesInput; reply(changes: NotesChanges): voi
       new Promise((resolve, reject) =>
         sent.push({
           input,
-          reply: (changes) => detach(noNotes.proposeNotes(input).then((output) => resolve({ ...output, notes_changes: changes })), '測試放行時才回應'),
+          reply: (changes) => detach(value(noNotes.proposeNotes(input)).then((output) => resolve(ok({ ...output, notes_changes: changes }))), '測試放行時才回應'),
           fail: () => reject(new Error('Claude API 500')),
         }),
       ),
@@ -1219,8 +1244,8 @@ describe('Series Notes 累積（#37、ADR 0005）', () => {
     const unreadableLoose: Translator = {
       ...translator,
       async translatePage(input) {
-        const output = await translator.translatePage(input);
-        return { ...output, items: output.items.map((i) => (i.id === 'l1' ? { ...i, 譯文: '', unreadable: true } : i)) };
+        const output = await value(translator.translatePage(input));
+        return ok({ ...output, items: output.items.map((i) => (i.id === 'l1' ? { ...i, 譯文: '', unreadable: true } : i)) });
       },
     };
     const { transcriber } = setup({ getTranslator: () => unreadableLoose, notes: memoryNotes([note('明日', '明天')]) });
@@ -1242,7 +1267,7 @@ describe('Series Notes 累積（#37、ADR 0005）', () => {
   it('① 帶回用量紀錄 id（Hosted Translation）時，② 把它帶回去，Notes 的用量歸到這一頁', async () => {
     const notesInputs: NotesInput[] = [];
     const translator = translatorWithNotes([], [], notesInputs);
-    const hosted: Translator = { ...translator, translatePage: async (input) => ({ ...(await translator.translatePage(input)), usageRecordId: 42 }) };
+    const hosted: Translator = { ...translator, translatePage: async (input) => ok({ ...(await value(translator.translatePage(input))), usageRecordId: 42 }) };
     const { transcriber } = setup({ getTranslator: () => hosted, notes: memoryNotes() });
 
     await transcriber.update(1, [thumb('a1')], capture);
@@ -1517,9 +1542,9 @@ describe('Prior Pages（ADR 0005）', () => {
       getTranslator: () => ({
         ...translator,
         async translatePage(input) {
-          const output = await translator.translatePage(input);
-          if (!empty.has(input.items[0]!.原文)) return output;
-          return { ...output, items: output.items.map((i) => ({ ...i, 譯文: '', unreadable: true })) };
+          const output = await value(translator.translatePage(input));
+          if (!empty.has(input.items[0]!.原文)) return ok(output);
+          return ok({ ...output, items: output.items.map((i) => ({ ...i, 譯文: '', unreadable: true })) });
         },
       }),
     });
@@ -1537,9 +1562,9 @@ describe('Prior Pages（ADR 0005）', () => {
       getTranslator: () => ({
         ...translator,
         async translatePage(input) {
-          const output = await translator.translatePage(input);
-          if (input.items[0]!.原文 !== 'a2') return output;
-          return { ...output, items: output.items.map((i) => ({ ...i, 譯文: '', unreadable: true })) };
+          const output = await value(translator.translatePage(input));
+          if (input.items[0]!.原文 !== 'a2') return ok(output);
+          return ok({ ...output, items: output.items.map((i) => ({ ...i, 譯文: '', unreadable: true })) });
         },
       }),
     });
@@ -1559,8 +1584,8 @@ describe('Prior Pages（ADR 0005）', () => {
       getTranslator: () => ({
         ...translator,
         async translatePage(input) {
-          const output = await translator.translatePage(input);
-          return { ...output, items: output.items.map((i) => (i.id === 'l1' ? { ...i, 譯文: '', unreadable: true } : i)) };
+          const output = await value(translator.translatePage(input));
+          return ok({ ...output, items: output.items.map((i) => (i.id === 'l1' ? { ...i, 譯文: '', unreadable: true } : i)) });
         },
       }),
     });
@@ -1837,7 +1862,7 @@ describe('過時提示（#38）', () => {
     const dated: Translator = {
       ...noNotes,
       async translatePage(input) {
-        return { ...(await translatorReturning('譯').translatePage(input)), model: 'claude-haiku-5-5-20261001' };
+        return ok({ ...(await value(translatorReturning('譯').translatePage(input))), model: 'claude-haiku-5-5-20261001' });
       },
     };
     const first = setup({ cache, notes: memoryNotes(), getTranslator: () => dated, translatorVersion: () => version });
@@ -1994,7 +2019,7 @@ describe('直式捲動的長 Page（spec #142）', () => {
     const translator: Translator = {
       ...base,
       async translatePage(input) {
-        return { ...(await base.translatePage(input)), usageRecordId: input.pageUsageRecordId ?? ++records };
+        return ok({ ...(await value(base.translatePage(input))), usageRecordId: input.pageUsageRecordId ?? ++records });
       },
     };
     const analyze = vi
@@ -2025,7 +2050,7 @@ describe('直式捲動的長 Page（spec #142）', () => {
     const translator: Translator = {
       ...base,
       async translatePage(input) {
-        return { ...(await base.translatePage(input)), usageRecordId: input.pageUsageRecordId ?? ++records };
+        return ok({ ...(await value(base.translatePage(input))), usageRecordId: input.pageUsageRecordId ?? ++records });
       },
     };
     const cache = memoryCache();
@@ -2064,7 +2089,7 @@ describe('直式捲動的長 Page（spec #142）', () => {
       const translator: Translator = {
         ...base,
         async translatePage(input) {
-          return { ...(await base.translatePage(input)), usageRecordId: input.pageUsageRecordId ?? ++records };
+          return ok({ ...(await value(base.translatePage(input))), usageRecordId: input.pageUsageRecordId ?? ++records });
         },
       };
       const cache = memoryCache();
@@ -2197,12 +2222,12 @@ describe('直式排版的一串與 Strip（#282）', () => {
     return {
       ...base,
       async translatePage(input) {
-        const output = await base.translatePage(input);
-        if (!input.strip) return { ...output, usageRecordId: input.pageUsageRecordId ?? ++records };
+        const output = await value(base.translatePage(input));
+        if (!input.strip) return ok({ ...output, usageRecordId: input.pageUsageRecordId ?? ++records });
         const root = input.stripUsageRecordId !== undefined && chains.has(input.stripUsageRecordId) ? input.stripUsageRecordId : ++records;
         const lines = (chains.get(root) ?? 0) + input.items.length;
         chains.set(root, lines);
-        return { ...output, usageRecordId: root, strip: { lines, pages: Math.ceil(lines / 8) } };
+        return ok({ ...output, usageRecordId: root, strip: { lines, pages: Math.ceil(lines / 8) } });
       },
     };
   }

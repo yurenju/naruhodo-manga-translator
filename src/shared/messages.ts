@@ -6,7 +6,7 @@ import type { PageText, RatioRect, Reading } from './page-text.ts';
 import type { EditableFields, NotesSuggestion, StaleReason, SuggestionRef } from './series-notes.ts';
 import type { StatusAction, StatusPanel, StatusTiming } from './page-status.ts';
 import type { SeriesOption } from './series.ts';
-import type { NotesChanges, NotesEntry, NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, TranslateInput, TranslateOutput } from './translator.ts';
+import type { NotesChanges, NotesEntry, NotesInput, NotesOutput, SeriesGuessOutput, TitleSignals, TranslateInput, TranslateOutput, TranslatorResult } from './translator.ts';
 
 /** onnxruntime-web 的執行環境。 */
 export type ExecutionProvider = 'webgpu' | 'wasm';
@@ -223,13 +223,15 @@ export interface FakeTranslatorConfig {
   notes: NotesChanges['added'];
 }
 
-export type TranslateResponse = { output: TranslateOutput } | FailedResponse;
+/** offscreen 的 Translator 回應：預期中的失敗（沒有 key、Claude 回了不能用的答案）在 result 裡，非預期的錯誤是 FailedResponse。 */
+export type TranslateResponse = { result: TranslatorResult<TranslateOutput> } | FailedResponse;
 
-export type ProposeNotesResponse = { output: NotesOutput } | FailedResponse;
+export type ProposeNotesResponse = { result: TranslatorResult<NotesOutput> } | FailedResponse;
 
-export type GuessSeriesResponse = { output: SeriesGuessOutput } | FailedResponse;
+export type GuessSeriesResponse = { result: TranslatorResult<SeriesGuessOutput> } | FailedResponse;
 
-export type TestConnectionResponse = { ok: true; model: string } | { ok: false; error: Failure };
+/** 測試連線：沒有 key 是 reason，連線本身失敗（HTTP 錯誤、網路）是 error。 */
+export type TestConnectionResponse = { ok: true; model: string } | { ok: false; reason: 'noApiKey' } | { ok: false; error: Failure };
 
 export interface StatusResponse {
   active: boolean;

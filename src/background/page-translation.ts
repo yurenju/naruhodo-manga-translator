@@ -7,14 +7,23 @@
  */
 import { detach, readerMessage } from '../shared/errors.ts';
 import { matchingStripe, type Stripe } from '../shared/long-page.ts';
-import type { HostedErrorReason } from '../shared/hosted-api.ts';
 import type { PageView, QuotaExhausted } from '../shared/messages.ts';
 import { pageLines, type PageCharge, type PageText, type PageTranslation, type Reading, type StripCharge } from '../shared/page-text.ts';
 import { staleReason, usedNotes, type StaleReason, type TranslatorVersion } from '../shared/series-notes.ts';
 import { seriesNameForLlm, seriesZhTitleForLlm, type Series } from '../shared/series.ts';
 import { createTrace } from '../shared/trace.ts';
-import type { NotesChanges, NotesEntry, PriorPage, TranslateInput, TranslateOutput, Translator, UsageObservations } from '../shared/translator.ts';
-import { QuotaExhaustedError } from './hosted-translator.ts';
+import {
+  isQuotaReason,
+  type NotesChanges,
+  type NotesEntry,
+  type PriorPage,
+  type QuotaReason,
+  type TranslateInput,
+  type TranslateOutput,
+  type Translator,
+  type TranslatorFailure,
+  type UsageObservations,
+} from '../shared/translator.ts';
 import type { NotesLedger, SnapshotGroup } from './notes-ledger.ts';
 
 export interface PageCache {
@@ -80,12 +89,23 @@ export interface StripRequest {
 
 const trace = createTrace('sw');
 
-/** Worker 402 的 reason → Page 紅標籤要說的是哪一種額度；不認得的當成免費額度用完。 */
-const QUOTA_EXHAUSTED_BY_REASON: Partial<Record<HostedErrorReason, QuotaExhausted>> = {
+/** 額度用完的 reason → Page 紅標籤要說的是哪一種額度。 */
+const QUOTA_EXHAUSTED_BY_REASON: Record<QuotaReason, QuotaExhausted> = {
   freePagesExhausted: 'free',
   freePagesPausedToday: 'pausedToday',
   monthlyLimitReached: 'monthly',
 };
+
+/**
+ * 預期中的失敗（#370）。unavailable 不是失敗：跟沒有 Translator 一樣只顯示原文與讀音，額度用完另外記是哪種額度（Page 上的紅標籤），
+ * 用完的提示在 side panel 頂端與視窗右上角的全站狀態（#185）；沒有 key、沒登入的提示在 side panel。
+ * billed 跟其他翻譯失敗一樣讓讀者看到錯誤。
+ */
+function notTranslated(failure: TranslatorFailure): { translated: false; quotaExhausted?: QuotaExhausted; translateError?: string } {
+  if (failure.kind === 'billed') return { translated: false, translateError: failure.message };
+  // 沒有 key、沒登入不是額度，沒有紅標籤
+  return isQuotaReason(failure.reason) ? { translated: false, quotaExhausted: QUOTA_EXHAUSTED_BY_REASON[failure.reason] } : { translated: false };
+}
 
 /**
  * 作品名送原名（#186），沒有就送讀者取的名稱；未命名的 Provisional Series 的名稱是自動產生的（網站＋日期），不送。
@@ -153,12 +173,20 @@ export function createPageTranslation({ cache, ledger, getSeries, translatorVers
     const startedAt = Date.now();
     let changes: NotesChanges;
     try {
-      const output = await translator.proposeNotes({
+      const result = await translator.proposeNotes({
         seriesNotes: await turn.notes,
         items: pageLines(text),
         ...(pageUsageRecordId === undefined ? {} : { pageUsageRecordId }),
         ...observed,
       });
+      if (!result.ok) {
+        // ② 失敗就跳過（ADR 0005）：不能翻或 Claude 回了不能用的答案，都等下一頁
+        if (result.error.kind === 'billed') console.warn('notes update failed', result.error);
+        trace('notes:error', { pageHash, ms: Date.now() - startedAt, failure: result.error });
+        turn.release();
+        return;
+      }
+      const output = result.value;
       trace('notes:done', { pageHash, ms: Date.now() - startedAt, model: output.model, usage: output.usage });
       changes = output.notes_changes;
     } catch (e) {
@@ -193,7 +221,7 @@ export function createPageTranslation({ cache, ledger, getSeries, translatorVers
       const strip = long?.strip;
       const continues = strip ? undefined : long?.charge?.usageRecordId;
       const stripContinues = strip?.charge?.usageRecordId;
-      output = await translator.translatePage({
+      const result = await translator.translatePage({
         ...seriesName(series),
         ...toTranslateInput(text, seriesNotes, priorPages),
         ...(continues === undefined ? {} : { pageUsageRecordId: continues }),
@@ -201,6 +229,13 @@ export function createPageTranslation({ cache, ledger, getSeries, translatorVers
         ...(stripContinues === undefined ? {} : { stripUsageRecordId: stripContinues }),
         ...observed,
       });
+      if (!result.ok) {
+        // billed 是讀者看得到的翻譯失敗，跟 throw 的一樣留在 chrome://extensions 的錯誤頁；unavailable 不是失敗
+        if (result.error.kind === 'billed') console.warn('translate failed', result.error);
+        trace('translate:error', { pageHash, ms: Date.now() - startedAt, failure: result.error });
+        return { state: 'done', text: whole(text), ...notTranslated(result.error) };
+      }
+      output = result.value;
       trace('translate:done', {
         pageHash,
         ms: Date.now() - startedAt,
@@ -214,8 +249,6 @@ export function createPageTranslation({ cache, ledger, getSeries, translatorVers
       });
     } catch (e) {
       trace('translate:error', { pageHash, ms: Date.now() - startedAt, error: e });
-      // 額度用完不是失敗：跟沒有 Translator 一樣只顯示原文與讀音，用完的提示在 side panel 頂端與視窗右上角的全站狀態（#185）
-      if (e instanceof QuotaExhaustedError) return { state: 'done', text: whole(text), translated: false, quotaExhausted: QUOTA_EXHAUSTED_BY_REASON[e.reason] ?? 'free' };
       // 429／5xx 的重試在 Translator 裡（claude-translator.ts）；這裡是重試後仍失敗
       console.warn('translate failed', e);
       return { state: 'done', text: whole(text), translated: false, translateError: readerMessage(e) };

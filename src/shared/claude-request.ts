@@ -11,8 +11,10 @@
  *
  * 另外，啟動時從頁面標題猜作品原名（seriesGuessRequest，#186、ADR 0010），大約每一話一次。
  */
+import { err, ok, type Result } from './errors.ts';
 import type {
-  CallInfo,
+  BilledCall,
+  BilledFailure,
   NotesChanges,
   NotesEntry,
   NotesInput,
@@ -445,29 +447,13 @@ function toNotesChanges({ notes_changes: n }: NotesAnswer): NotesChanges {
   };
 }
 
-/** 一次已經計費的呼叫：用量（四種 token 都有）與模型。 */
-export type BilledCall = { usage: Required<Usage>; model: string };
-
-/**
- * Claude 回了答案、Anthropic 已經計費，但答案不能用：stop_reason 不是 end_turn（reason 是它的值），或不符合 schema（reason 是 'schema'）。
- * 帶著這次呼叫的 usage，讓 Worker 能把花掉的錢記進 log（#238）。message 不含 Claude 回答的任何文字。
- */
-export class BilledFailure extends Error {
-  readonly reason: string;
-  readonly call: BilledCall;
-
-  constructor(message: string, reason: string, call: BilledCall) {
-    super(message);
-    this.name = 'BilledFailure';
-    this.reason = reason;
-    this.call = call;
-  }
-}
+/** Claude 回了答案卻不能用（BilledFailure）：message 不含 Claude 回答的任何文字。 */
+const billed = (message: string, reason: string, json: ApiResponse): BilledFailure => ({ kind: 'billed', message, reason, call: callInfo(json) });
 
 /** 檢查 stop_reason 與 schema，算出 usage 與費用。延遲由呼叫端量，因為只有它知道請求何時送出。 */
-function parse<A>(json: ApiResponse, isValid: (v: unknown) => v is A): { answer: A } & Omit<CallInfo, 'latencyMs'> {
+function parse<A>(json: ApiResponse, isValid: (v: unknown) => v is A): Result<{ answer: A } & BilledCall, BilledFailure> {
   if (json.stop_reason !== 'end_turn') {
-    throw new BilledFailure(`Claude 沒有完成回答（stop_reason: ${json.stop_reason}）`, String(json.stop_reason), callInfo(json));
+    return err(billed(`Claude 沒有完成回答（stop_reason: ${json.stop_reason}）`, String(json.stop_reason), json));
   }
   const text = json.content.find((b) => b.type === 'text')?.text;
   let answer: unknown;
@@ -476,8 +462,8 @@ function parse<A>(json: ApiResponse, isValid: (v: unknown) => v is A): { answer:
   } catch {
     answer = undefined;
   }
-  if (!isValid(answer)) throw new BilledFailure('Claude 的回應格式不符合 schema', 'schema', callInfo(json));
-  return { answer, ...callInfo(json) };
+  if (!isValid(answer)) return err(billed('Claude 的回應格式不符合 schema', 'schema', json));
+  return ok({ answer, ...callInfo(json) });
 }
 
 /** 回應的 usage 與費用：input 是一般 input＋cache write＋cache read 的總和，cache write、cache read 另外列。 */
@@ -497,20 +483,26 @@ function callInfo(json: ApiResponse): BilledCall {
   };
 }
 
-/** ① 的回應 → 依 id 對回的譯文（讀音由本機 kuromoji 產生，ADR 0001）；回答不完整或不符合 schema 時丟錯。 */
-export function parseTranslateResponse(json: ApiResponse): Omit<TranslateOutput, 'latencyMs'> {
-  const { answer, ...info } = parse(json, isTranslateAnswer);
-  return { items: answer.items.map((i) => ({ id: i.id, 譯文: i.zh, unreadable: i.unreadable, sfx: i.sfx })), ...info };
+/** ① 的回應 → 依 id 對回的譯文（讀音由本機 kuromoji 產生，ADR 0001）；回答不完整或不符合 schema 時是 BilledFailure。 */
+export function parseTranslateResponse(json: ApiResponse): Result<Omit<TranslateOutput, 'latencyMs'>, BilledFailure> {
+  const parsed = parse(json, isTranslateAnswer);
+  if (!parsed.ok) return parsed;
+  const { answer, ...info } = parsed.value;
+  return ok({ items: answer.items.map((i) => ({ id: i.id, 譯文: i.zh, unreadable: i.unreadable, sfx: i.sfx })), ...info });
 }
 
-/** ② 的回應 → Series Notes 的變更；回答不完整或不符合 schema 時丟錯。 */
-export function parseNotesResponse(json: ApiResponse): Omit<NotesOutput, 'latencyMs'> {
-  const { answer, ...info } = parse(json, isNotesAnswer);
-  return { notes_changes: toNotesChanges(answer), ...info };
+/** ② 的回應 → Series Notes 的變更；回答不完整或不符合 schema 時是 BilledFailure。 */
+export function parseNotesResponse(json: ApiResponse): Result<Omit<NotesOutput, 'latencyMs'>, BilledFailure> {
+  const parsed = parse(json, isNotesAnswer);
+  if (!parsed.ok) return parsed;
+  const { answer, ...info } = parsed.value;
+  return ok({ notes_changes: toNotesChanges(answer), ...info });
 }
 
-/** 猜原名的回應 → 原名與中文譯名；不符合 schema 時丟錯。 */
-export function parseSeriesGuessResponse(json: ApiResponse): Omit<SeriesGuessOutput, 'latencyMs'> {
-  const { answer, ...info } = parse(json, isSeriesGuessAnswer);
-  return { status: answer.status, 原名: answer.original_title, 中文譯名: answer.zh_title, ...info };
+/** 猜原名的回應 → 原名與中文譯名；不符合 schema 時是 BilledFailure。 */
+export function parseSeriesGuessResponse(json: ApiResponse): Result<Omit<SeriesGuessOutput, 'latencyMs'>, BilledFailure> {
+  const parsed = parse(json, isSeriesGuessAnswer);
+  if (!parsed.ok) return parsed;
+  const { answer, ...info } = parsed.value;
+  return ok({ status: answer.status, 原名: answer.original_title, 中文譯名: answer.zh_title, ...info });
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { value } from '../testing/result.ts';
 import type { NotesInput, TranslateInput } from '../shared/translator.ts';
 import { CLAUDE_MODEL, costUsd, createClaudeTranslator, type ClaudeDeps } from './claude-translator.ts';
 
@@ -51,6 +52,7 @@ const okNotes = () =>
   });
 
 const body = (call: { init: RequestInit }) => JSON.parse(call.init.body as string);
+
 
 function setup(responses: (() => Response)[], overrides: Partial<ClaudeDeps> = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -190,7 +192,7 @@ describe('Claude 翻譯：structured output 回應解析', () => {
   it('把譯文、unreadable、sfx 依 id 對回來', async () => {
     const { translator } = setup([ok]);
 
-    const output = await translator.translatePage(input);
+    const output = await value(translator.translatePage(input));
 
     expect(output.items).toEqual([
       { id: 'b1', 譯文: '早安！今天好早喔', unreadable: false, sfx: false },
@@ -202,7 +204,7 @@ describe('Claude 翻譯：structured output 回應解析', () => {
   it('記錄延遲、token 用量（input 含快取的部分）與費用', async () => {
     const { translator } = setup([ok]);
 
-    const output = await translator.translatePage(input);
+    const output = await value(translator.translatePage(input));
 
     expect(output.latencyMs).toBe(2300);
     expect(output.usage).toEqual({
@@ -215,26 +217,38 @@ describe('Claude 翻譯：structured output 回應解析', () => {
     });
   });
 
-  it('回應被截斷（max_tokens）時視為失敗', async () => {
+  // 一次呼叫（usage 那份）的費用：300 × 0.10 + 700 × 0.01 + 200 × 0.50（$/MTok）
+  const billedCall = {
+    usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 700, cacheWriteTokens: 0, costUsd: 0.000137 },
+    model: CLAUDE_MODEL,
+  };
+
+  it('回應被截斷（max_tokens）：回 billed，帶著這次花掉的用量', async () => {
     const { translator } = setup([
       () => response({ model: CLAUDE_MODEL, stop_reason: 'max_tokens', content: [{ type: 'text', text: '{"items":[' }], usage }),
     ]);
 
-    await expect(translator.translatePage(input)).rejects.toThrow(/max_tokens/);
+    const result = await translator.translatePage(input);
+
+    expect(result).toEqual({ ok: false, error: { kind: 'billed', message: expect.stringMatching(/max_tokens/), reason: 'max_tokens', call: billedCall } });
   });
 
-  it('拒絕回答（refusal）時視為失敗', async () => {
+  it('拒絕回答（refusal）：回 billed', async () => {
     const { translator } = setup([() => response({ model: CLAUDE_MODEL, stop_reason: 'refusal', content: [], usage })]);
 
-    await expect(translator.translatePage(input)).rejects.toThrow(/refusal/);
+    const result = await translator.translatePage(input);
+
+    expect(result).toEqual({ ok: false, error: { kind: 'billed', message: expect.stringMatching(/refusal/), reason: 'refusal', call: billedCall } });
   });
 
-  it('回應不符合 schema 時視為失敗', async () => {
+  it('回應不符合 schema：回 billed，reason 是 schema', async () => {
     const { translator } = setup([
       () => response({ model: CLAUDE_MODEL, stop_reason: 'end_turn', content: [{ type: 'text', text: '{"items":[{"id":1}]}' }], usage }),
     ]);
 
-    await expect(translator.translatePage(input)).rejects.toThrow(/格式/);
+    const result = await translator.translatePage(input);
+
+    expect(result).toEqual({ ok: false, error: { kind: 'billed', message: expect.stringMatching(/格式/), reason: 'schema', call: billedCall } });
   });
 });
 
@@ -259,7 +273,7 @@ describe('Claude 翻譯：回答有問題的句子再問一次', () => {
   it('回答沒問題：只呼叫一次，沒有 recheck', async () => {
     const { translator, calls } = setup([ok]);
 
-    const output = await translator.translatePage(input);
+    const output = await value(translator.translatePage(input));
 
     expect(calls).toHaveLength(1);
     expect(output.recheck).toBeUndefined();
@@ -268,7 +282,7 @@ describe('Claude 翻譯：回答有問題的句子再問一次', () => {
   it('有一句留著假名：只把那一句再問一次、併回去；用量與延遲是兩次的總和', async () => {
     const { translator, calls } = setup([flawed, reply([{ id: 'b2', zh: '是湊姐打來的。', unreadable: false, sfx: false }])]);
 
-    const output = await translator.translatePage(page);
+    const output = await value(translator.translatePage(page));
 
     expect(calls).toHaveLength(2);
     expect(body(calls[1]!).system).toEqual(body(calls[0]!).system);
@@ -286,7 +300,7 @@ describe('Claude 翻譯：回答有問題的句子再問一次', () => {
   it('只問一次：補翻的答案還是留著假名也照收，不再問第三次', async () => {
     const { translator, calls } = setup([flawed, reply([{ id: 'b2', zh: '是ミナト打來的。', unreadable: false, sfx: false }])]);
 
-    const output = await translator.translatePage(page);
+    const output = await value(translator.translatePage(page));
 
     expect(calls).toHaveLength(2);
     expect(output.items[1]?.譯文).toBe('是ミナト打來的。');
@@ -295,7 +309,7 @@ describe('Claude 翻譯：回答有問題的句子再問一次', () => {
   it('補翻的呼叫失敗（HTTP 錯誤）：不讓整頁失敗，回第一次的譯文，用量只算第一次', async () => {
     const { translator } = setup([flawed, () => response({ error: { message: 'bad request' } }, { status: 400 })]);
 
-    const output = await translator.translatePage(page);
+    const output = await value(translator.translatePage(page));
 
     expect(output.items[1]?.譯文).toBe('是ミナト姐打來的。');
     expect(output.recheck).toEqual({ asked: 1, replaced: 0 });
@@ -305,7 +319,7 @@ describe('Claude 翻譯：回答有問題的句子再問一次', () => {
   it('補翻回了答案卻不能用（被截斷）：回第一次的譯文，這次花的錢照樣算進用量', async () => {
     const { translator } = setup([flawed, reply([], 'max_tokens')]);
 
-    const output = await translator.translatePage(page);
+    const output = await value(translator.translatePage(page));
 
     expect(output.items[1]?.譯文).toBe('是ミナト姐打來的。');
     expect(output.recheck).toEqual({ asked: 1, replaced: 0 });
@@ -354,7 +368,7 @@ describe('Claude 整理 Notes（②）', () => {
   it('notes_changes 轉成新增／補空欄位／建議修改三種；空字串代表沒有這個欄位', async () => {
     const { translator } = setup([okNotes]);
 
-    const output = await translator.proposeNotes(notesInput);
+    const output = await value(translator.proposeNotes(notesInput));
 
     expect(output.notes_changes).toEqual({
       added: [{ 原文: 'パン屋', 讀音: 'ぱんや', 譯文: '麵包店', 類別: '地名' }],
@@ -376,10 +390,12 @@ describe('Claude 整理 Notes（②）', () => {
     expect(n1.system).toEqual(n2.system);
   });
 
-  it('回應不符合 schema 時視為失敗', async () => {
+  it('回應不符合 schema：回 billed', async () => {
     const { translator } = setup([ok]);
 
-    await expect(translator.proposeNotes(notesInput)).rejects.toThrow(/格式/);
+    const result = await translator.proposeNotes(notesInput);
+
+    expect(result).toMatchObject({ ok: false, error: { kind: 'billed', reason: 'schema' } });
   });
 });
 
@@ -390,7 +406,7 @@ describe('Claude 翻譯：錯誤與重試', () => {
       ok,
     ]);
 
-    const output = await translator.translatePage(input);
+    const output = await value(translator.translatePage(input));
 
     expect(output.items).toHaveLength(2);
     expect(deps.sleep).toHaveBeenCalledWith(7000, undefined);

@@ -54,7 +54,14 @@ async function replay(line: ReadReportOk, times: number, apiKey: string): Promis
   let cost = 0;
   for (let i = 1; i <= times; i++) {
     try {
-      const output = await translator.translatePage(input);
+      const result = await translator.translatePage(input);
+      if (!result.ok) {
+        // Claude 回了答案卻不能用：錢照樣花了
+        cost += result.error.call.usage.costUsd;
+        console.log(`${String(i).padStart(2)}. 失敗：${result.error.message}`);
+        continue;
+      }
+      const output = result.value;
       const item = output.items[0];
       cost += output.usage.costUsd;
       console.log(`${String(i).padStart(2)}. ${item?.unreadable ? '[unreadable] ' : ''}${item?.譯文 ?? '（沒有回傳這一句）'}`);

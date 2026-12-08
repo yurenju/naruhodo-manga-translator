@@ -10,6 +10,7 @@ import { applyNotesChanges } from '../shared/series-notes.ts';
 import type { TranslatedLine, TranslateInput } from '../shared/translator.ts';
 import { readGroundTruth } from '../testing/synthetic.ts';
 import { nodeClaudeDeps } from '../testing/node-claude.ts';
+import { value } from '../testing/result.ts';
 import { readTestApiKey, TEST_API_KEY_ENV } from '../testing/test-api-key.ts';
 import { CLAUDE_MODEL, createClaudeTranslator, type ApiUsage } from './claude-translator.ts';
 
@@ -35,13 +36,13 @@ describe.skipIf(!apiKey)('真的 Claude API（smoke）', () => {
       }),
     );
 
-    const first = await translator.translatePage({ seriesNotes: [], priorPages: [], items: page });
+    const first = await value(translator.translatePage({ seriesNotes: [], priorPages: [], items: page }));
     const lines: TranslatedLine[] = first.items.flatMap((item, i) => (item.unreadable ? [] : [{ kind: page[i]!.kind, 原文: page[i]!.原文, 譯文: item.譯文 }]));
-    const notes = await translator.proposeNotes({ seriesNotes: [], items: lines });
+    const notes = await value(translator.proposeNotes({ seriesNotes: [], items: lines }));
     const balloonTexts = page.filter((i) => i.kind === 'balloon').map((i) => i.原文);
     const accumulated = applyNotesChanges([], notes.notes_changes, { seriesId: 'smoke', pageHash: 'p02', balloonTexts });
     console.log('第 1 頁之後的 Notes', JSON.stringify(accumulated.entries.map(({ 原文, 譯文 }) => `${原文}→${譯文}`)));
-    const second = await translator.translatePage({ seriesNotes: accumulated.entries, priorPages: [lines], items: page2 });
+    const second = await value(translator.translatePage({ seriesNotes: accumulated.entries, priorPages: [lines], items: page2 }));
 
     for (const [i, output] of [first, notes, second].entries()) {
       const u = usages[i]!;
