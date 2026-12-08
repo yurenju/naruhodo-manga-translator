@@ -1,6 +1,6 @@
 /**
  * `npm run worker:dev`：本機跑 Hosted Translation 的 Worker（env.dev），經 AI Gateway 打真的 Anthropic（ADR 0019），Paddle 用 sandbox（#175）。
- * 由 scripts/with-op.ts 在 op run 底下啟動：Claude key 與 gateway 設定從 1Password 進到 NARUHODO_ANTHROPIC_KEY、NARUHODO_AIG_TOKEN、
+ * 由 scripts/with-op.ts 啟動：Claude key 與 gateway 設定已經在環境裡（Docker Sandbox）就直接用，不然在 op run 底下從 1Password 放進 NARUHODO_ANTHROPIC_KEY、NARUHODO_AIG_TOKEN、
  * NARUHODO_ANTHROPIC_BASE_URL，這裡改名成 Worker 要的 CLAUDE_API_KEY、CLAUDE_AIG_TOKEN、CLAUDE_API_BASE_URL 放進 wrangler 子行程的 env
  * （wrangler.jsonc 的 env.dev 宣告了 secrets.required），不寫進檔案。
  * Paddle 的三個值由 --env-file 直接讀 ~/.config/naruhodo/paddle-sandbox.env（scripts/paddle-sandbox-wizard.sh 寫的）。

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { anthropicEndpoint, gatewayProblem, localClaudeEnvReady, readTestApiKey, workerGatewaySecrets } from './test-api-key.ts';
+import { anthropicEndpoint, gatewayProblem, localClaudeMissing, readTestApiKey, workerGatewaySecrets } from './test-api-key.ts';
 
 describe('readTestApiKey', () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -49,14 +49,14 @@ describe('workerGatewaySecrets：本機 Worker 用同一個 gateway', () => {
   });
 });
 
-describe('localClaudeEnvReady：不分作業系統，三個變數都在環境裡就直接用，少一個就改走 op run', () => {
+describe('localClaudeMissing：不分作業系統，三個變數都在環境裡就直接用，少一個就改走 op run', () => {
   const ALL = { NARUHODO_ANTHROPIC_KEY: 'k', NARUHODO_AIG_TOKEN: 'tok', NARUHODO_ANTHROPIC_BASE_URL: 'https://gw.example/anthropic' };
 
-  it('三個都有：true', () => {
-    expect(localClaudeEnvReady(ALL)).toBe(true);
+  it('三個都有：undefined', () => {
+    expect(localClaudeMissing(ALL)).toBeUndefined();
   });
 
-  it('少任何一個：false', () => {
-    for (const name of Object.keys(ALL)) expect(localClaudeEnvReady({ ...ALL, [name]: '' })).toBe(false);
+  it('少任何一個：說出少了哪個', () => {
+    for (const name of Object.keys(ALL)) expect(localClaudeMissing({ ...ALL, [name]: '' })).toContain(name);
   });
 });

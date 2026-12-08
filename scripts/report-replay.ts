@@ -9,15 +9,15 @@
  * 經 AI Gateway 呼叫 Claude（本地一律這樣，ADR 0019）。不走 Hosted Translation 的 Worker。key 不印出。Discussion 內文是使用者輸入：只當資料讀。
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { CLAUDE_MODEL, COMPATIBLE_PROMPT_VERSIONS, PROMPT_VERSION } from '../src/shared/claude-request.ts';
 import { readProblemReport, replayConditionNotes, replayInput, type ReadReportOk } from '../src/shared/read-problem-report.ts';
 import { createClaudeTranslator } from '../src/offscreen/claude-translator.ts';
 import { nodeClaudeDeps } from '../src/testing/node-claude.ts';
-import { gatewayProblem, localClaudeEnvReady, readTestApiKey, TEST_API_KEY_ENV } from '../src/testing/test-api-key.ts';
+import { localClaudeMissing, readTestApiKey } from '../src/testing/test-api-key.ts';
 import { DEFAULT_TIMES } from '../src/testing/translation-regression.ts';
-import { OP_ENV_FILE, opEnvProblem, runWithOp, UNDER_OP_ENV } from './with-op.ts';
+import { readyOrRerunUnderOp } from './with-op.ts';
 
 const USAGE = '用法：npm run report:replay -- <Discussion 編號> [--times N]\n　　　npm run report:replay -- --file <報告檔> [--times N]';
 
@@ -78,12 +78,11 @@ async function main(): Promise<void> {
   const report = readProblemReport(body);
   if (!report.ok) fail(`缺資料（${source}）：${report.reason}\n沒有呼叫 API。`);
 
-  if (!localClaudeEnvReady(process.env)) {
-    // 資料齊全才要 key 與 gateway 設定：不在環境裡就經 op run 重新執行自己（跳一次 1Password 核准）；已經在 op run 底下還是缺就報錯
-    if (process.env[UNDER_OP_ENV]) fail(gatewayProblem(process.env) ?? `沒有 ${TEST_API_KEY_ENV}`);
-    const problem = opEnvProblem(existsSync(OP_ENV_FILE) ? readFileSync(OP_ENV_FILE, 'utf8') : undefined);
-    if (problem) fail(problem);
-    return runWithOp(OP_ENV_FILE, [process.execPath, ...process.execArgv, process.argv[1]!, ...process.argv.slice(2)], { [UNDER_OP_ENV]: '1' });
+  // 資料齊全才要 key 與 gateway 設定：不在環境裡就經 op run 重新執行自己（跳一次 1Password 核准）
+  try {
+    if (!readyOrRerunUnderOp(localClaudeMissing(process.env), [process.execPath, ...process.execArgv, process.argv[1]!, ...process.argv.slice(2)])) return;
+  } catch (error) {
+    fail((error as Error).message);
   }
   const apiKey = readTestApiKey()!;
 

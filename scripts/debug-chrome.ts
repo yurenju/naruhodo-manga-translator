@@ -17,8 +17,6 @@
  * 選項：--headless、--fresh、--chrome <path>（例如 Playwright 的 Chromium）、--profile <dir>、--port <n>、--load-extension（只有 Chromium 認得）
  * --profile 用短路徑：Chrome 在 profile 底下的 IndexedDB 路徑很深，超過 Windows 260 字元時外掛的 IndexedDB 會開不起來（LOCK: File not found）。
  */
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { appendFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -26,12 +24,12 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { parseTrace } from '../src/shared/debug-trace.ts';
 import { detach } from '../src/shared/errors.ts';
-import { anthropicEndpoint, gatewayProblem, localClaudeEnvReady, readTestApiKey, TEST_API_KEY_ENV } from '../src/testing/test-api-key.ts';
+import { anthropicEndpoint, gatewayProblem, localClaudeMissing, readTestApiKey } from '../src/testing/test-api-key.ts';
 import { build } from './build.ts';
 import { connectCdp, EXTENSION_NAME, extensionId, isListening, type Cdp } from './debug-cdp.ts';
 import { browserPlan, dataDir, launchBrowser, provision, reloadExtension } from './debug-provision.ts';
 import { extractImages, sessionName, sessionsToPrune } from './debug-session.ts';
-import { OP_ENV_FILE, opEnvProblem, runWithOp, UNDER_OP_ENV } from './with-op.ts';
+import { readyOrRerunUnderOp } from './with-op.ts';
 
 const BASE_DIR = dataDir({ platform: process.platform, env: process.env, home: homedir() });
 export const EXTENSION_DIR = join(BASE_DIR, 'extension');
@@ -172,23 +170,6 @@ function option(name: string): string | undefined {
   return i === -1 ? undefined : process.argv[i + 1];
 }
 
-const hasOp = () => spawnSync('op', ['--version'], { stdio: 'ignore' }).status === 0;
-
-/**
- * 本地的翻譯一律經 AI Gateway（ADR 0019），gateway 設定一定要在環境裡；自動設定時 key 也要。不分作業系統：都在就直接用，
- * 少了又有 1Password 時改在 op run 底下重跑整個指令（跳一次授權），回傳 false＝已經交給子行程。已經在 op run 底下還是少，就報錯，不無限重跑。
- */
-function envReadyOrRerun(needKey: boolean): boolean {
-  if (needKey ? localClaudeEnvReady(process.env) : !gatewayProblem(process.env)) return true;
-  if (process.env[UNDER_OP_ENV] || !hasOp()) {
-    throw new Error(gatewayProblem(process.env) ?? `沒有 ${TEST_API_KEY_ENV}：設環境變數，或裝 1Password CLI（op）並建立 ${OP_ENV_FILE}`);
-  }
-  const problem = opEnvProblem(existsSync(OP_ENV_FILE) ? readFileSync(OP_ENV_FILE, 'utf8') : undefined);
-  if (problem) throw new Error(problem);
-  runWithOp(OP_ENV_FILE, [process.execPath, ...process.argv.slice(1)], { [UNDER_OP_ENV]: '1' });
-  return false;
-}
-
 async function main(): Promise<void> {
   const port = Number(option('--port') ?? DEFAULT_PORT);
   const reload = process.argv.includes('--reload');
@@ -207,7 +188,9 @@ async function main(): Promise<void> {
   });
   // 先確定拿得到 key 與 gateway 設定再 build、開瀏覽器：沒有 key 的 headless profile 只會辨識、不翻譯
   const needKey = plan.provision && !reload;
-  if (!envReadyOrRerun(needKey)) return;
+  // 不分作業系統：值都在環境裡就直接用，不然在 op run 底下重跑（ADR 0019）
+  const missing = needKey ? localClaudeMissing(process.env) : gatewayProblem(process.env);
+  if (!readyOrRerunUnderOp(missing, [process.execPath, ...process.argv.slice(1)])) return;
   const apiKey = needKey ? readTestApiKey() : undefined;
 
   const endpoint = anthropicEndpoint(process.env);

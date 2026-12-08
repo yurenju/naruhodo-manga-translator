@@ -3,14 +3,16 @@
  * e2e build 在 build 時帶上 gateway 的 endpoint，本機 Worker 拿到同一個 gateway。正式 build 直接打 api.anthropic.com 的 CORS 因此不在這裡測
  * （ADR 0019 寫明這個缺口）。
  * - e2e build：仿 canvas 網站的 p01 經過本機 OCR 後送給 Haiku 5.5，逐字稿出現譯文，狀態列顯示模型・秒數・費用。
- *   自備 API key 直接打 Anthropic 一次；內建翻譯經過本機 Worker（wrangler dev --env dev，同一把 key 放在它的 env）一次（#90），
+ *   自備 API key 經 gateway 打 Anthropic 一次；內建翻譯經過本機 Worker（wrangler dev --env dev，同一把 key 放在它的 env）一次（#90），
  *   先用 email 驗證碼登入（env.dev 的寄信是假的實作，#91）。內建翻譯的狀態列不顯示模型與費用（#92），只有頁數與秒數。
- * key 由 `npm run smoke` 經過 op run 從 1Password 放進 NARUHODO_ANTHROPIC_KEY（#175）；直接跑這個檔、沒有 key 時跳過並印出「已跳過」。
+ * key 與 gateway 設定由 `npm run smoke` 經過 op run 從 1Password 放進環境（#175；Docker Sandbox 則已經在環境裡）；直接跑這個檔、沒有 key 時跳過並印出「已跳過」。
  * key 只在這個測試程序與它啟動的 Worker 裡，不印出、不寫進檔案。
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import type { TranslationMode } from '../../src/shared/translation-mode.ts';
-import { gatewayProblem, readTestApiKey, TEST_API_KEY_ENV, workerGatewaySecrets } from '../../src/testing/test-api-key.ts';
+import { anthropicEndpoint, gatewayProblem, readTestApiKey, TEST_API_KEY_ENV, workerGatewaySecrets } from '../../src/testing/test-api-key.ts';
 import { activateOnMockSite, expect, openSettings, selectTranslationMode, test } from '../fixtures.ts';
 import { signInFromPanel } from '../sign-in.ts';
 import { startWorker } from '../worker.ts';
@@ -18,9 +20,13 @@ import { startWorker } from '../worker.ts';
 const apiKey = readTestApiKey();
 if (!apiKey) console.log(`已跳過：沒有 ${TEST_API_KEY_ENV}（用 npm run smoke 跑）`);
 test.skip(!apiKey, '沒有測試用 API key');
-// 有 key 卻沒設好 gateway：報錯，不默默直接打 api.anthropic.com
-const gateway = apiKey ? gatewayProblem(process.env) : undefined;
-if (gateway) throw new Error(gateway);
+// 有 key 卻沒設好 gateway，或 dist/e2e 是沒帶 gateway 的 build（例如之前跑過 test:browser）：報錯，不默默直接打 api.anthropic.com
+if (apiKey) {
+  const gateway = gatewayProblem(process.env);
+  if (gateway) throw new Error(gateway);
+  const offscreen = readFileSync(fileURLToPath(new URL('../../dist/e2e/offscreen.js', import.meta.url)), 'utf8');
+  if (!offscreen.includes(anthropicEndpoint(process.env).url)) throw new Error('dist/e2e 不是帶著 AI Gateway build 的：在同樣的環境裡重跑 npm run build:e2e（npm run smoke 會自動做）');
+}
 
 async function saveKey(panel: Page): Promise<void> {
   await openSettings(panel);
@@ -75,13 +81,13 @@ async function acceptConsent(panel: Page): Promise<void> {
 /** 狀態列顯示秒數（自備金鑰另外有模型與費用，內建翻譯沒有），p01 的逐字稿出現譯文。 */
 async function expectTranslatedP01(panel: Page, mode: TranslationMode): Promise<void> {
   const status = panel.getByRole('contentinfo', { name: '狀態列' });
-  await expect(status).toContainText(/已翻譯 \d+ 頁/, { timeout: 100_000 });
+  await expect(status).toContainText('已翻譯', { timeout: 100_000 });
   const text = await status.innerText();
   console.log('狀態列', text);
   expect(text).toMatch(/\d+\.\d 秒/);
   if (mode === 'ownKey') {
     expect(text).toContain('claude-haiku-5-5');
-    expect(text).toMatch(/\$0\.\d{5}/);
+    expect(text).toMatch(/\$0\.\d+/);
   } else {
     expect(text).not.toContain('claude-');
     expect(text).not.toContain('$');

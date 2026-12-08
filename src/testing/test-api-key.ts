@@ -31,23 +31,28 @@ export function gatewayProblem(env: Env): string | undefined {
 }
 
 /**
- * 本地呼叫 Claude 要的三個值（key、gateway 網址、gateway token）是不是都已經在環境裡。不分作業系統：都在就直接用
- * （Docker Sandbox：sbx 的佔位值），少一個就改在 op run 底下從 ~/.config/naruhodo/op.env 拿（scripts/with-op.ts）。
+ * 本地呼叫 Claude 要的三個值（key、gateway 網址、gateway token）缺了什麼（給開發者看的說明）；三個都在是 undefined。
+ * 不分作業系統：都在就直接用（Docker Sandbox：sbx 的佔位值），少一個就改在 op run 底下從 ~/.config/naruhodo/op.env 拿（scripts/with-op.ts）。
  */
-export function localClaudeEnvReady(env: Env): boolean {
-  return Boolean(env[TEST_API_KEY_ENV]?.trim()) && gatewayProblem(env) === undefined;
+export function localClaudeMissing(env: Env): string | undefined {
+  return env[TEST_API_KEY_ENV]?.trim() ? gatewayProblem(env) : `沒有 ${TEST_API_KEY_ENV}（Claude key）。${gatewayProblem(env) ?? ''}`;
+}
+
+/** gateway 的網址與 token（已去空白）；沒設好就丟出 gatewayProblem 的說明。 */
+function readGateway(env: Env): { baseUrl: string; token: string } {
+  const problem = gatewayProblem(env);
+  if (problem) throw new Error(problem);
+  return { baseUrl: env[GATEWAY_URL_ENV]!.trim(), token: env[GATEWAY_TOKEN_ENV]!.trim() };
 }
 
 /** 本地工具（debug build、e2e build、report:replay、smoke、worker:dev）的 Claude endpoint；沒設好 gateway 就丟出 gatewayProblem 的說明。 */
 export function anthropicEndpoint(env: Env): ClaudeEndpoint {
-  const problem = gatewayProblem(env);
-  if (problem) throw new Error(problem);
-  return gatewayEndpoint(env[GATEWAY_URL_ENV]!.trim(), env[GATEWAY_TOKEN_ENV]!.trim());
+  const { baseUrl, token } = readGateway(env);
+  return gatewayEndpoint(baseUrl, token);
 }
 
 /** 本機 Worker（env.dev）要的 gateway 設定：同一組值改成 Worker 的名字（worker/wrangler.jsonc 的 secrets.required）。沒設好 gateway 就丟出說明。 */
 export function workerGatewaySecrets(env: Env): { CLAUDE_API_BASE_URL: string; CLAUDE_AIG_TOKEN: string } {
-  const problem = gatewayProblem(env);
-  if (problem) throw new Error(problem);
-  return { CLAUDE_API_BASE_URL: env[GATEWAY_URL_ENV]!.trim(), CLAUDE_AIG_TOKEN: env[GATEWAY_TOKEN_ENV]!.trim() };
+  const { baseUrl, token } = readGateway(env);
+  return { CLAUDE_API_BASE_URL: baseUrl, CLAUDE_AIG_TOKEN: token };
 }
