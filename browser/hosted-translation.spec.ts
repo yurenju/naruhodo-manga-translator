@@ -23,7 +23,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { createHostedAccountClient } from '../src/shared/hosted-account-client.ts';
 import { DEV_FREE_PAGES_PATH, FREE_PAGES, PADDLE_WEBHOOK_PATH } from '../src/shared/hosted-api.ts';
 import { PRACTICE_URL } from '../src/ui/links.ts';
-import { activateOnMockSite, expect, openSettings, retranslateVisible, selectTranslationMode, test } from './fixtures.ts';
+import { activateOnMockSite, expect, openSettings, retranslateVisible, selectTranslationMode, statusLines, test } from './fixtures.ts';
 import { VERTICAL_VIEW_HEIGHT } from './mock-site/vertical-scroll.ts';
 import { finishOnboarding, lastCode, onboardingPage, signInFromPanel, signInWithEmail } from './sign-in.ts';
 import { WORKER_URL } from './worker.ts';
@@ -220,7 +220,7 @@ const VISIBLE_PAGES = 2;
  * 之後才能訂閱，不然還在翻的頁會在訂閱生效後才扣，扣到每月額度（3,000 變 2,998）。
  */
 async function waitForVisiblePagesCharged(panel: Page): Promise<void> {
-  await expect(panel.getByRole('status', { name: '翻譯狀態' }).filter({ hasText: /^已翻譯・/ })).toHaveCount(VISIBLE_PAGES);
+  await expect(statusLines(panel).filter({ hasText: /^已翻譯・/ })).toHaveCount(VISIBLE_PAGES);
   await expect(panel.getByRole('status', { name: '剩餘額度' })).toHaveText(new RegExp(`^免費額度剩 ${FREE_PAGES - VISIBLE_PAGES} 頁`));
 }
 

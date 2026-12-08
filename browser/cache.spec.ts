@@ -7,14 +7,12 @@ import type { Page, Worker } from '@playwright/test';
 import type { Message, PagesResponse } from '../src/shared/messages.ts';
 import { hammingDistance, pageHash, SAME_PAGE_MAX_DISTANCE } from '../src/shared/page-hash.ts';
 import { readGray } from '../src/testing/synthetic.ts';
-import { activateOnMockSite, expect, testActivate, test } from './fixtures.ts';
+import { activateOnMockSite, expect, statusLines, test, testActivate } from './fixtures.ts';
 
 /** 跟 pages.spec.ts 一樣用真的視窗：截圖與 rect 才對得上。 */
 test.use({ viewport: null, fakeTranslator: true });
 
 const translateCalls = (sw: Worker) => sw.evaluate(() => globalThis.__translateCalls ?? 0);
-
-const statusLines = (panel: Page) => panel.getByRole('status', { name: '翻譯狀態' });
 
 async function currentHashes(panel: Page, tabId: number): Promise<string[]> {
   const response = await panel.evaluate(

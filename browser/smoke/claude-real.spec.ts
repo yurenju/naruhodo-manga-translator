@@ -2,9 +2,10 @@
  * 第 4 層（spec #27 第 12 節）：在外掛裡呼叫真的 Claude API（`npm run smoke`）。本地一律經 AI Gateway（ADR 0019）：
  * e2e build 在 build 時帶上 gateway 的 endpoint，本機 Worker 拿到同一個 gateway。正式 build 直接打 api.anthropic.com 的 CORS 因此不在這裡測
  * （ADR 0019 寫明這個缺口）。
- * - e2e build：仿 canvas 網站的 p01 經過本機 OCR 後送給 Haiku 5.5，逐字稿出現譯文，狀態列顯示模型・秒數・費用。
+ * - e2e build：仿 canvas 網站的 p01 經過本機 OCR 後送給 Haiku 5.5，逐字稿出現譯文，Page 的翻譯狀態顯示模型・秒數・費用，
+ *   底部的狀態列不再留著辨識模型的下載進度（#365）。
  *   自備 API key 經 gateway 打 Anthropic 一次；內建翻譯經過本機 Worker（wrangler dev --env dev，同一把 key 放在它的 env）一次（#90），
- *   先用 email 驗證碼登入（env.dev 的寄信是假的實作，#91）。內建翻譯的狀態列不顯示模型與費用（#92），只有頁數與秒數。
+ *   先用 email 驗證碼登入（env.dev 的寄信是假的實作，#91）。內建翻譯的翻譯狀態不顯示模型與費用（#92），只有秒數。
  * key 與 gateway 設定由 `npm run smoke` 經過 op run 從 1Password 放進環境（#175；Docker Sandbox 則已經在環境裡）；直接跑這個檔、沒有 key 時跳過並印出「已跳過」。
  * key 只在這個測試程序與它啟動的 Worker 裡，不印出、不寫進檔案。
  */
@@ -13,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import type { TranslationMode } from '../../src/shared/translation-mode.ts';
 import { anthropicEndpoint, gatewayProblem, readTestApiKey, TEST_API_KEY_ENV, workerGatewaySecrets } from '../../src/testing/test-api-key.ts';
-import { activateOnMockSite, expect, openSettings, selectTranslationMode, test } from '../fixtures.ts';
+import { activateOnMockSite, expect, modelProgress, openSettings, selectTranslationMode, statusLines, test } from '../fixtures.ts';
 import { signInFromPanel } from '../sign-in.ts';
 import { startWorker } from '../worker.ts';
 
@@ -78,12 +79,20 @@ async function acceptConsent(panel: Page): Promise<void> {
   await panel.getByRole('region', { name: '資料使用說明' }).getByRole('button', { name: '同意並啟用翻譯' }).click();
 }
 
-/** 狀態列顯示秒數（自備金鑰另外有模型與費用，內建翻譯沒有），p01 的逐字稿出現譯文。 */
+/**
+ * 第 1 頁的翻譯狀態顯示秒數（自備金鑰另外有模型與費用，內建翻譯沒有），p01 的逐字稿出現譯文；
+ * 底部的狀態列沒有辨識模型的進度（模型 ready 之後不該還停在下載中，#365）。
+ */
 async function expectTranslatedP01(panel: Page, mode: TranslationMode): Promise<void> {
-  const status = panel.getByRole('contentinfo', { name: '狀態列' });
-  await expect(status).toContainText('已翻譯', { timeout: 100_000 });
+  const first = panel.getByRole('list', { name: 'Page' }).getByRole('listitem', { name: '第 1 頁' });
+  const status = statusLines(first);
+  // 翻譯失敗時這頁沒有翻譯狀態、改成 alert：一出現就停下並帶出原因，不白等到逾時
+  const failure = first.getByRole('alert');
+  await expect(status.or(failure)).toBeVisible({ timeout: 100_000 });
+  if (await failure.isVisible()) throw new Error(`第 1 頁翻譯失敗：${await failure.innerText()}`);
+  await expect(status).toContainText('已翻譯');
   const text = await status.innerText();
-  console.log('狀態列', text);
+  console.log('翻譯狀態', text);
   expect(text).toMatch(/\d+\.\d 秒/);
   if (mode === 'ownKey') {
     expect(text).toContain('claude-haiku-5-5');
@@ -92,9 +101,9 @@ async function expectTranslatedP01(panel: Page, mode: TranslationMode): Promise<
     expect(text).not.toContain('claude-');
     expect(text).not.toContain('$');
   }
-  const first = panel.getByRole('list', { name: 'Page' }).getByRole('listitem', { name: '第 1 頁' });
   const lines = await first.getByRole('list', { name: '逐字稿' }).getByRole('listitem').allInnerTexts();
   console.log('p01 逐字稿\n' + lines.map((l) => l.replace(/\n/g, ' / ')).join('\n'));
   await expect(first.locator('[lang="zh-Hant"]').first()).toBeVisible();
   await expect(panel.getByText('翻譯失敗')).toHaveCount(0);
+  await expect(modelProgress(panel)).toHaveCount(0);
 }

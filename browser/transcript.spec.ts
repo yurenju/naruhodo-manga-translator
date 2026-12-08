@@ -14,6 +14,7 @@ import {
   configuredServiceWorker,
   expect,
   launchWithExtension,
+  modelProgress,
   test,
 } from './fixtures.ts';
 import { startMockSite } from './mock-site/server.ts';
@@ -104,6 +105,9 @@ test('第一次使用時下載模型並顯示進度與大小；重開瀏覽器�
     let extensionId = new URL(sw.url()).host;
     const { panel } = await activateOnMockSite({ context, sw, extensionId, mockSite: site, beforeActivate: recordModelStatus });
     await expect(transcriptOf(panel, 0).getByRole('listitem').first()).toBeVisible();
+    // 模型 ready、這頁也辨識完了：底部狀態列不能還停在下載進度（#365）。進度放不放固定列是 view.test.ts 管的；
+    // 這裡抓 unit 看不到的 offscreen → SW → side panel 的 models:status 接線（ready 有沒有送到、有沒有被舊的進度蓋回去）
+    await expect(modelProgress(panel)).toHaveCount(0);
     const firstRequests = site.modelRequests.length;
     expect(firstRequests).toBe(5); // detector、encoder、cross_kv、decoder_with_past、vocab
     const statuses = await panel.evaluate(() => (globalThis as unknown as { __statuses: ModelStatus[] }).__statuses);

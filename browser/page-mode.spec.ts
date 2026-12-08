@@ -3,15 +3,14 @@
  * 頁面上的內容與 hover 在 overlay.spec.ts、learning.spec.ts；這裡是記住設定、學習時認頁。
  * 認頁與快取命中的規則在 page-hash 與 transcribe 的 unit。
  */
-import type { Page, Worker } from '@playwright/test';
-import { activateOnMockSite, expect, openSidePanel, rescan, test, testActivate } from './fixtures.ts';
+import type { Worker } from '@playwright/test';
+import { activateOnMockSite, expect, openSidePanel, rescan, statusLines, test, testActivate } from './fixtures.ts';
 import { overlayTexts, pageMode, shownTranslations } from './overlay-helpers.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
 
 const translateCalls = (sw: Worker) => sw.evaluate(() => globalThis.__translateCalls ?? 0);
 const captureCount = (sw: Worker) => sw.evaluate(() => globalThis.__captureLog?.length ?? 0);
-const statusLines = (panel: Page) => panel.getByRole('status', { name: '翻譯狀態' });
 
 test('Page Mode 在重開 side panel、新分頁啟動後沿用', async ({ context, sw, extensionId, mockSite }) => {
   const first = await activateOnMockSite({ context, sw, extensionId, mockSite });
