@@ -26,11 +26,12 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { parseTrace } from '../src/shared/debug-trace.ts';
 import { detach } from '../src/shared/errors.ts';
+import { anthropicEndpoint, gatewayProblem, localClaudeEnvReady, readTestApiKey, TEST_API_KEY_ENV } from '../src/testing/test-api-key.ts';
 import { build } from './build.ts';
 import { connectCdp, EXTENSION_NAME, extensionId, isListening, type Cdp } from './debug-cdp.ts';
-import { anthropicEndpoint, browserPlan, dataDir, keySource, launchBrowser, provision, reloadExtension } from './debug-provision.ts';
+import { browserPlan, dataDir, launchBrowser, provision, reloadExtension } from './debug-provision.ts';
 import { extractImages, sessionName, sessionsToPrune } from './debug-session.ts';
-import { OP_ENV_FILE, opEnvProblem, runWithOp } from './with-op.ts';
+import { OP_ENV_FILE, opEnvProblem, runWithOp, UNDER_OP_ENV } from './with-op.ts';
 
 const BASE_DIR = dataDir({ platform: process.platform, env: process.env, home: homedir() });
 export const EXTENSION_DIR = join(BASE_DIR, 'extension');
@@ -173,15 +174,19 @@ function option(name: string): string | undefined {
 
 const hasOp = () => spawnSync('op', ['--version'], { stdio: 'ignore' }).status === 0;
 
-/** 自動設定要用的 key；只有 1Password 時改在 op run 底下重跑整個指令（跳一次授權），回傳 undefined＝已經交給子行程。 */
-function apiKeyOrRerun(): string | undefined {
-  const source = keySource(process.env, hasOp());
-  if (source.kind === 'env') return source.apiKey;
-  if (source.kind === 'missing') throw new Error(source.message);
+/**
+ * 本地的翻譯一律經 AI Gateway（ADR 0019），gateway 設定一定要在環境裡；自動設定時 key 也要。不分作業系統：都在就直接用，
+ * 少了又有 1Password 時改在 op run 底下重跑整個指令（跳一次授權），回傳 false＝已經交給子行程。已經在 op run 底下還是少，就報錯，不無限重跑。
+ */
+function envReadyOrRerun(needKey: boolean): boolean {
+  if (needKey ? localClaudeEnvReady(process.env) : !gatewayProblem(process.env)) return true;
+  if (process.env[UNDER_OP_ENV] || !hasOp()) {
+    throw new Error(gatewayProblem(process.env) ?? `沒有 ${TEST_API_KEY_ENV}：設環境變數，或裝 1Password CLI（op）並建立 ${OP_ENV_FILE}`);
+  }
   const problem = opEnvProblem(existsSync(OP_ENV_FILE) ? readFileSync(OP_ENV_FILE, 'utf8') : undefined);
   if (problem) throw new Error(problem);
-  runWithOp(OP_ENV_FILE, [process.execPath, ...process.argv.slice(1)]);
-  return undefined;
+  runWithOp(OP_ENV_FILE, [process.execPath, ...process.argv.slice(1)], { [UNDER_OP_ENV]: '1' });
+  return false;
 }
 
 async function main(): Promise<void> {
@@ -200,14 +205,14 @@ async function main(): Promise<void> {
     profile: option('--profile'),
     loadExtension: process.argv.includes('--load-extension') || undefined,
   });
-  // 先確定拿得到 key 再 build、開瀏覽器：沒有 key 的 headless profile 只會辨識、不翻譯
-  const apiKey = plan.provision && !reload ? apiKeyOrRerun() : undefined;
-  if (plan.provision && !reload && apiKey === undefined) return;
+  // 先確定拿得到 key 與 gateway 設定再 build、開瀏覽器：沒有 key 的 headless profile 只會辨識、不翻譯
+  const needKey = plan.provision && !reload;
+  if (!envReadyOrRerun(needKey)) return;
+  const apiKey = needKey ? readTestApiKey() : undefined;
 
   const endpoint = anthropicEndpoint(process.env);
   await build({ e2e: false, debug: true, outDir: EXTENSION_DIR, anthropicEndpoint: endpoint });
-  // endpoint 是 build 時寫進去的：debug:reload 的環境裡少了 NARUHODO_ANTHROPIC_BASE_URL 就會改回直接打 Anthropic，所以每次都印出來
-  console.log(`built debug → ${EXTENSION_DIR}（翻譯送到 ${endpoint ? new URL(endpoint.url).origin : 'https://api.anthropic.com'}）`);
+  console.log(`built debug → ${EXTENSION_DIR}（翻譯送到 ${new URL(endpoint.url).origin}）`);
 
   if (reload) {
     if (!(await isListening(port))) throw new Error(`port ${port} 沒有開著的瀏覽器；先跑 npm run debug:chrome`);

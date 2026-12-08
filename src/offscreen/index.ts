@@ -460,12 +460,12 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 /**
  * API key 只在這裡讀出來、只送到 api.anthropic.com（spec 第 5 節）。
- * debug build 可以改送到 build 時給的 endpoint（例如沒有畫面的 Linux 上經 API gateway，docs/agents/headless-debug-chrome.md）。
+ * debug 與 e2e build 改送到 build 時給的 endpoint：本地開發與測試一律經 AI Gateway（ADR 0019）。
  */
 async function claude() {
   const apiKey = await apiKeys.get();
   if (!apiKey) return undefined;
-  const endpoint = __DEBUG__ ? (__ANTHROPIC_ENDPOINT__ ?? undefined) : undefined;
+  const endpoint = __DEBUG__ || __E2E__ ? (__ANTHROPIC_ENDPOINT__ ?? undefined) : undefined;
   return createClaudeTranslator({ apiKey, endpoint, fetch: (url, init) => fetch(url, init), sleep, now: () => performance.now() });
 }
 

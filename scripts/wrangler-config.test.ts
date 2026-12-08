@@ -11,6 +11,9 @@ const { rawConfig } = experimental_readRawConfig({ config: 'worker/wrangler.json
 /** 只給本機用的 vars：production 不能有。 */
 const DEV_ONLY_VARS = ['FAKE_MAIL', 'DEV_ENDPOINTS'];
 
+/** 本機的 Worker 經 AI Gateway 呼叫 Claude（ADR 0019）；production 直接打 api.anthropic.com，不能有這兩個名字。 */
+const GATEWAY_SECRETS = ['CLAUDE_API_BASE_URL', 'CLAUDE_AIG_TOKEN'];
+
 const names = (items: { binding?: string; name?: string }[] | undefined) => (items ?? []).map((i) => i.binding ?? i.name ?? '').sort((a, b) => a.localeCompare(b));
 
 describe('worker/wrangler.jsonc', () => {
@@ -22,6 +25,14 @@ describe('worker/wrangler.jsonc', () => {
 
   it('production 沒有只給本機用的 vars', () => {
     for (const name of DEV_ONLY_VARS) expect(rawConfig.vars ?? {}).not.toHaveProperty(name);
+  });
+
+  it('env.dev 一定要有 AI Gateway 的設定，production 完全沒有（ADR 0019）', () => {
+    expect(rawConfig.env?.dev?.secrets?.required ?? []).toEqual(expect.arrayContaining(GATEWAY_SECRETS));
+    for (const name of GATEWAY_SECRETS) {
+      expect(rawConfig.vars ?? {}).not.toHaveProperty(name);
+      expect(rawConfig.secrets?.required ?? []).not.toContain(name);
+    }
   });
 
   it('每個 env 的 D1 與頻率限制 bindings 都一樣', () => {

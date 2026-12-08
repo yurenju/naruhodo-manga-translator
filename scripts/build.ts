@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 import { buildManifest } from '../src/manifest.ts';
 import type { ClaudeEndpoint } from '../src/offscreen/claude-translator.ts';
+import { anthropicEndpoint as localAnthropicEndpoint, gatewayProblem } from '../src/testing/test-api-key.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -116,7 +117,7 @@ export async function build({
   outDir: string;
   /** 只有 e2e build 用到 */
   workerPort?: number;
-  /** 只有 debug build 用到：翻譯改送到這裡（例如 API gateway，scripts/debug-provision.ts）；其他 build 一律直接打 api.anthropic.com。 */
+  /** debug 與 e2e build 用：本地的翻譯經 AI Gateway（ADR 0019，src/testing/test-api-key.ts 的 anthropicEndpoint）；正式 build 一律直接打 api.anthropic.com。 */
   anthropicEndpoint?: ClaudeEndpoint;
 }): Promise<void> {
   // 只清空內容、不刪資料夾本身：debug Chrome 載入的就是這個資料夾，整個刪掉再建，
@@ -133,7 +134,7 @@ export async function build({
       __E2E__: String(e2e),
       __DEBUG__: String(debug),
       __HOSTED_API_URL__: JSON.stringify(hostedApiUrl({ e2e, debug, workerPort })),
-      __ANTHROPIC_ENDPOINT__: JSON.stringify((debug && anthropicEndpoint) || null),
+      __ANTHROPIC_ENDPOINT__: JSON.stringify(((debug || e2e) && anthropicEndpoint) || null),
     },
     jsx: 'automatic',
     jsxImportSource: 'preact',
@@ -195,7 +196,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const flavor = e2e ? 'e2e' : debug ? 'debug' : 'prod';
   const outDir = join(root, 'dist', flavor);
   const workerPort = e2e ? await pickE2eWorkerPort() : undefined;
-  await build({ e2e, debug, outDir, workerPort });
+  // 本地的翻譯一律經 AI Gateway（ADR 0019）：debug build 沒設好就報錯；e2e build 有設才帶（CI 的 browser test 不打真 API、沒有 gateway 設定）
+  const anthropicEndpoint = debug || (e2e && !gatewayProblem(process.env)) ? localAnthropicEndpoint(process.env) : undefined;
+  await build({ e2e, debug, outDir, workerPort, anthropicEndpoint });
   if (workerPort) await writeFile(E2E_WORKER_PORT_FILE, String(workerPort));
-  console.log(`built ${flavor} → ${outDir}${workerPort ? `（本機 Worker port ${workerPort}）` : ''}`);
+  const claude = anthropicEndpoint ? `，翻譯送到 ${new URL(anthropicEndpoint.url).origin}` : '';
+  console.log(`built ${flavor} → ${outDir}${workerPort ? `（本機 Worker port ${workerPort}）` : ''}${claude}`);
 }

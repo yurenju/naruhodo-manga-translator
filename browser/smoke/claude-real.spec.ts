@@ -1,27 +1,26 @@
 /**
- * 第 4 層（spec #27 第 12 節）：在外掛裡呼叫真的 Claude API（`npm run smoke`）。
- * - 正式 build（沒有 host_permissions）：全新安裝打開的 onboarding 用「使用自備金鑰」存 key，設定頁「測試連線」成功＝offscreen 直接 fetch 的 CORS 在真的外掛裡也過得去
- *   （#15 只用 curl 模擬過 chrome-extension:// origin）。
+ * 第 4 層（spec #27 第 12 節）：在外掛裡呼叫真的 Claude API（`npm run smoke`）。本地一律經 AI Gateway（ADR 0019）：
+ * e2e build 在 build 時帶上 gateway 的 endpoint，本機 Worker 拿到同一個 gateway。正式 build 直接打 api.anthropic.com 的 CORS 因此不在這裡測
+ * （ADR 0019 寫明這個缺口）。
  * - e2e build：仿 canvas 網站的 p01 經過本機 OCR 後送給 Haiku 5.5，逐字稿出現譯文，狀態列顯示模型・秒數・費用。
  *   自備 API key 直接打 Anthropic 一次；內建翻譯經過本機 Worker（wrangler dev --env dev，同一把 key 放在它的 env）一次（#90），
  *   先用 email 驗證碼登入（env.dev 的寄信是假的實作，#91）。內建翻譯的狀態列不顯示模型與費用（#92），只有頁數與秒數。
  * key 由 `npm run smoke` 經過 op run 從 1Password 放進 NARUHODO_ANTHROPIC_KEY（#175）；直接跑這個檔、沒有 key 時跳過並印出「已跳過」。
  * key 只在這個測試程序與它啟動的 Worker 裡，不印出、不寫進檔案。
  */
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { build } from '../../scripts/build.ts';
 import type { TranslationMode } from '../../src/shared/translation-mode.ts';
-import { readTestApiKey, TEST_API_KEY_ENV } from '../../src/testing/test-api-key.ts';
-import { activateOnMockSite, expect, launchWithExtension, openSettings, openSidePanel, selectTranslationMode, test } from '../fixtures.ts';
-import { onboardingPage, signInFromPanel } from '../sign-in.ts';
+import { gatewayProblem, readTestApiKey, TEST_API_KEY_ENV, workerGatewaySecrets } from '../../src/testing/test-api-key.ts';
+import { activateOnMockSite, expect, openSettings, selectTranslationMode, test } from '../fixtures.ts';
+import { signInFromPanel } from '../sign-in.ts';
 import { startWorker } from '../worker.ts';
 
 const apiKey = readTestApiKey();
 if (!apiKey) console.log(`已跳過：沒有 ${TEST_API_KEY_ENV}（用 npm run smoke 跑）`);
 test.skip(!apiKey, '沒有測試用 API key');
+// 有 key 卻沒設好 gateway：報錯，不默默直接打 api.anthropic.com
+const gateway = apiKey ? gatewayProblem(process.env) : undefined;
+if (gateway) throw new Error(gateway);
 
 async function saveKey(panel: Page): Promise<void> {
   await openSettings(panel);
@@ -31,31 +30,6 @@ async function saveKey(panel: Page): Promise<void> {
   await expect(settings).toContainText('末四碼');
   await panel.getByRole('button', { name: '返回' }).click();
 }
-
-test('正式 build（沒有 host_permissions）：「測試連線」成功', async () => {
-  const outDir = await mkdtemp(join(tmpdir(), 'manga-prod-smoke-'));
-  try {
-    await build({ e2e: false, outDir });
-    const context = await launchWithExtension('', undefined, outDir);
-    try {
-      const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
-      // 正式 build 會處理安裝事件：預設內建翻譯並打開 onboarding（#93），從頁尾改用自備金鑰
-      const onboarding = await onboardingPage(context);
-      await onboarding.getByRole('button', { name: '使用自備金鑰' }).click();
-      await onboarding.getByLabel('Claude API key').fill(apiKey!);
-      await onboarding.getByRole('button', { name: '同意並儲存' }).click();
-      await expect(onboarding.getByRole('heading', { name: '設定完成，來試翻一頁吧' })).toBeVisible();
-      const panel = await openSidePanel(context, new URL(sw.url()).host);
-      await openSettings(panel);
-      await panel.getByRole('button', { name: '測試連線' }).click();
-      await expect(panel.getByText('連線成功（claude-haiku-5-5）')).toBeVisible({ timeout: 30_000 });
-    } finally {
-      await context.close();
-    }
-  } finally {
-    await rm(outDir, { recursive: true, force: true });
-  }
-});
 
 test.describe('e2e build', () => {
   test.use({ viewport: null });
@@ -69,7 +43,7 @@ test.describe('e2e build', () => {
 
   test('Hosted Translation：本機 OCR → 本機 Worker（wrangler dev --env dev）→ Haiku 5.5', async ({ context, sw, extensionId, mockSite }) => {
     // key 只放在 wrangler 子行程的 env，不寫進檔案、不放在命令列參數裡
-    const stopWorker = await startWorker({ env: 'dev', secrets: { CLAUDE_API_KEY: apiKey! } });
+    const stopWorker = await startWorker({ env: 'dev', secrets: { CLAUDE_API_KEY: apiKey!, ...workerGatewaySecrets(process.env) } });
     try {
       const { panel } = await activateOnMockSite({
         context,

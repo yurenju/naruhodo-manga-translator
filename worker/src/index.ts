@@ -4,7 +4,7 @@
  * 路徑與錯誤格式在 src/shared/hosted-api.ts；額度在 quota.ts，Paddle API 與 webhook 簽章在 paddle.ts，訂閱狀態在 subscription.ts。
  */
 import { SYNTHETIC_GROUND_TRUTH } from '../../src/background/synthetic-ground-truth.ts';
-import { createClaudeTranslator } from '../../src/offscreen/claude-translator.ts';
+import { createClaudeTranslator, gatewayEndpoint } from '../../src/offscreen/claude-translator.ts';
 import { BilledFailure } from '../../src/shared/claude-request.ts';
 import { ignoreFailure } from '../../src/shared/errors.ts';
 import { createFakeTranslator } from '../../src/shared/fake-translator.ts';
@@ -73,10 +73,14 @@ const invalid = () => error(400, '輸入格式不符');
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** env.test（browser test）用 FakeTranslator 取代 Anthropic；其他用 Worker 的 key 呼叫 Claude，429／5xx 的重試在 claude-translator.ts。 */
+/**
+ * env.test（browser test）用 FakeTranslator 取代 Anthropic；其他用 Worker 的 key 呼叫 Claude，429／5xx 的重試在 claude-translator.ts。
+ * env.dev 經 AI Gateway（ADR 0019）；production 沒有 gateway 設定，直接打 api.anthropic.com。
+ */
 function translator(env: Env): Translator {
   if (__FAKE_ANTHROPIC__) return createFakeTranslator(SYNTHETIC_GROUND_TRUTH);
-  return createClaudeTranslator({ apiKey: env.CLAUDE_API_KEY ?? '', fetch: (url, init) => fetch(url, init), sleep, now: () => Date.now() });
+  const endpoint = env.CLAUDE_API_BASE_URL && env.CLAUDE_AIG_TOKEN ? gatewayEndpoint(env.CLAUDE_API_BASE_URL, env.CLAUDE_AIG_TOKEN) : undefined;
+  return createClaudeTranslator({ apiKey: env.CLAUDE_API_KEY ?? '', endpoint, fetch: (url, init) => fetch(url, init), sleep, now: () => Date.now() });
 }
 
 /** email 一律去空白、轉小寫；不像 email 就是 undefined。 */

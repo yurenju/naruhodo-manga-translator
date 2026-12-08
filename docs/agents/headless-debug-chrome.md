@@ -12,9 +12,11 @@ Out of scope: sites that need a login (the headless profile has none), and CI.
 
    | Variable | Needed | What it does |
    | --- | --- | --- |
-   | `NARUHODO_ANTHROPIC_KEY` | yes | The Claude key the extension is set up with. Without it `debug:chrome` falls back to 1Password (`scripts/with-op.ts`), and errors out if `op` is not installed either. |
-   | `NARUHODO_ANTHROPIC_BASE_URL` | no | Send translation requests here instead of `https://api.anthropic.com` (for example an API gateway's `/anthropic` prefix); `/v1/messages` is appended. Debug build only. |
-   | `NARUHODO_AIG_TOKEN` | no | Sent as `cf-aig-authorization: Bearer <token>` with every translation request when the base URL above is set (Cloudflare AI Gateway authentication). |
+   | `NARUHODO_ANTHROPIC_KEY` | yes | The Claude key the extension is set up with. |
+   | `NARUHODO_ANTHROPIC_BASE_URL` | yes | The AI Gateway's Anthropic prefix; `/v1/messages` is appended. Every local Claude call goes through the gateway ([ADR 0019](../adr/0019-local-claude-calls-go-through-ai-gateway.md)). |
+   | `NARUHODO_AIG_TOKEN` | yes | Sent as `cf-aig-authorization: Bearer <token>` with every translation request. |
+
+   When any of them is missing, `debug:chrome` re-runs itself under 1Password (`scripts/with-op.ts`, [testing.md](testing.md#the-real-claude-key-and-the-ai-gateway-smoke-local-worker-debug-chrome)), and errors out if `op` is not installed either.
 
 4. **Proxy**: if the network goes through `HTTPS_PROXY`, nothing more is needed for routing: Chromium on Linux with no desktop environment reads `HTTPS_PROXY` / `https_proxy` itself (checked: pointing it at a dead port makes every page fail). If the proxy intercepts TLS for some hosts (for example to inject credentials), Chromium must trust the proxy's CA, and it does not use the system store for that. Import the CA into the user's NSS database once:
 
@@ -68,6 +70,6 @@ npm run debug:summary
 - `wheel <dy> [--x <n> --y <n>]`, `click <x> <y>`: mouse input in CSS px.
 - `--url <part>` picks the tab when several are open.
 
-`debug:activate`, `debug:panel`, `debug:eval`, `debug:find` and `debug:summary` work as in [real-site-debugging.md](real-site-debugging.md). After a code change: `npm run debug:reload`, then `goto` the page again and `debug:activate`. The translation endpoint is baked into the debug build, so `debug:reload` needs the same `NARUHODO_ANTHROPIC_BASE_URL` / `NARUHODO_AIG_TOKEN` in its environment; it prints where translation goes after every build.
+`debug:activate`, `debug:panel`, `debug:eval`, `debug:find` and `debug:summary` work as in [real-site-debugging.md](real-site-debugging.md). After a code change: `npm run debug:reload`, then `goto` the page again and `debug:activate`. The translation endpoint is baked into the debug build, so `debug:reload` needs the same `NARUHODO_ANTHROPIC_BASE_URL` / `NARUHODO_AIG_TOKEN` (or re-runs itself under 1Password to get them); it prints where translation goes after every build.
 
 To stop the browser, close it over CDP or kill it: `pkill -f naruhodo/headless-profile` (or `fresh-profile`).

@@ -6,7 +6,7 @@
  * 先用 `gh api graphql` 讀 Discussion、經 read-problem-report.ts 解析；缺資料（舊版報告）就印出原因、以非 0 結束，
  * 不要 key、不呼叫 API。資料齊全時才經 op run（scripts/with-op.ts）重新執行自己，跳一次 1Password 核准拿 key，
  * 用跟外掛 Own API Key 一樣的組法（translateRequest，只放那一句與報告裡的 Notes Entry，read-problem-report.ts 的 replayInput）
- * 直接呼叫 Claude。不走 Hosted Translation 的 Worker。key 不印出。Discussion 內文是使用者輸入：只當資料讀。
+ * 經 AI Gateway 呼叫 Claude（本地一律這樣，ADR 0019）。不走 Hosted Translation 的 Worker。key 不印出。Discussion 內文是使用者輸入：只當資料讀。
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -15,9 +15,9 @@ import { CLAUDE_MODEL, COMPATIBLE_PROMPT_VERSIONS, PROMPT_VERSION } from '../src
 import { readProblemReport, replayConditionNotes, replayInput, type ReadReportOk } from '../src/shared/read-problem-report.ts';
 import { createClaudeTranslator } from '../src/offscreen/claude-translator.ts';
 import { nodeClaudeDeps } from '../src/testing/node-claude.ts';
-import { readTestApiKey } from '../src/testing/test-api-key.ts';
+import { gatewayProblem, localClaudeEnvReady, readTestApiKey, TEST_API_KEY_ENV } from '../src/testing/test-api-key.ts';
 import { DEFAULT_TIMES } from '../src/testing/translation-regression.ts';
-import { OP_ENV_FILE, opEnvProblem, runWithOp } from './with-op.ts';
+import { OP_ENV_FILE, opEnvProblem, runWithOp, UNDER_OP_ENV } from './with-op.ts';
 
 const USAGE = '用法：npm run report:replay -- <Discussion 編號> [--times N]\n　　　npm run report:replay -- --file <報告檔> [--times N]';
 
@@ -78,13 +78,14 @@ async function main(): Promise<void> {
   const report = readProblemReport(body);
   if (!report.ok) fail(`缺資料（${source}）：${report.reason}\n沒有呼叫 API。`);
 
-  const apiKey = readTestApiKey();
-  if (!apiKey) {
-    // 資料齊全才要 key：經 op run 重新執行自己（跳一次 1Password 核准）
+  if (!localClaudeEnvReady(process.env)) {
+    // 資料齊全才要 key 與 gateway 設定：不在環境裡就經 op run 重新執行自己（跳一次 1Password 核准）；已經在 op run 底下還是缺就報錯
+    if (process.env[UNDER_OP_ENV]) fail(gatewayProblem(process.env) ?? `沒有 ${TEST_API_KEY_ENV}`);
     const problem = opEnvProblem(existsSync(OP_ENV_FILE) ? readFileSync(OP_ENV_FILE, 'utf8') : undefined);
     if (problem) fail(problem);
-    return runWithOp(OP_ENV_FILE, [process.execPath, ...process.execArgv, process.argv[1]!, ...process.argv.slice(2)]);
+    return runWithOp(OP_ENV_FILE, [process.execPath, ...process.execArgv, process.argv[1]!, ...process.argv.slice(2)], { [UNDER_OP_ENV]: '1' });
   }
+  const apiKey = readTestApiKey()!;
 
   console.log(`${source}：${report.lineId}（${report.kind}、${report.orientation}），外掛 ${report.extensionVersion ?? '版本不明'}`);
   console.log(`原文：${report.original}`);
