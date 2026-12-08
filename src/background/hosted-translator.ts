@@ -10,26 +10,24 @@
  */
 import { bearerHeader, NOTES_PATH, readHostedError, SERIES_GUESS_PATH, TRANSLATE_PATH, type HostedErrorReason } from '../shared/hosted-api.ts';
 import { err, ok } from '../shared/errors.ts';
-import type {
-  NotesInput,
-  NotesOutput,
-  SeriesGuessOutput,
-  TitleSignals,
-  TranslateInput,
-  TranslateOutput,
-  Translator,
-  TranslatorResult,
-  Unavailable,
-  UnavailableReason,
+import {
+  isQuotaReason,
+  type NotesInput,
+  type NotesOutput,
+  type QuotaReason,
+  type SeriesGuessOutput,
+  type TitleSignals,
+  type TranslateInput,
+  type TranslateOutput,
+  type Translator,
+  type TranslatorResult,
+  type Unavailable,
 } from '../shared/translator.ts';
 
 const MAX_RETRIES = 3;
 
-/** Worker 402 的 reason：這三種是額度用完；不認得的當成免費額度用完。 */
-const QUOTA_REASONS: readonly UnavailableReason[] = ['freePagesExhausted', 'freePagesPausedToday', 'monthlyLimitReached'];
-
-const quotaReason = (reason: HostedErrorReason | undefined): UnavailableReason =>
-  reason && QUOTA_REASONS.includes(reason as UnavailableReason) ? (reason as UnavailableReason) : 'freePagesExhausted';
+/** Worker 402 的 reason；不認得的當成免費額度用完。 */
+const quotaReason = (reason: HostedErrorReason): QuotaReason => (isQuotaReason(reason) ? reason : 'freePagesExhausted');
 
 export interface HostedDeps {
   /** Worker 的網址（scripts/build.ts 依 build 決定）。 */

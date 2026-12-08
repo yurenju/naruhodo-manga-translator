@@ -12,7 +12,18 @@ import { pageLines, type PageCharge, type PageText, type PageTranslation, type R
 import { staleReason, usedNotes, type StaleReason, type TranslatorVersion } from '../shared/series-notes.ts';
 import { seriesNameForLlm, seriesZhTitleForLlm, type Series } from '../shared/series.ts';
 import { createTrace } from '../shared/trace.ts';
-import type { NotesChanges, NotesEntry, PriorPage, TranslateInput, TranslateOutput, Translator, TranslatorFailure, UnavailableReason, UsageObservations } from '../shared/translator.ts';
+import {
+  isQuotaReason,
+  type NotesChanges,
+  type NotesEntry,
+  type PriorPage,
+  type QuotaReason,
+  type TranslateInput,
+  type TranslateOutput,
+  type Translator,
+  type TranslatorFailure,
+  type UsageObservations,
+} from '../shared/translator.ts';
 import type { NotesLedger, SnapshotGroup } from './notes-ledger.ts';
 
 export interface PageCache {
@@ -78,8 +89,8 @@ export interface StripRequest {
 
 const trace = createTrace('sw');
 
-/** 額度用完的 reason → Page 紅標籤要說的是哪一種額度；沒有 key、沒登入不是額度，沒有紅標籤。 */
-const QUOTA_EXHAUSTED_BY_REASON: Partial<Record<UnavailableReason, QuotaExhausted>> = {
+/** 額度用完的 reason → Page 紅標籤要說的是哪一種額度。 */
+const QUOTA_EXHAUSTED_BY_REASON: Record<QuotaReason, QuotaExhausted> = {
   freePagesExhausted: 'free',
   freePagesPausedToday: 'pausedToday',
   monthlyLimitReached: 'monthly',
@@ -92,8 +103,8 @@ const QUOTA_EXHAUSTED_BY_REASON: Partial<Record<UnavailableReason, QuotaExhauste
  */
 function notTranslated(failure: TranslatorFailure): { translated: false; quotaExhausted?: QuotaExhausted; translateError?: string } {
   if (failure.kind === 'billed') return { translated: false, translateError: failure.message };
-  const quotaExhausted = QUOTA_EXHAUSTED_BY_REASON[failure.reason];
-  return quotaExhausted ? { translated: false, quotaExhausted } : { translated: false };
+  // 沒有 key、沒登入不是額度，沒有紅標籤
+  return isQuotaReason(failure.reason) ? { translated: false, quotaExhausted: QUOTA_EXHAUSTED_BY_REASON[failure.reason] } : { translated: false };
 }
 
 /**
@@ -170,6 +181,7 @@ export function createPageTranslation({ cache, ledger, getSeries, translatorVers
       });
       if (!result.ok) {
         // ② 失敗就跳過（ADR 0005）：不能翻或 Claude 回了不能用的答案，都等下一頁
+        if (result.error.kind === 'billed') console.warn('notes update failed', result.error);
         trace('notes:error', { pageHash, ms: Date.now() - startedAt, failure: result.error });
         turn.release();
         return;
@@ -218,6 +230,8 @@ export function createPageTranslation({ cache, ledger, getSeries, translatorVers
         ...observed,
       });
       if (!result.ok) {
+        // billed 是讀者看得到的翻譯失敗，跟 throw 的一樣留在 chrome://extensions 的錯誤頁；unavailable 不是失敗
+        if (result.error.kind === 'billed') console.warn('translate failed', result.error);
         trace('translate:error', { pageHash, ms: Date.now() - startedAt, failure: result.error });
         return { state: 'done', text: whole(text), ...notTranslated(result.error) };
       }

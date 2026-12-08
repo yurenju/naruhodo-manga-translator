@@ -163,7 +163,13 @@ export type BilledCall = { usage: Required<Usage>; model: string };
  * 這時不能翻（#370）：自備金鑰沒有 key、內建翻譯沒登入，或額度用完（三種 reason 同 Worker 402 的 HostedErrorReason）。
  * 不是翻譯失敗：pipeline 跟沒有 Translator 時一樣只顯示原文與讀音，要設定、登入或額度的提示在 side panel。
  */
-export type UnavailableReason = 'noApiKey' | 'signedOut' | 'freePagesExhausted' | 'freePagesPausedToday' | 'monthlyLimitReached';
+export type UnavailableReason = 'noApiKey' | 'signedOut' | QuotaReason;
+
+/** 額度用完的三種 reason（Worker 402 帶的 HostedErrorReason 裡的這三種）；只在這裡列一次。 */
+export const QUOTA_REASONS = ['freePagesExhausted', 'freePagesPausedToday', 'monthlyLimitReached'] as const;
+export type QuotaReason = (typeof QUOTA_REASONS)[number];
+
+export const isQuotaReason = (reason: string): reason is QuotaReason => (QUOTA_REASONS as readonly string[]).includes(reason);
 export type Unavailable = { kind: 'unavailable'; reason: UnavailableReason };
 
 /**
