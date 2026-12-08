@@ -1,44 +1,42 @@
 # 「Translation Report」分類的表單。檔名要跟分類的 slug 一樣（src/ui/links.ts 的 PROBLEM_REPORT_CATEGORY），
 # GitHub 只讀 main 上的這個檔。讀者在 side panel 逐字稿某一句按旗子「回報翻譯問題」，把 Problem Report 複製到剪貼簿後打開這裡。
 # 報告附上被回報那一句的原文、讀者看到的譯文與那一句用到的角色與用語（JSON 的 reportedLine），其他都是除錯用的數字，沒有其他句子的文字。
+# 報告放第一欄：讀者寫說明時可能去複製別的東西，先貼才不會被蓋掉（#367）。side panel 的提示說「第一個欄位」，兩邊要一起改。
+# 報告已經指定是哪一句，所以沒有位置欄；問題類型只留從一句出發會遇到的，其他問題請讀者到 General。
 title: '[翻譯問題] '
 body:
   - type: markdown
     attributes:
       value: |
-        謝謝你回報！在外掛側邊欄的某一句按下旗子、再按「複製報告並打開回報表單」後，**報告已經複製到剪貼簿**了，請貼到最下面的「報告」欄位。
+        謝謝你回報！在外掛側邊欄的某一句按下旗子、再按「複製報告並打開回報表單」後，**報告已經複製到剪貼簿**了，請先貼到第一個「報告」欄位，再告訴我們哪裡不對。
 
-        報告裡有**你回報的那一句的原文、你看到的譯文，和這一句用到的角色與用語**，以及給開發者除錯用的數字：每一句在頁面上的位置、辨識的數字、頁面網址和外掛的設定。**沒有其他句子的文字，也沒有圖片**。請在下面用你自己的話告訴我們哪裡有問題。
+        報告裡有**你回報的那一句的原文、你看到的譯文，和這一句用到的角色與用語**，以及給開發者除錯用的數字：每一句在頁面上的位置、辨識的數字、頁面網址和外掛的設定。**沒有其他句子的文字，也沒有圖片**。
 
         **送出後這篇討論是公開的。**
-  - type: dropdown
-    id: kind
-    attributes:
-      label: 問題類型
-      options:
-        - 沒偵測到文字
-        - 框的位置不對
-        - 原文讀錯
-        - 翻譯不對
-        - 排版或顯示問題
-        - 其他
-    validations:
-      required: true
-  - type: textarea
-    id: where
-    attributes:
-      label: 哪一頁、哪個位置（選填）
-      description: 報告已經寫了你回報的是哪一句。問題不只在那一句時（例如框的位置、排版），再補充是頁面上哪個位置。
-      placeholder: 同一頁右上角的對話框也一樣
-  - type: textarea
-    id: expected
-    attributes:
-      label: 哪裡怪、應該是什麼
-      description: 那一句的原文和你看到的譯文報告裡都有了，寫你覺得哪裡不對、應該是什麼就好。
+
+        沒偵測到文字、框的位置不對、排版或顯示問題，請到 [General](https://github.com/yurenju/naruhodo-manga-translator/discussions/new?category=general) 發文。附截圖的話，**只擷取有問題的那一小塊就好，不要整頁截圖**，避免版權問題。
   - type: textarea
     id: report
     attributes:
       label: 報告
       description: 在這裡貼上（Ctrl+V／⌘V）。如果剪貼簿裡已經是別的東西，回到外掛的側邊欄按「再複製一次」。
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 問題類型
+      options:
+        - 翻譯不對
+        - 原文讀錯
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 哪裡不對？
+      description: 那一句的原文和你看到的譯文報告裡都有了。寫你覺得哪裡不對；知道該怎麼翻的話也寫下來。
+      placeholder: 這句是在生氣，譯文聽起來像在開玩笑。應該是「別鬧了！」
     validations:
       required: true

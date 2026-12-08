@@ -831,7 +831,7 @@ function ReportLineView({ target, copy, open, notes: loadNotes, onBack }: { targ
           )}
           {copied === 'copied' && (
             <Callout role="status" class="naru-callout--stack">
-              <p>報告已複製。請貼到 GitHub 表單最下面的「報告」欄位。</p>
+              <p>報告已複製。請貼到 GitHub 表單第一個「報告」欄位。</p>
               <div class="naru-row">
                 <Button variant="ghost" onClick={() => detach(copyReport(), '複製問題回報')}>
                   再複製一次
@@ -862,7 +862,7 @@ function ReportLineView({ target, copy, open, notes: loadNotes, onBack }: { targ
               </div>
             </Callout>
           )}
-          <p class="report-line__note">請貼到表單最下面的「報告」欄位。表單送出後是公開的。</p>
+          <p class="report-line__note">請貼到表單第一個「報告」欄位。表單送出後是公開的。</p>
         </div>
       </main>
     </div>
