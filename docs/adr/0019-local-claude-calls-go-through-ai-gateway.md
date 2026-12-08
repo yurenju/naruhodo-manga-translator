@@ -28,5 +28,5 @@
 ## 已知限制
 
 - **本地測不到「外掛直接打 Anthropic」的那條路。** browser smoke 原本有一個測試，用正式 build 的「測試連線」驗證外掛從瀏覽器直接 fetch `api.anthropic.com` 的 CORS（`anthropic-dangerous-direct-browser-access`）；這個測試拿掉了。經 gateway 的 CORS 在 debug build 與 e2e build 都測得到，少掉的只有 Anthropic 端改了 CORS 規則的情況，要等讀者回報才會發現。
-- 沙盒裡的 `worker:dev` 沒有實測過：wrangler 會讀 proxy 環境變數，但請求能不能經 sbx proxy 換上 key 還不確定；跑不通時改在 host 上跑。
+- 本機 Worker 不直接連 gateway：workerd 不讀 proxy 環境變數，沙盒裡直連會走 sbx 的透明通道、拿到 401。`worker:dev` 與 browser smoke 在本機起一個 Node 轉送器（`src/testing/gateway-forwarder.ts`），Worker 的 `CLAUDE_API_BASE_URL` 指向它，由 Node 的 `fetch` 送到 gateway。這個轉送器不分機器一律啟用，維持「程式不判斷自己跑在哪裡」。
 - 手動跑 `wrangler dev --env dev`（不經 `npm run worker:dev`）而沒給 gateway 設定時，wrangler 只警告 `Missing required secrets`，Worker 照樣直接打 Anthropic。Worker 的 HTTP 測試也跑在 `env.dev` 上，用來驗證正式版直接打 Anthropic 的那條路，所以不在 Worker 程式裡強制 gateway；本地入口 `worker:dev` 與 browser smoke 會先檢查。
