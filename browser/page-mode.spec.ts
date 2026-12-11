@@ -47,18 +47,18 @@ test('圖示右鍵選單切 Page Mode 與羅馬拼音：漫畫頁立刻跟著變
   const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.canvasSitePagedUrl });
   await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
   await expect(shownTranslations(page)).not.toHaveCount(0);
-  expect(await menuChecked(sw)).toEqual({ 'pageMode:read': true, 'pageMode:learn': false, romaji: false });
+  expect(await menuChecked(sw)).toEqual({ 'pageMode:read': true, 'pageMode:learn': false, romaji: true });
 
   await sw.evaluate(() => globalThis.__clickActionMenu!({ menuItemId: 'pageMode:learn', checked: true }));
   await expect(shownTranslations(page)).toHaveCount(0);
   await expect(pageMode(panel, '學習')).toHaveAttribute('aria-pressed', 'true');
 
-  await sw.evaluate(() => globalThis.__clickActionMenu!({ menuItemId: 'romaji', checked: true }));
-  await expect.poll(async () => (await sw.evaluate(() => chrome.storage.local.get('displaySettings'))).displaySettings).toMatchObject({ romaji: true });
+  await sw.evaluate(() => globalThis.__clickActionMenu!({ menuItemId: 'romaji', checked: false }));
+  await expect.poll(async () => (await sw.evaluate(() => chrome.storage.local.get('displaySettings'))).displaySettings).toMatchObject({ romaji: false });
 
   await pageMode(panel, '閱讀').click();
   await expect(shownTranslations(page)).not.toHaveCount(0);
-  await expect.poll(() => menuChecked(sw)).toEqual({ 'pageMode:read': true, 'pageMode:learn': false, romaji: true });
+  await expect.poll(() => menuChecked(sw)).toEqual({ 'pageMode:read': true, 'pageMode:learn': false, romaji: false });
 });
 
 test('學習時重新擷取：頁面上沒蓋東西的截圖也認得是同一頁，不重翻', async ({ context, sw, extensionId, mockSite }) => {

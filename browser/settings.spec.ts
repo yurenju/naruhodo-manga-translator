@@ -44,9 +44,9 @@ test('從「選項」打開設定頁：左側導覽切換分類、重新整理�
   const panel = await openSidePanel(context, extensionId);
   await openSettings(panel);
   const panelRomaji = panel.getByRole('region', { name: '設定' }).getByRole('switch', { name: '讀音加上羅馬拼音' });
-  await expect(panelRomaji).not.toBeChecked();
-  await display.getByRole('switch', { name: '讀音加上羅馬拼音' }).click();
   await expect(panelRomaji).toBeChecked();
+  await display.getByRole('switch', { name: '讀音加上羅馬拼音' }).click();
+  await expect(panelRomaji).not.toBeChecked();
   await panel.getByRole('region', { name: '設定' }).getByRole('switch', { name: '點圖示時也打開側邊欄' }).click();
   await expect(display.getByRole('switch', { name: '點圖示時也打開側邊欄' })).not.toBeChecked();
   // 側邊欄不放頁面模式：主畫面本來就有「漫畫頁面」那一列

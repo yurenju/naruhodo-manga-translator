@@ -11,7 +11,7 @@ export interface DisplaySettings {
   romaji: boolean;
 }
 
-export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = { learnShowsTranslation: false, romaji: false };
+export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = { learnShowsTranslation: false, romaji: true };
 
 /** 譯文要不要藏在「譯」後面：只有學習模式、而且沒開「學習模式直接顯示譯文」時才藏。tooltip 與逐字稿共用。 */
 export const hidesTranslation = (pageMode: PageMode, settings: DisplaySettings): boolean => pageMode === 'learn' && !settings.learnShowsTranslation;

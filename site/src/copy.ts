@@ -157,7 +157,7 @@ export const copy: Record<Locale, SiteCopy> = {
       title: '邊看邊學日文',
       items: [
         { title: '學習模式', body: '在側邊欄切到「學習」，漫畫頁保留日文；把滑鼠移到對話框上，看讀音和譯文。' },
-        { title: '羅馬拼音', body: '假名還不熟也沒關係：在 ⚙ 打開羅馬拼音，滑過一個詞，日文和羅馬拼音會一起亮。' },
+        { title: '羅馬拼音', body: '假名還不熟也沒關係：讀音下面就有羅馬拼音（熟了可以在 ⚙ 關掉），滑過一個詞，日文和羅馬拼音會一起亮。' },
       ],
     },
     try: {
@@ -276,7 +276,7 @@ export const copy: Record<Locale, SiteCopy> = {
       title: 'Learn Japanese as you read',
       items: [
         { title: 'Learn mode', body: 'Switch the side panel to 學習 (Learn) and the page keeps its Japanese. Hover a balloon to see the reading and the translation.' },
-        { title: 'Romaji', body: 'Still learning kana? Turn on romaji under ⚙. Hover a word and it lights up in both the Japanese and the romaji.' },
+        { title: 'Romaji', body: 'Still learning kana? Romaji sits under every reading (turn it off under ⚙ once you no longer need it). Hover a word and it lights up in both the Japanese and the romaji.' },
       ],
     },
     try: {
