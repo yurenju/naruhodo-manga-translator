@@ -7,7 +7,8 @@ import { Fragment } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { unreadableLabel, type PageText } from '../shared/page-text.ts';
 import { rubyDisplay, type RubyDisplay, type RubySegment } from '../shared/ruby.ts';
-import { displaySummary, LEVEL_LABELS, LEVELS, type Display, type DisplayLevel, type LineDisplay } from '../shared/transcript-display.ts';
+import { NO_JAPANESE_VOICE, READ_ALOUD_LABEL, SPEAKER_ICON_PATHS, STOP_ICON_RECT, STOP_READ_ALOUD_LABEL } from '../shared/read-aloud.ts';
+import { displaySummary, LEVEL_LABELS, LEVELS, lineParts, type Display, type DisplayLevel, type LineDisplay } from '../shared/transcript-display.ts';
 import { wordUnits, type WordUnit } from '../shared/word-units.ts';
 import { Badge, RevealChip, SegmentedControl, Switch } from './components.tsx';
 import { transcriptRows } from './transcript-rows.ts';
@@ -192,6 +193,17 @@ export interface TranscriptProps {
   onHover: (lineId: string | null) => void;
   /** 每句右上角的旗子「回報翻譯問題」（Problem Report）；沒給就沒有旗子（網站上的展示）。 */
   onReport?: (lineId: string) => void;
+  /** 每句右上角、旗子左邊的朗讀鈕（Read Aloud，#379）；沒給就沒有（網站上的展示、還沒同意資料使用）。 */
+  readAloud?: TranscriptReadAloud;
+}
+
+/** 這一頁逐字稿的朗讀狀態。 */
+export interface TranscriptReadAloud {
+  /** 正在唸的那句（這一頁的 lineId）；別頁在唸或沒在唸就是 undefined。 */
+  speakingId: string | undefined;
+  /** 有沒有日文語音：沒有時按鈕停用並提示。 */
+  available: boolean;
+  onToggle: (lineId: string, text: string) => void;
 }
 
 /**
@@ -199,7 +211,7 @@ export interface TranscriptProps {
  * 框外文字裡無法辨識的段收到這頁最後的收合列（U17，規則在 transcript-rows.ts）；每頁從收起開始。
  * 編號直接顯示閱讀順序（order），行被收走也不會重編，跟頁面上的編號一致（U10）。
  */
-export function Transcript({ text, translated, show, hoveredId, onHover, onReport }: TranscriptProps) {
+export function Transcript({ text, translated, show, hoveredId, onHover, onReport, readAloud }: TranscriptProps) {
   const { ruby: showRuby, translationOnly, hideTranslation } = show;
   const [expanded, setExpanded] = useState(false);
   const [word, setWord] = useState<HoveredWord>();
@@ -213,9 +225,8 @@ export function Transcript({ text, translated, show, hoveredId, onHover, onRepor
   }, [hoveredId]);
 
   const renderLine = (line: (typeof lines)[number]) => {
-    const unreadable = translated && line.unreadable;
-    const hasTranslation = translated && line.譯文 !== '';
-    const showOriginal = unreadable || !translationOnly || !hasTranslation;
+    const { unreadable, hasTranslation, showOriginal, readAloud: speakable } = lineParts(line, translated, { translationOnly });
+    const speaking = readAloud?.speakingId === line.id;
     // 要畫ルビ的句子才對齊讀音（讀音全是 LLM 推測，不另外標示）
     const ruby = showRuby && !unreadable ? rubyDisplay(line.原文, line.讀音, line.讀音分詞) : undefined;
     // 框外的雜訊：灰、刪除線；Balloon 讀不出來：原文不劃掉，警告色標籤，看起來跟雜訊不一樣（U17）
@@ -264,6 +275,14 @@ export function Transcript({ text, translated, show, hoveredId, onHover, onRepor
           ) : (
             <span class="untranslated">未翻譯</span>
           ))}
+        {readAloud && speakable && (
+          <ReadAloudButton
+            speaking={speaking}
+            available={readAloud.available}
+            beside={onReport !== undefined}
+            onClick={() => readAloud.onToggle(line.id, line.原文)}
+          />
+        )}
         {onReport && <ReportFlag onClick={() => onReport(line.id)} />}
       </li>
     );
@@ -310,6 +329,48 @@ function ReportFlag({ onClick }: { onClick: () => void }) {
         <path d="M3.5 3h8l-1.8 3 1.8 3h-8" />
       </svg>
     </button>
+  );
+}
+
+/**
+ * 朗讀鈕（#379，canvas 的方案 A）：跟旗子並排在右上角、旗子左邊，同樣滑過那句或 focus 在那句裡面時才出現；
+ * 唸的時候變成實心的停止鈕，即使滑鼠離開也一直顯示，才按得到停止。沒有日文語音時停用（aria-disabled，
+ * 照樣 focus 得到、提示看得到），提示「這台電腦目前沒有日文語音」。
+ */
+function ReadAloudButton({ speaking, available, beside, onClick }: { speaking: boolean; available: boolean; beside: boolean; onClick: () => void }) {
+  const label = speaking ? STOP_READ_ALOUD_LABEL : READ_ALOUD_LABEL;
+  return (
+    <button
+      type="button"
+      class={['read-aloud', beside && 'read-aloud--beside', speaking && 'on'].filter(Boolean).join(' ')}
+      aria-label={label}
+      aria-disabled={available ? undefined : 'true'}
+      data-tip={available ? label : NO_JAPANESE_VOICE}
+      onClick={() => {
+        if (available) onClick();
+      }}
+    >
+      {speaking ? <StopIcon /> : <SpeakerIcon />}
+    </button>
+  );
+}
+
+/** 喇叭（canvas 的圖示）。 */
+function SpeakerIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      {SPEAKER_ICON_PATHS.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <rect {...STOP_ICON_RECT} fill="currentColor" />
+    </svg>
   );
 }
 

@@ -124,6 +124,31 @@
   visibility: hidden;
 }
 :where(.naru-side-panel) .report-flag:is(:hover, :focus-visible)::after { visibility: visible; }
+/*
+ * 朗讀鈕（#379，canvas 的方案 A）：跟旗子同樣大小、同樣滑過才出現，放在旗子左邊（沒有旗子時在右上角）。
+ * 唸的時候是墨色實心的停止鈕，滑鼠離開那句也一直顯示，才按得到停止。沒有日文語音時圖示淡掉，提示說明為什麼。
+ */
+:where(.naru-side-panel) .read-aloud {
+  position: absolute; top: 6px; right: 6px; width: 32px; height: 32px;
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--naru-radius-sm);
+  background: var(--naru-surface); color: var(--naru-ink-2); box-shadow: var(--naru-shadow-1); cursor: pointer;
+  opacity: 0;
+}
+:where(.naru-side-panel) .read-aloud--beside { right: 44px; }
+:where(.naru-side-panel) .transcript li:is(:hover, :focus-within) .read-aloud, :where(.naru-side-panel) .read-aloud.on { opacity: 1; }
+:where(.naru-side-panel) .read-aloud:hover { color: var(--naru-ink); }
+:where(.naru-side-panel) .read-aloud.on { background: var(--naru-ink); color: var(--naru-surface); }
+/* 停用時只把圖示調淡（不用 opacity，提示才不會跟著淡掉） */
+:where(.naru-side-panel) .read-aloud[aria-disabled='true'] { color: var(--naru-ink-3); cursor: default; }
+:where(.naru-side-panel) .read-aloud[aria-disabled='true'] svg { opacity: 0.4; }
+:where(.naru-side-panel) .read-aloud:focus-visible { outline: 2px solid var(--naru-ink); outline-offset: 2px; }
+:where(.naru-side-panel) .read-aloud::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0;
+  padding: 4px 8px; border-radius: var(--naru-radius-sm); white-space: nowrap; pointer-events: none;
+  font-size: var(--naru-text-caption); line-height: 1.5; color: var(--naru-tooltip-ink); background: var(--naru-tooltip-bg); box-shadow: var(--naru-shadow-2);
+  visibility: hidden;
+}
+:where(.naru-side-panel) .read-aloud:is(:hover, :focus-visible)::after { visibility: visible; }
 :where(.naru-side-panel) .original { font-size: var(--naru-text-ja); line-height: 1.6; }
 /* 加上讀音時行高放大，ルビ才不會壓到上一行 */
 :where(.naru-side-panel) .original.with-ruby { line-height: 2; }

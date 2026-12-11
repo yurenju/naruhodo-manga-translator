@@ -11,6 +11,9 @@ import type {
 import { PANEL_PORT } from '../shared/messages.ts';
 import { loadPageMode, onPageModeChange } from '../shared/page-mode.ts';
 import { watchDisplaySettings } from '../shared/display-settings.ts';
+import { readConsent, watchDataConsent, type DataConsent } from '../shared/data-consent.ts';
+import { browserReadAloud } from '../shared/read-aloud.ts';
+import { watchTranslationMode, type TranslationMode } from '../shared/translation-mode.ts';
 import { createTrace } from '../shared/trace.ts';
 import { detach, ignoreFailure, installErrorBoundary } from '../shared/errors.ts';
 import { createCapturePrep } from './capture.ts';
@@ -179,11 +182,14 @@ if (!globalThis.__naruhodo) {
     ignoreFailure(chrome.runtime.sendMessage(message), 'SW 停止或重新載入時送不到；都是通知，下一次觸發會再送');
   }
 
+  // 學習模式 tooltip 的朗讀鈕（#379）：content script 自己的 speechSynthesis，不經過 SW
+  const readAloud = browserReadAloud();
   const overlay = createOverlay({
     // 頁面 hover → side panel 高亮那行（panel 用 sender.tab 分辨是哪個 tab）
     onHover(line) {
       send({ type: 'content:hover', line });
     },
+    ...(readAloud ? { readAloud } : {}),
   });
   // 視窗右上角的全站狀態（#185）：看方案、登入、重試由 SW 處理
   const statusPanel = createStatusPanel({
@@ -198,6 +204,18 @@ if (!globalThis.__naruhodo) {
   const pageModeLoaded = loadPageMode().then((mode) => overlay.setPageMode(mode));
   // ⚙ 的顯示設定只改 tooltip 的內容，不必等它才畫覆蓋層
   const stopWatchingDisplaySettings = watchDisplaySettings((settings) => overlay.setDisplaySettings(settings));
+  // 朗讀跟翻譯一樣要同意目前翻譯模式的資料使用說明（沒有本機日文語音時句子會送到線上語音服務）
+  let consent: DataConsent = readConsent(undefined);
+  let translationMode: TranslationMode | undefined;
+  const applyReadAloudConsent = () => overlay.setReadAloudAllowed(translationMode !== undefined && consent[translationMode] === 'agreed');
+  const stopWatchingConsent = watchDataConsent((value) => {
+    consent = value;
+    applyReadAloudConsent();
+  });
+  const stopWatchingTranslationMode = watchTranslationMode((mode) => {
+    translationMode = mode;
+    applyReadAloudConsent();
+  });
   /** 已經在等面板收起、之後會請 SW 記樣子。 */
   let recordPending = false;
   /**
@@ -344,8 +362,11 @@ if (!globalThis.__naruhodo) {
     stopWatching();
     stopWatchingPageMode();
     stopWatchingDisplaySettings();
+    stopWatchingConsent();
+    stopWatchingTranslationMode();
     stopRepaint();
     overlay.clear();
+    readAloud?.dispose();
     statusPanel.stop();
     anchors.clear();
     longAnchors.clear();

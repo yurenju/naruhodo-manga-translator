@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displaySummary, lineDisplay, parseTranscriptDisplay } from './transcript-display.ts';
+import { displaySummary, lineDisplay, lineParts, parseTranscriptDisplay } from './transcript-display.ts';
 
 const off = { learnShowsTranslation: false, romaji: false };
 const on = { learnShowsTranslation: true, romaji: true };
@@ -49,5 +49,29 @@ describe('displaySummary：逐字稿顯示選單按鈕上的字', () => {
   it('學習時是讀音開或關', () => {
     expect(displaySummary({ mode: 'learn', furigana: true })).toBe('讀音：開');
     expect(displaySummary({ mode: 'learn', furigana: false })).toBe('讀音：關');
+  });
+});
+
+describe('lineParts：逐字稿一句的原文看不看得到、有沒有朗讀按鈕', () => {
+  const withOriginal = { translationOnly: false };
+  const translationOnly = { translationOnly: true };
+  const line = { 譯文: '等一下！', unreadable: false };
+
+  it('原文看得到的句子有朗讀按鈕，Sound Effect 與其他 Loose Text 也一樣（這裡不分）', () => {
+    expect(lineParts(line, true, withOriginal)).toEqual({ unreadable: false, hasTranslation: true, showOriginal: true, readAloud: true });
+  });
+
+  it('還沒翻好：原文照樣顯示、可以朗讀', () => {
+    expect(lineParts({ 譯文: '', unreadable: false }, false, withOriginal)).toEqual({ unreadable: false, hasTranslation: false, showOriginal: true, readAloud: true });
+  });
+
+  it('只看譯文：原文藏起來，沒有朗讀按鈕；這句沒有譯文時原文照樣露出來，就有', () => {
+    expect(lineParts(line, true, translationOnly)).toEqual({ unreadable: false, hasTranslation: true, showOriginal: false, readAloud: false });
+    expect(lineParts({ 譯文: '', unreadable: false }, true, translationOnly).readAloud).toBe(true);
+  });
+
+  it('Unreadable：原文劃掉顯示，但不能朗讀；還沒翻好時 unreadable 還不算數', () => {
+    expect(lineParts({ 譯文: '', unreadable: true }, true, translationOnly)).toEqual({ unreadable: true, hasTranslation: false, showOriginal: true, readAloud: false });
+    expect(lineParts({ 譯文: '', unreadable: true }, false, withOriginal).readAloud).toBe(true);
   });
 });
