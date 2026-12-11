@@ -10,7 +10,7 @@ export const DISCUSSIONS_URL = 'https://github.com/yurenju/naruhodo-manga-transl
 /** Discussions 的「Translation Report」分類的 slug；表單是 .github/DISCUSSION_TEMPLATE/<slug>.yml，兩邊要一起改。slug 要是英文：中文 slug 時 GitHub 對不到表單檔，只會開空白輸入框。 */
 export const PROBLEM_REPORT_CATEGORY = 'translation-report';
 
-/** side panel 的「回報翻譯問題」打開這裡。內容只走剪貼簿、不放進網址（PRIVACY.md「Reporting a problem」）。 */
+/** side panel 逐字稿的旗子「回報翻譯問題」把報告寫進剪貼簿之後打開這裡。內容只走剪貼簿、不放進網址（PRIVACY.md「Reporting a problem」）。 */
 export const PROBLEM_REPORT_URL = `${DISCUSSIONS_URL}/new?category=${encodeURIComponent(PROBLEM_REPORT_CATEGORY)}`;
 
 /** 帳號、付款、個資這類不該公開貼出來的問題寄這裡（TERMS.md 第 14 節）。官網也用這個。 */

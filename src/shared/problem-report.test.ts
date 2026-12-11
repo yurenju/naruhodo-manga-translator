@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { balloon, box, loose, page, reportInput as input, reportText } from '../testing/problem-report-fixtures.ts';
-import { findReportedLine, problemReport } from './problem-report.ts';
+import { findReportedLine, problemReport, REMEMBERED_CONTEXT_PAGES, rememberContext, type CachedPageInfo, type ProblemReportContext } from './problem-report.ts';
 
 /** 報告裡的 JSON 區塊（一行一行的原樣）。 */
 function jsonBlock(report: string): string {
@@ -87,7 +87,7 @@ describe('被回報的那一句', () => {
     expect(problemReport(input(pages, { reported: { pageHash: 'h1', lineId: 'b7' } }))).toEqual({ ok: false, reason: 'lineGone' });
   });
 
-  it('findReportedLine：找回旗子點的那一句在畫面上的頁序、閱讀順序、原文與讀者看到的譯文（「回報這一句」畫面也用它）', () => {
+  it('findReportedLine：找回旗子點的那一句在畫面上的頁序、閱讀順序、原文與讀者看到的譯文（側邊欄 toast 的「右頁第 2 句」也用它）', () => {
     const pages = [
       page('h1', { balloons: [balloon(1, 'そらがあおい', '天空好藍')], looseText: [] }),
       page('h2', { balloons: [balloon(1, 'あめがふる', '下雨了')], looseText: [loose(2, 'ざあざあ', '嘩啦嘩啦')] }),
@@ -246,5 +246,34 @@ describe('給 agent 的 JSON', () => {
       ['P2', 'analyzing', undefined],
       ['P3', 'done', undefined],
     ]);
+  });
+});
+
+describe('預先拿好的 context（rememberContext）', () => {
+  const cached = (pageHash: string, promptVersion = 'v1'): CachedPageInfo => ({ pageHash, promptVersion, translatedAt: 0, usedNoteCount: 0 });
+  const context = (pages: CachedPageInfo[], scrollY = 0): ProblemReportContext => ({ pages, view: { viewport: { width: 1, height: 1 }, devicePixelRatio: 1, scroll: { y: scrollY, height: 1 } } });
+
+  it('畫面上的每一頁都記著最新的一份；之後不在畫面上的頁留著它最後一份，不被新的蓋掉', () => {
+    let store = rememberContext(new Map(), ['h1', 'h2'], context([cached('h1'), cached('h2')], 10));
+    store = rememberContext(store, ['h3'], context([cached('h3')], 20));
+
+    expect(store.get('h1')?.view?.scroll.y).toBe(10);
+    expect(store.get('h3')?.view?.scroll.y).toBe(20);
+  });
+
+  it('新的一份沒列到的快取紀錄（那一頁被網站蓋掉、SW 不認得了）沿用舊的', () => {
+    let store = rememberContext(new Map(), ['h1', 'h2'], context([cached('h1'), cached('h2')]));
+    store = rememberContext(store, ['h1', 'h2'], context([cached('h2', 'v2')]));
+
+    expect(store.get('h1')?.pages).toEqual([cached('h2', 'v2'), cached('h1')]);
+  });
+
+  it('最多留 REMEMBERED_CONTEXT_PAGES 頁，丟掉最久沒更新的', () => {
+    let store: ReadonlyMap<string, ProblemReportContext> = new Map();
+    for (let i = 0; i <= REMEMBERED_CONTEXT_PAGES; i++) store = rememberContext(store, [`h${i}`], context([]));
+
+    expect(store.size).toBe(REMEMBERED_CONTEXT_PAGES);
+    expect(store.has('h0')).toBe(false);
+    expect(store.has(`h${REMEMBERED_CONTEXT_PAGES}`)).toBe(true);
   });
 });

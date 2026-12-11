@@ -1,6 +1,6 @@
 # Naruhodo Privacy Policy
 
-Effective date: 2026-11-23
+Effective date: 2026-12-11
 Publisher: Sad Coder, Inc.
 
 Naruhodo is a Chrome extension that translates Japanese manga on screen into Traditional Chinese, in place. This policy explains what data the extension and the Naruhodo service handle, where the data goes, and how long it is kept.
@@ -61,7 +61,7 @@ The extension connects to nothing else.
 
 ## Reporting a problem
 
-Each sentence in the side panel's transcript has a **回報翻譯問題** (report a translation problem) flag. Pressing it shows what the report will contain; the button there writes a text report about that sentence and the pages on screen and **copies it to your clipboard**, then opens a new discussion form on our GitHub Discussions, where you can paste it. The extension does not send the report anywhere: it reaches GitHub only if you paste it there and post it yourself.
+Each sentence in the side panel's transcript has a **回報翻譯問題** (report a translation problem) flag. Pressing it writes a text report about that sentence and the pages on screen and **copies it to your clipboard**, then opens a new discussion form on our GitHub Discussions, where you can paste it. The extension does not send the report anywhere: it reaches GitHub only if you paste it there and post it yourself.
 
 The report contains the text of **the one sentence you chose to report**: its original Japanese text, the translation you saw on screen (or a note that there was none), and the Series Notes entries whose original text appears in that sentence (only each entry's original text and translation), marked as text you chose to make public. Everything else is numbers for debugging: where each sentence was found on the page, how many characters it has, whether it was translated, and how confident the text recognition was; a fingerprint of each page (a short code computed from the page image, from which the image cannot be rebuilt); the page's address without the part after `?` or `#`, and how far down the page you had scrolled; and the extension's version and settings, your browser version and operating system, and the screen and zoom size. It contains **no images**, and none of the manga's other text: no other sentences, no readings, and no other Series Notes entries or details. It also holds no API key, email address or account. You describe the problem in your own words in the form.
 

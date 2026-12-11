@@ -10,17 +10,17 @@ import type { LineRef, ModelStatus, PageView, StripStatus } from '../shared/mess
 import { megabytes } from '../shared/model-download.ts';
 import type { PageMode } from '../shared/page-mode.ts';
 import { detach } from '../shared/errors.ts';
-import { findReportedLine, reportedNotes } from '../shared/problem-report.ts';
+import { findReportedLine } from '../shared/problem-report.ts';
 import { loadPunctuationFont } from '../shared/punctuation-face.ts';
 import type { StaleReason } from '../shared/series-notes.ts';
 import { currentDisplay, lineDisplay, type LineDisplay, type TranscriptDisplay } from '../shared/transcript-display.ts';
 import { DEFAULT_DISPLAY_SETTINGS, type DisplaySettings } from '../shared/display-settings.ts';
 import type { TranslationMode } from '../shared/translation-mode.ts';
-import type { UsedNote } from '../shared/translator.ts';
 import { Button, Callout, PageHeader, SegmentedControl, type SegmentOption } from './components.tsx';
 import type { ConsentState } from '../shared/data-consent.ts';
 import { ConsentDisclosure } from './data-flow.tsx';
 import { PRIVACY_URL } from './links.ts';
+import { recopyReport, reportLine, reportToastText, type ReportActions, type ReportToast } from './report-toast.ts';
 import { SubscriptionPrice } from './subscribe-button.tsx';
 import { Transcript, TranscriptHeading } from './transcript.tsx';
 import {
@@ -171,7 +171,7 @@ function PageItem({
   onRetranslate: () => void;
   staleCharge: Charge;
   sync: TranscriptSync;
-  /** 某一句的旗子：進到「回報這一句」。 */
+  /** 某一句的旗子：複製那一句的報告、打開回報表單（report-toast.ts）。 */
   onReport: ((line: LineRef) => void) | undefined;
 }) {
   const { transcript } = page;
@@ -669,11 +669,10 @@ export interface SidePanelProps {
   subscribedNotice?: BillingPeriod;
   onDismissSubscribedNotice?: () => void;
   /**
-   * 逐字稿每一句的旗子「回報翻譯問題」（Problem Report，GLOSSARY）：copy 把那一句的報告寫進剪貼簿，open 打開 Discussions 的回報表單，
-   * notes 讀這部作品的 Series Notes（「回報這一句」預覽裡的「這一句用到的角色與用語」，只列原文出現在那一句裡的）。
-   * 沒給就沒有旗子（網站上的展示）。
+   * 逐字稿每一句的旗子「回報翻譯問題」（Problem Report，GLOSSARY）：build 組那一句的報告（資料備好時同步回傳），
+   * write 寫進剪貼簿，open 打開 Discussions 的回報表單。流程與 toast 在 report-toast.ts。沒給就沒有旗子（網站上的展示）。
    */
-  reportProblem?: { copy: (line: LineRef) => Promise<ReportCopyResult>; open: () => void; notes: () => Promise<readonly UsedNote[] | undefined> };
+  reportProblem?: ReportActions;
   /** 條漫計頁的說明按過「知道了」（U14）：不再顯示。 */
   stripNoticeSeen?: boolean;
   onDismissStripNotice?: () => void;
@@ -737,136 +736,33 @@ function PanelPageView({ title, onBack, children }: { title: string; onBack: () 
   );
 }
 
-/** 「複製報告」的結果：lineGone＝讀者按下去時那一句已經不在畫面上（翻了頁、重新翻譯過），要回逐字稿重選。 */
-export type ReportCopyResult = 'copied' | 'lineGone';
-
-/** 「回報這一句」畫面要顯示的那一句。 */
-interface ReportTarget {
-  line: LineRef;
-  /** 右上角的「右頁 · 第 3 句」。 */
-  where: string;
-  original: string;
-  /** 讀者畫面上的譯文（shared/problem-report.ts 的 seenTranslation）；null＝沒有譯文。 */
-  translation: string | null;
-}
-
-/** 從畫面上的 Page 找回旗子點的那一句；翻了頁、重新翻譯後找不到就是 undefined（回到逐字稿）。 */
-function reportTarget(entries: readonly PageEntry[], line: LineRef): ReportTarget | undefined {
-  const found = findReportedLine(entries.map((e) => e.page), line);
-  if (!found.found) return undefined;
-  return { line, where: `${entries[found.pageIndex]!.heading.title} · 第 ${found.order} 句`, original: found.original, translation: found.translation };
-}
-
 /**
- * 按下旗子之後的「回報這一句」（設計稿「按下旗子之後」）：說明、報告內容的預覽、「複製報告並打開回報表單」。
- * 沒有勾選框，文字一律附上；學習模式也顯示看到的譯文。
- * 先複製再開分頁（開了分頁 side panel 就失去焦點，剪貼簿寫不進去）。複製好之後留著說明與「再複製一次」：
- * 讀者到 GitHub 之前可能又複製了別的東西。
+ * 側邊欄底部的回報 toast（report-toast.ts）：成功是綠色、附「再複製一次」，失敗是紅色、沒有按鈕。
+ * 不計時、翻頁也不收，只有 × 或按另一句的旗子才換掉。
  */
-function ReportLineView({ target, copy, open, notes: loadNotes, onBack }: { target: ReportTarget; onBack: () => void } & NonNullable<SidePanelProps['reportProblem']>) {
-  const [copied, setCopied] = useState<ReportCopyResult | 'failed' | undefined>(undefined);
-  // 這一句用到的 Notes Entry：跟報告用同一個挑法（reportedNotes）；讀不到就不顯示那一列，報告照樣產生。
-  // 只在進到這個畫面時讀一次：換一句會用新的 key 重新掛載，而 loadNotes 每次 render 都是新的函式
-  const [notes, setNotes] = useState<UsedNote[]>([]);
-  useEffect(() => detach(loadNotes().then((all) => setNotes(reportedNotes(all, target.original))), '讀這一句用到的角色與用語'), []);
-  const copyReport = async () => {
-    try {
-      const result = await copy(target.line);
-      setCopied(result);
-      return result === 'copied';
-    } catch (e) {
-      console.warn('copy problem report failed', e);
-      setCopied('failed');
-      return false;
-    }
-  };
-  const copyThenOpen = () => detach(copyReport().then((ok) => ok && open()), '複製問題回報，再打開回報頁');
+function ReportToastView({ toast, onRecopy, onClose }: { toast: ReportToast; onRecopy: () => void; onClose: () => void }) {
+  const failed = toast.state === 'failed';
   return (
-    <div class="naru-side-panel">
-      <main class="report-line">
-        <div class="panel-header report-line__header">
-          <Button variant="icon" aria-label="回到逐字稿" onClick={onBack}>
-            ←
+    <Callout tone={failed ? 'danger' : 'ok'} role={failed ? 'alert' : 'status'} class="report-toast">
+      <p>{reportToastText(toast)}</p>
+      <Button variant="icon" aria-label="關閉" onClick={onClose}>
+        ×
+      </Button>
+      {!failed && (
+        <div class="naru-row">
+          <Button variant="ghost" onClick={onRecopy}>
+            再複製一次
           </Button>
-          <h1 class="title">回報這一句</h1>
-          <span class="report-line__where">{target.where}</span>
         </div>
-        <p class="report-line__lead">按下面的按鈕會複製一份報告，貼到 GitHub 的回報表單就好。報告裡有我們修這一句需要的資訊：</p>
-        <section class="report-line__preview" aria-label="報告裡的內容">
-          <div>
-            <span class="report-line__key">原文</span>
-            <span lang="ja" class="report-line__original">
-              {target.original}
-            </span>
-          </div>
-          <div>
-            <span class="report-line__key">你看到的譯文</span>
-            {target.translation === null ? (
-              <span class="report-line__none">沒有譯文</span>
-            ) : (
-              <span lang="zh-Hant" class="report-line__translation">
-                {target.translation}
-              </span>
-            )}
-          </div>
-          {notes.length > 0 && (
-            <div>
-              <span class="report-line__key">這一句用到的角色與用語</span>
-              <ul class="report-line__notes" aria-label="這一句用到的角色與用語">
-                {notes.map((n) => (
-                  <li key={n.原文}>
-                    <span lang="ja">{n.原文}</span> → {n.譯文}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <p class="report-line__more">另外還有這一句在頁面上的位置，以及外掛的版本和設定。</p>
-        </section>
-        <div class="report-line__actions">
-          {copied === undefined && (
-            <Button variant="primary" onClick={copyThenOpen}>
-              複製報告並打開回報表單
-            </Button>
-          )}
-          {copied === 'copied' && (
-            <Callout role="status" class="naru-callout--stack">
-              <p>報告已複製。請貼到 GitHub 表單第一個「報告」欄位。</p>
-              <div class="naru-row">
-                <Button variant="ghost" onClick={() => detach(copyReport(), '複製問題回報')}>
-                  再複製一次
-                </Button>
-                <Button variant="ghost" onClick={open}>
-                  打開回報表單
-                </Button>
-              </div>
-            </Callout>
-          )}
-          {copied === 'lineGone' && (
-            <Callout role="alert" class="naru-callout--stack">
-              <p>那一句已經不在畫面上，請回逐字稿重選。</p>
-              <div class="naru-row">
-                <Button variant="ghost" onClick={onBack}>
-                  回到逐字稿
-                </Button>
-              </div>
-            </Callout>
-          )}
-          {copied === 'failed' && (
-            <Callout role="alert" class="naru-callout--stack">
-              <p>沒辦法複製報告，請再按一次。</p>
-              <div class="naru-row">
-                <Button variant="ghost" onClick={copyThenOpen}>
-                  再試一次
-                </Button>
-              </div>
-            </Callout>
-          )}
-          <p class="report-line__note">請貼到表單第一個「報告」欄位。表單送出後是公開的。</p>
-        </div>
-      </main>
-    </div>
+      )}
+    </Callout>
   );
+}
+
+/** toast 上的「右頁第 2 句」：那一句已經不在畫面上就是 undefined。 */
+function reportedWhere(entries: readonly PageEntry[], line: LineRef): string | undefined {
+  const found = findReportedLine(entries.map((e) => e.page), line);
+  return found.found ? `${entries[found.pageIndex]!.heading.title}第 ${found.order} 句` : undefined;
 }
 
 export function SidePanel(props: SidePanelProps) {
@@ -874,8 +770,9 @@ export function SidePanel(props: SidePanelProps) {
   const saved = props.transcriptDisplay;
   const display = currentDisplay(pageMode, saved);
   const [page, setPage] = useState<PanelPage | undefined>(undefined);
-  // 旗子點的那一句（「回報這一句」畫面）；undefined＝逐字稿
-  const [reporting, setReporting] = useState<LineRef | undefined>(undefined);
+  // 底部的回報 toast（report-toast.ts）；report 數到第幾次按旗子，晚回來的舊結果不蓋掉新的 toast
+  const [toast, setToast] = useState<ReportToast | undefined>(undefined);
+  const report = useRef(0);
   const turn = useRef<PageTurn>({ hashes: [], turn: 0 });
   // 逐字稿譯文的標點字型（side-panel.css 的 .translation）；外掛、產品網站的展示都 render 這個元件，所以在這裡載入
   useEffect(() => detach(loadPunctuationFont(), '載入譯文的標點字型'), []);
@@ -885,12 +782,7 @@ export function SidePanel(props: SidePanelProps) {
   useEffect(() => {
     if (!running && onSeriesPage) setPage(undefined);
   }, [running, onSeriesPage]);
-  // 回報的那一句不在畫面上了（翻頁、重新翻譯、停止）：回到逐字稿
   const view = sidePanelView(pages, access.mode);
-  const target = running && reporting && props.reportProblem ? reportTarget(view.pages, reporting) : undefined;
-  useEffect(() => {
-    if (reporting && !target) setReporting(undefined);
-  }, [reporting, target]);
 
   const close = () => setPage(undefined);
   const screen = sidePanelScreen({ setupComplete: props.setupComplete ?? true, page: !running && onSeriesPage ? undefined : page });
@@ -1001,12 +893,31 @@ export function SidePanel(props: SidePanelProps) {
         </main>
       </div>
     );
-  if (target && props.reportProblem) return <ReportLineView key={`${target.line.pageHash}/${target.line.lineId}`} target={target} {...props.reportProblem} onBack={() => setReporting(undefined)} />;
   const translate = () => onTranslate();
   // 沒登入、沒 key、還沒同意時按了也送不出去：不放「翻譯此頁」，由上面的設定提示帶路
   const layout = panelLayout({ pages, access, translatable: canTranslate(access, consent === 'agreed'), quota: props.quota, strip, modelStatus });
   const staleCharge = chargeNote(access, props.quota, strip !== undefined, 1);
   const sync: TranscriptSync = { lines: lineDisplay(display, props.displaySettings ?? DEFAULT_DISPLAY_SETTINGS), hovered, onLineHover: props.onLineHover };
+  const actions = props.reportProblem;
+  // 這裡到寫剪貼簿之間不能有 await（report-toast.ts）：reportLine 同步跑到寫剪貼簿為止
+  const settle = (id: number) => (next: ReportToast) => {
+    if (report.current === id) setToast(next);
+  };
+  const onReport =
+    actions &&
+    ((line: LineRef) => {
+      const id = ++report.current;
+      setToast(undefined);
+      detach(reportLine(line, reportedWhere(view.pages, line), actions).then(settle(id)), '複製問題回報，再打開回報表單');
+    });
+  const recopy = (copied: Extract<ReportToast, { text: string }>) => {
+    const id = ++report.current;
+    detach(recopyReport(copied, actions!.write).then(settle(id)), '再複製一次問題回報');
+  };
+  const closeToast = () => {
+    report.current++;
+    setToast(undefined);
+  };
   return (
     <div class="naru-side-panel">
       <main>
@@ -1033,7 +944,7 @@ export function SidePanel(props: SidePanelProps) {
               onRetranslate={() => onTranslate(entry.page.pageHash)}
               staleCharge={staleCharge}
               sync={sync}
-              onReport={props.reportProblem && setReporting}
+              onReport={onReport}
             />
           ))}
         </ul>
@@ -1045,7 +956,13 @@ export function SidePanel(props: SidePanelProps) {
           />
         )}
       </main>
-      {layout.footer && <PanelFooter footer={layout.footer} onTranslate={translate} onViewPlans={props.onViewPlans} />}
+      {/* 底部固定：回報 toast 在狀態列上面，逐字稿捲動時不跟著捲走 */}
+      {(toast || layout.footer) && (
+        <div class="panel-dock">
+          {toast && <ReportToastView toast={toast} onRecopy={() => toast.state !== 'failed' && recopy(toast)} onClose={closeToast} />}
+          {layout.footer && <PanelFooter footer={layout.footer} onTranslate={translate} onViewPlans={props.onViewPlans} />}
+        </div>
+      )}
     </div>
   );
 }
