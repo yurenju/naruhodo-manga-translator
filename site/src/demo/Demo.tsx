@@ -34,12 +34,6 @@ import { clickIcon, demoView, nextPhase, type DemoPhase } from './demo-state.ts'
 const PANEL_STYLE = `${TOKENS}${COMPONENTS}${SIDE_PANEL}${SETTINGS}
 :host { all: initial; display: block; overflow-y: auto; background: var(--naru-surface); }`;
 
-/**
- * 展示一開始就打開 ⚙ 的「讀音加上羅馬拼音」：讀音下面多一行羅馬拼音，滑過日文或羅馬拼音的詞兩邊一起亮（#330）。
- * 外掛預設關著，展示要讓人看到這個功能，所以開著；⚙ 可以關掉（只存在記憶體裡）。
- */
-const DEMO_DISPLAY_SETTINGS: DisplaySettings = { ...DEFAULT_DISPLAY_SETTINGS, romaji: true };
-
 const DISPLAY_CATEGORY = SETTINGS_CATEGORIES.find(({ id }) => id === 'display')!.label;
 
 /**
@@ -70,7 +64,7 @@ export function Demo({ copy }: { copy: DemoCopy }) {
   const [phase, setPhase] = useState<DemoPhase>('closed');
   const [pageMode, setPageMode] = useState<PageMode>('read');
   const [transcriptDisplay, setTranscriptDisplay] = useState<TranscriptDisplay>(DEFAULT_TRANSCRIPT_DISPLAY);
-  const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(DEMO_DISPLAY_SETTINGS);
+  const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(DEFAULT_DISPLAY_SETTINGS); // 跟外掛一樣預設開著羅馬拼音（#330）；⚙ 改了只存在記憶體裡
   const [hovered, setHovered] = useState<LineRef | undefined>(undefined);
   const image = useRef<HTMLImageElement>(null);
   const panelHost = useRef<HTMLDivElement>(null);
