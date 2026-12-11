@@ -135,6 +135,14 @@
   opacity: 0;
 }
 :where(.naru-side-panel) .read-aloud--beside { right: 44px; }
+/*
+ * 右上角的按鈕（朗讀鈕、旗子）蓋在文字上：原文第一行右邊先讓出按鈕的位置，滑過時才不會蓋住字。
+ * 用靠右浮動的空方塊，只讓出按鈕那個高度（第一行），之後的行照常排滿；一直留著，所以按鈕出現時文字不跳。
+ */
+:where(.naru-side-panel) .transcript li:has(> :is(.read-aloud, .report-flag)) > .original::before {
+  content: ''; float: right; width: 32px; height: 36px;
+}
+:where(.naru-side-panel) .transcript li:has(> .read-aloud--beside) > .original::before { width: 70px; }
 :where(.naru-side-panel) .transcript li:is(:hover, :focus-within) .read-aloud, :where(.naru-side-panel) .read-aloud.on { opacity: 1; }
 :where(.naru-side-panel) .read-aloud:hover { color: var(--naru-ink); }
 :where(.naru-side-panel) .read-aloud.on { background: var(--naru-ink); color: var(--naru-surface); }
