@@ -54,9 +54,37 @@ export interface ProblemReportContext {
   pages: CachedPageInfo[];
   /**
    * 這個 tab 的作品目前的 Series Notes；沒啟動、沒有作品就沒有。整份送給 side panel，
-   * 報告與「回報這一句」的預覽只挑原文出現在那一句裡的、只留原文與譯名（reportedNotes）。
+   * 報告只挑原文出現在那一句裡的、只留原文與譯名（reportedNotes）。
    */
   notes?: readonly NotesEntry[];
+}
+
+/** side panel 預先拿好的 ProblemReportContext 最多留幾頁：讀很久也不會一直長大。 */
+export const REMEMBERED_CONTEXT_PAGES = 32;
+
+/**
+ * side panel 在逐字稿更新時預先跟 SW 拿的 ProblemReportContext，依 pageHash 累積（#380）：每一頁記著它還在畫面上時拿到的那一份。
+ * 按旗子時直接用被回報那一頁的，不用當場 await SW：有些網站在漫畫頁失去焦點時把頁面蓋掉，等 SW 回應時那一頁可能已經不在了。
+ * 新的一份沒列到的快取紀錄（那一頁剛好被蓋掉、SW 已經不認得）沿用舊的一份。
+ */
+export function rememberContext(
+  store: ReadonlyMap<string, ProblemReportContext>,
+  onScreen: readonly string[],
+  context: ProblemReportContext,
+): Map<string, ProblemReportContext> {
+  const next = new Map(store);
+  const listed = new Set(context.pages.map((c) => c.pageHash));
+  for (const pageHash of onScreen) {
+    const kept = next.get(pageHash)?.pages.filter((c) => !listed.has(c.pageHash)) ?? [];
+    // 刪掉再放回去：Map 照放入的順序，最久沒更新的在最前面，超過上限就從前面丟
+    next.delete(pageHash);
+    next.set(pageHash, { ...context, pages: [...context.pages, ...kept] });
+  }
+  for (const pageHash of next.keys()) {
+    if (next.size <= REMEMBERED_CONTEXT_PAGES) break;
+    next.delete(pageHash);
+  }
+  return next;
 }
 
 /**
@@ -152,7 +180,7 @@ function pageRows(page: PageView, pageIndex: number, cached: CachedPageInfo | un
 
 /**
  * 讀者畫面上那一句的譯文：沒翻譯、Unreadable（逐字稿不顯示譯文）或譯文是空的都是 null，報告明確寫「沒有」。
- * 學習模式收起來的譯文也算看得到（點開就有）。「回報這一句」的預覽也用這個，畫面跟報告一致。
+ * 學習模式收起來的譯文也算看得到（點開就有）。
  */
 export function seenTranslation(translated: boolean, text: BalloonText | LooseText): string | null {
   if (!translated || text.unreadable || text.譯文 === '') return null;
@@ -162,7 +190,7 @@ export function seenTranslation(translated: boolean, text: BalloonText | LooseTe
 /** 旗子點的那一句在畫面上的哪裡（findReportedLine）；翻了頁、重新翻譯後那一句不在了就是 found: false。 */
 export type ReportedLineLookup = { found: true; pageIndex: number; order: number; original: string; translation: string | null } | { found: false };
 
-/** 從畫面上的 Page 找回被回報那一句：頁序（Line id 的 P）、閱讀順序、原文與讀者看到的譯文。報告與「回報這一句」畫面共用。 */
+/** 從畫面上的 Page 找回被回報那一句：頁序（Line id 的 P）、閱讀順序、原文與讀者看到的譯文。報告與側邊欄 toast 的「右頁第 2 句」共用。 */
 export function findReportedLine(pages: readonly PageView[], { pageHash, lineId }: LineRef): ReportedLineLookup {
   const pageIndex = pages.findIndex((p) => p.pageHash === pageHash);
   const page = pages[pageIndex];
@@ -171,7 +199,7 @@ export function findReportedLine(pages: readonly PageView[], { pageHash, lineId 
   return { found: true, pageIndex, order: line.text.order, original: line.text.原文, translation: seenTranslation(page.transcript.translated, line.text) };
 }
 
-/** problemReport 的結果：那一句已經不在畫面上（lineGone）是預期中會發生的，讓讀者回逐字稿重選。 */
+/** problemReport 的結果：那一句已經不在畫面上（lineGone）是預期中會發生的，toast 請讀者再按一次那一句的旗子。 */
 export type ProblemReportResult = { ok: true; text: string } | { ok: false; reason: 'lineGone' };
 
 export function problemReport(input: ProblemReportInput): ProblemReportResult {

@@ -28,7 +28,7 @@ import {
 } from '../shared/transcript-display.ts';
 import { saveTranslationMode } from '../shared/translation-mode.ts';
 import { Button } from '../ui/components.tsx';
-import { problemReport, type ProblemReportContext } from '../shared/problem-report.ts';
+import { problemReport, rememberContext, type ProblemReportContext } from '../shared/problem-report.ts';
 import { PROBLEM_REPORT_URL } from '../ui/links.ts';
 import { browserReadAloud, readAloudKey, type ReadAloud, type ReadAloudState } from '../shared/read-aloud.ts';
 import { SidePanel, type SeriesHeader, type SeriesPage, type SidePanelReadAloud } from '../ui/side-panel.tsx';
@@ -391,6 +391,34 @@ function SeriesPickView({ tabId, navigate }: { tabId: number; navigate: (page: S
   );
 }
 
+/**
+ * Problem Report 裡 SW 補的資料（ProblemReportContext），預先拿好、依 pageHash 累積（#380，rememberContext）：
+ * 按旗子時同步組報告、馬上寫剪貼簿，不等 SW（report-toast.ts）。逐字稿的頁、辨識與翻譯狀態變了就重拿（翻譯中的進度不算）。
+ * 另外 refresh 也重拿：滑鼠移進側邊欄時（還沒點下去，漫畫頁還有焦點、沒被網站蓋掉，捲動位置與 Series Notes 是最新的），
+ * 以及每次按完旗子（給下一次用：讀者可能改了 Series Notes 再回報一次）。
+ */
+function useReportContexts(tabId: number | undefined, pages: readonly PageView[]) {
+  const store = useRef<ReadonlyMap<string, ProblemReportContext>>(new Map());
+  const [asked, setAsked] = useState(0);
+  const refresh = () => setAsked((n) => n + 1);
+  useEffect(() => {
+    document.documentElement.addEventListener('pointerenter', refresh);
+    return () => document.documentElement.removeEventListener('pointerenter', refresh);
+  }, []);
+  const shape = pages.map((p) => `${p.pageHash}:${p.transcript.state}:${p.transcript.state === 'done' && p.transcript.translated}`).join(' ');
+  useEffect(() => {
+    if (tabId === undefined || pages.length === 0) return;
+    const onScreen = pages.map((p) => p.pageHash);
+    detach(
+      send<ProblemReportContext>({ type: 'panel:problemReport', tabId }).then((context) => {
+        store.current = rememberContext(store.current, onScreen, context);
+      }),
+      '預先拿問題回報的資料',
+    );
+  }, [tabId, shape, asked]);
+  return { store, refresh };
+}
+
 /** 到 content script 的 port 被對方斷了之後，等這麼久（ms）再接（U10）。 */
 const PANEL_PORT_RETRY_MS = 1000;
 
@@ -426,6 +454,7 @@ function App({ tabId }: { tabId: number | undefined }) {
   const [renameOnOpen, setRenameOnOpen] = useState(false);
   /** 這個 tab 的作品剛被刪掉（#214，不管是在哪個 side panel 刪的）：停用的畫面顯示「這部作品已刪除」，再啟動就不再顯示。 */
   const [seriesDeleted, setSeriesDeleted] = useState(false);
+  const reportContexts = useReportContexts(active ? tabId : undefined, pages);
 
   useEffect(() => {
     if (tabId === undefined) return;
@@ -528,26 +557,34 @@ function App({ tabId }: { tabId: number | undefined }) {
         tabId === undefined
           ? undefined
           : {
-              // 每次按都重新讀：讀者可能翻了頁、重新翻譯過
-              async copy(reported) {
-                const context = await send<ProblemReportContext>({ type: 'panel:problemReport', tabId });
-                const report = problemReport({
-                  extensionVersion: chrome.runtime.getManifest().version,
-                  userAgent: navigator.userAgent,
-                  translationMode,
-                  pageMode,
-                  displaySettings,
-                  modelStatus,
-                  pages,
-                  context,
-                  reported,
-                });
-                if (!report.ok) return 'lineGone';
-                await navigator.clipboard.writeText(report.text);
-                return 'copied';
+              // 用當下的逐字稿與預先拿好的 context 同步組報告；那一頁的 context 還沒拿到（剛啟動）才當場跟 SW 要
+              build(reported) {
+                const report = (context: ProblemReportContext) =>
+                  problemReport({
+                    extensionVersion: chrome.runtime.getManifest().version,
+                    userAgent: navigator.userAgent,
+                    translationMode,
+                    pageMode,
+                    displaySettings,
+                    modelStatus,
+                    pages,
+                    context,
+                    reported,
+                  });
+                const context = reportContexts.store.current.get(reported.pageHash);
+                reportContexts.refresh();
+                return context ? report(context) : send<ProblemReportContext>({ type: 'panel:problemReport', tabId }).then(report);
               },
+              // 寫不進去（側邊欄沒有焦點、瀏覽器拒絕）是預期中會發生的：toast 請讀者再按一次旗子
+              write: (text) =>
+                navigator.clipboard.writeText(text).then(
+                  () => true,
+                  (e: unknown) => {
+                    console.warn('copy problem report failed', e);
+                    return false;
+                  },
+                ),
               open: () => detach(chrome.tabs.create({ url: PROBLEM_REPORT_URL }), '打開回報問題的頁面'),
-              notes: async () => (await send<ProblemReportContext>({ type: 'panel:problemReport', tabId })).notes,
             }
       }
       stripNoticeSeen={stripNoticeSeen}
