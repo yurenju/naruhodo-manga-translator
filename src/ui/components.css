@@ -92,6 +92,7 @@ a.naru-btn { text-decoration: none; }
   background: var(--naru-surface-2); color: var(--naru-ink-2);
 }
 .naru-callout > p { margin: 0; }
+.naru-callout--ok { background: var(--naru-ok-bg); color: var(--naru-ok); }
 .naru-callout--warn { background: var(--naru-warn-bg); color: var(--naru-warn); }
 .naru-callout--danger { background: var(--naru-danger-bg); color: var(--naru-danger); }
 /* 標題一行、按鈕一行，由上往下排 */

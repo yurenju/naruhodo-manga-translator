@@ -146,7 +146,7 @@ export function Badge({ tone = 'neutral', children }: { tone?: BadgeTone; childr
 }
 
 /** 提示框。info：一般說明；warn：需要注意（過期、沒有 key）；danger：錯誤。role 等屬性原樣傳下去。 */
-export type CalloutTone = 'info' | 'warn' | 'danger';
+export type CalloutTone = 'info' | 'ok' | 'warn' | 'danger';
 
 type CalloutProps = Omit<HTMLAttributes<HTMLDivElement>, 'class' | 'className'> & {
   tone?: CalloutTone;

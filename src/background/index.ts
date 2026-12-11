@@ -563,7 +563,7 @@ async function problemReportContext(tabId: number): Promise<ProblemReportContext
     optional(chrome.tabs.sendMessage<Message, ProblemReportView>(tabId, { type: 'content:problemReportView' })),
     optional(activation.getSeriesId(tabId)),
   ]);
-  // 整份 Series Notes：報告與「回報這一句」的預覽只挑原文出現在那一句裡的、只留原文與譯名（problem-report.ts 的 reportedNotes）
+  // 整份 Series Notes：報告只挑原文出現在那一句裡的、只留原文與譯名（problem-report.ts 的 reportedNotes）
   const notes = seriesId === undefined ? undefined : (await optional(notesStore.load(seriesId)))?.entries;
   const cached = seriesId === undefined ? [] : await Promise.all(
     transcriber.get(tabId).map(async (page): Promise<CachedPageInfo | undefined> => {
