@@ -68,6 +68,15 @@ describe('createReadAloud：一次唸一句', () => {
     expect(readAloud.state).toEqual({ available: true, speaking: undefined });
   });
 
+  it('訂閱時先收到一次目前的狀態：建立後、訂閱前語音清單就載好了（voiceschanged 已經發過），訂閱的人也不會漏掉', () => {
+    const fake = fakeSynth([]);
+    const readAloud = createReadAloud({ synth: fake.synth, utter: (text, v, done) => ({ text, voice: v, done }) });
+    fake.setVoices([voice('Google 日本語', 'ja-JP', false)]);
+    const states: unknown[] = [];
+    readAloud.subscribe((s) => states.push(s));
+    expect(states).toEqual([{ available: true, speaking: undefined }]);
+  });
+
   it('按下一句：用選到的語音唸原文，狀態是「正在唸這句」；唸完自動恢復', () => {
     const { fake, readAloud, states } = setup([voice('Google 日本語', 'ja-JP', false), voice('Haruka', 'ja-JP', true)]);
     readAloud.toggle('p1/b1', 'ちょっと待って！');
@@ -76,6 +85,7 @@ describe('createReadAloud：一次唸一句', () => {
     fake.spoken[0]!.done();
     expect(readAloud.state.speaking).toBeUndefined();
     expect(states).toEqual([
+      { available: true, speaking: undefined },
       { available: true, speaking: 'p1/b1' },
       { available: true, speaking: undefined },
     ]);

@@ -41,7 +41,7 @@ export interface ReadAloud {
   toggle(key: string, text: string): void;
   /** 停止朗讀（沒在唸就什麼都不做）。 */
   stop(): void;
-  /** 狀態變了就通知；回傳取消訂閱。 */
+  /** 先用目前的狀態呼叫一次，之後狀態變了就通知；回傳取消訂閱。 */
   subscribe(listener: (state: ReadAloudState) => void): () => void;
   /** 不再用了：停止朗讀、不再聽語音清單的變化。 */
   dispose(): void;
@@ -96,7 +96,11 @@ export function createReadAloud<V extends VoiceInfo, U>({
     },
     stop,
     subscribe(listener) {
+      // 建立之後、訂閱之前語音清單可能已經載好（voiceschanged 已經發過）：重看一次清單、先給一次目前的狀態，
+      // 訂閱的人才不會停在「沒有語音」
+      onVoicesChanged();
       listeners.add(listener);
+      listener(state);
       return () => listeners.delete(listener);
     },
     dispose() {
