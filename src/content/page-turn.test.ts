@@ -119,6 +119,18 @@ describe('watchPageTurns', () => {
     expect(t.notify).toHaveBeenCalledTimes(1);
   });
 
+  it('點或按鍵在覆蓋層自己身上（tooltip 的朗讀按鈕）不算翻頁：否則每按一次就重截圖，覆蓋層閃掉', () => {
+    const t = setup();
+    t.document.dispatchEvent(eventOn('click', node(true)));
+    t.document.dispatchEvent(eventOn('keydown', node(true)));
+    vi.advanceTimersByTime(PAGE_TURN_DEBOUNCE_MS);
+    expect(t.notify).not.toHaveBeenCalled();
+
+    t.document.dispatchEvent(eventOn('click', node(false)));
+    vi.advanceTimersByTime(PAGE_TURN_DEBOUNCE_MS);
+    expect(t.notify).toHaveBeenCalledTimes(1);
+  });
+
   it('頁面自己的 DOM 變動會通知；只有覆蓋層自己的變動不算翻頁', () => {
     const t = setup();
 

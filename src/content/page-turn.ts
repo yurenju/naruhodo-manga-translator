@@ -81,6 +81,8 @@ export function watchPageTurns(deps: PageTurnWatchDeps): () => void {
   const signal = createPageTurnSignal(deps);
   const onEvent = (event: Event) => {
     if (event.type === 'keydown' && isModifierKeydown(event)) return;
+    // 覆蓋層自己身上的點擊、按鍵（tooltip 的朗讀按鈕）：不是翻頁，算的話每按一次就重截圖、覆蓋層閃掉
+    if (event.target && isOwn(event.target as Node)) return;
     if (PAGE_TARGET_EVENTS.has(event.type) && event.target && !relatesToPage(event.target as Node, false)) return;
     signal.fire(event.type);
   };
