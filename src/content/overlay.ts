@@ -24,6 +24,7 @@ import type { PageMode } from '../shared/page-mode.ts';
 import { DEFAULT_DISPLAY_SETTINGS, hidesTranslation, type DisplaySettings } from '../shared/display-settings.ts';
 import { overlaidTexts, REVEAL_HINT, unreadableLabel, type PageText, type RatioRect, type ReadingWord, type RomajiWord } from '../shared/page-text.ts';
 import { TRANSLATE_ICON } from '../shared/translate-icon.ts';
+import { NO_JAPANESE_VOICE, READ_ALOUD_LABEL, readAloudKey, SPEAKER_ICON_PATHS, STOP_ICON_RECT, STOP_READ_ALOUD_LABEL, type ReadAloud } from '../shared/read-aloud.ts';
 import { rubyDisplay, type RubySegment } from '../shared/ruby.ts';
 import { wordUnits } from '../shared/word-units.ts';
 import TOKENS from '../shared/tokens.css';
@@ -101,6 +102,9 @@ function waitingMark(line: LineBox): HTMLElement {
   return element;
 }
 
+/** tooltip 的畫面字級。 */
+const TOOLTIP_SCREEN_PX = 15;
+
 /** tooltip 與高亮框的顏色、字型取自 design tokens（跟 side panel 同一份，#71）；擦字與譯文的顏色跟著原稿算。 */
 const STYLE = `${TOKENS}
 :host { all: initial; }
@@ -118,9 +122,12 @@ const STYLE = `${TOKENS}
 .tx[data-fit="3"] { align-items: flex-start; justify-content: flex-start; }
 .tx.ol { -webkit-text-stroke-width: ${LOOSE_STROKE_EM}em; paint-order: stroke fill; }
 :host([data-page-mode="learn"]) .er, :host([data-page-mode="learn"]) .tx { visibility: hidden; }
-.tip { position: absolute; display: none; box-sizing: border-box; padding: 0.6em 0.8em; border-radius: 0.6em;
+/* tooltip 放在 top layer（popover，#379）：網站自己疊在漫畫上的透明翻頁區（z-index 比 host 高）蓋不住它，朗讀鈕才點得到。
+   top layer 不吃 Page 層的縮放，所以用畫面 px：位置 fixed（placeTooltip 換算），字級直接是 15px。蓋掉 popover 的預設樣式 */
+.tip { position: fixed; inset: auto; margin: 0; border: 0; overflow: visible; display: none; box-sizing: border-box;
+  padding: 0.6em 0.8em; border-radius: 0.6em; font-size: ${TOOLTIP_SCREEN_PX}px;
   background: var(--naru-tooltip-bg); color: var(--naru-tooltip-ink); font-weight: 500; line-height: 1.4; white-space: pre-wrap;
-  font-family: var(--naru-font-sans); z-index: 2; }
+  font-family: var(--naru-font-sans); }
 .tip.on { display: block; }
 .tip-ja { font-family: var(--naru-font-ja); font-size: 1.1em; line-height: 2; color: var(--naru-tooltip-ink-2); }
 .tip-ja rt, .tip-guess { color: var(--naru-tooltip-ruby); }
@@ -164,11 +171,30 @@ const STYLE = `${TOKENS}
   transition-delay: 0s, 0s, 0.2s; }
 .tip-reveal.on .tip-reveal-zh { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
 .tip-reveal.on .tip-reveal-hint { visibility: hidden; opacity: 0; transform: translateY(-5px); transition-delay: 0s, 0s, 0.2s; }
+/*
+ * 學習模式 tooltip 右上角的朗讀鈕（#379，canvas 的方案 A）。覆蓋層整層 pointer-events:none，只有這顆可以點；
+ * 大小用 em，跟著 tooltip 的畫面字級（15px）換算回 Page 像素。唸的時候是淺色實心的停止鈕。
+ */
+.tip.say { padding-right: 3.2em; }
+.tip-say { position: absolute; top: 0.55em; right: 0.55em; width: 2.15em; height: 2.15em; display: grid; place-items: center;
+  box-sizing: border-box; padding: 0; margin: 0; border: 0; border-radius: 0.4em; background: transparent; color: var(--naru-tooltip-ink-2);
+  font: inherit; cursor: pointer; pointer-events: auto; }
+.tip-say svg { width: 1.07em; height: 1.07em; }
+.tip-say:hover { background: var(--naru-tooltip-chip-bg); color: var(--naru-tooltip-ink); }
+.tip-say.on { background: var(--naru-tooltip-ink); color: var(--naru-tooltip-bg); }
+.tip-say:focus-visible { outline: 2px solid var(--naru-tooltip-ink); outline-offset: 2px; }
+.tip-say[aria-disabled='true'] { cursor: default; background: transparent; color: var(--naru-tooltip-ink-3); }
+.tip-say[aria-disabled='true'] svg { opacity: 0.5; }
+/* 沒有日文語音時的提示：滑過或 focus 時在按鈕上方 */
+.tip-say[aria-disabled='true']::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 0.3em); right: 0; padding: 0.3em 0.55em;
+  border-radius: 0.4em; white-space: nowrap; pointer-events: none; font-size: 0.85em; line-height: 1.5;
+  color: var(--naru-tooltip-bg); background: var(--naru-tooltip-ink); visibility: hidden; }
+.tip-say[aria-disabled='true']:is(:hover, :focus-visible)::after { visibility: visible; }
 .hl { position: absolute; display: none; box-sizing: border-box; border-style: solid; border-color: var(--naru-highlight);
   background: var(--naru-highlight-fill); }
 .hl.on { display: block; }
 /* 側邊欄開著時高亮框左上角的編號（U10）：跟側邊欄高亮那行同號同色（--naru-brand），中心在框角不擋字；
-   學習模式 tooltip 放在句子上方時底邊貼著框角，編號疊在 tooltip 上面（z-index 比 .tip 高） */
+   tooltip 在 top layer，放在句子上方時會蓋住編號的上半 */
 .num { position: absolute; display: none; place-items: center; box-sizing: border-box; min-width: 1.6em; height: 1.6em; padding: 0 0.35em;
   transform: translate(-50%, -50%); border-radius: 999px; background: var(--naru-brand); color: var(--naru-ink);
   font: 700 1em/1 var(--naru-font-sans); font-variant-numeric: tabular-nums; box-shadow: var(--naru-shadow-1); z-index: 3; }
@@ -219,8 +245,6 @@ const WHOLE_PAGE: RatioRect = { x: 0, y: 0, w: 1, h: 1 };
  * 以前的 200 ms 在 CPU 忙時前景也常常超過，掃描就把前景分頁當成沒在重繪而放棄（#347）。
  */
 const FRAME_TIMEOUT_MS = 1500;
-/** tooltip 的畫面字級。 */
-const TOOLTIP_SCREEN_PX = 15;
 /** 高亮框的畫面邊框粗細。 */
 const HIGHLIGHT_SCREEN_PX = 2;
 /** 高亮框編號的畫面字級。 */
@@ -359,6 +383,33 @@ function translateIcon(): SVGSVGElement {
   return svg;
 }
 
+/** 朗讀鈕的圖示（跟側邊欄同一個）：喇叭，唸的時候是實心方塊（停止）。 */
+function readAloudIcon(speaking: boolean): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  if (speaking) {
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    for (const [k, v] of Object.entries(STOP_ICON_RECT)) rect.setAttribute(k, String(v));
+    rect.setAttribute('fill', 'currentColor');
+    svg.append(rect);
+    return svg;
+  }
+  for (const [k, v] of Object.entries({ fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) svg.setAttribute(k, v);
+  for (const d of SPEAKER_ICON_PATHS) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+/**
+ * 朗讀鈕上的點擊不能傳到網站：很多閱讀網站是點畫面翻頁。事件在按鈕上就停止冒泡，出不了 shadow host
+ * （網站在 capture 階段聽的攔不到，那是網站自己的事）。
+ */
+const SWALLOWED_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchend'] as const;
+
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /**
@@ -378,12 +429,15 @@ export type OnHover = (line: LineRef | null) => void;
 
 const trace = createTrace('content');
 
-export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
+/** onHover：滑鼠移到哪一句上；readAloud：學習模式 tooltip 的朗讀鈕用的控制器（#379），沒給就沒有朗讀鈕。 */
+export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readAloud?: ReadAloud } = {}) {
   const entries = new Map<HTMLElement, Entry>();
   /** 被我們從 static 改成 relative 的父元素 → 原本的 inline position，停止時還原。 */
   const changedParents = new Map<HTMLElement, string>();
   let pageMode: PageMode = 'read';
   let displaySettings: DisplaySettings = DEFAULT_DISPLAY_SETTINGS;
+  /** 同意了目前版本的資料使用說明（朗讀的句子可能送到線上語音服務）：沒同意就沒有朗讀鈕。 */
+  let readAloudAllowed = false;
   let capturing = false;
   /** 截圖中也不藏的 anchor（長 Page）。 */
   let keptDuringCapture: ReadonlySet<Element> = new Set();
@@ -419,6 +473,11 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
   mutationObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'style', 'class'] });
   const onResize = () => entries.forEach(place);
   window.addEventListener('resize', onResize);
+  // tooltip 在 top layer、位置是畫面座標，不跟著頁面捲動：捲動（任何捲軸，capture 才收得到）時照句子的新位置重放
+  const onScroll = () => {
+    if (hovered?.layer.tip.classList.contains('on')) placeTooltip(hovered.layer, hovered.line);
+  };
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
   /** 滑鼠目前在哪一句上（頁面 hover）。 */
   let hovered: { layer: PageLayer; line: HoverLine } | undefined;
   /** side panel 那邊滑過的那句。 */
@@ -433,6 +492,11 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
   let dwellTimer: ReturnType<typeof setTimeout> | undefined;
   const onPointerMove = (event: PointerEvent) => updateHover(event.clientX, event.clientY);
   document.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
+  // 唸完、換句、語音清單變了：顯示中的 tooltip 的朗讀鈕跟著換
+  const stopWatchingReadAloud = readAloud?.subscribe(() => {
+    const button = hovered?.layer.tip.querySelector<HTMLButtonElement>('.tip-say');
+    if (hovered && button) renderReadAloud(button, readAloudKey(hovered.layer.pageHash, hovered.line.id));
+  });
 
   /** host 要不要顯示：不在截圖中（或截圖時不藏的長 Page）、anchor 看得到。 */
   const isVisible = (entry: Entry) => (!capturing || keptDuringCapture.has(entry.anchor)) && isShown(entry.anchor);
@@ -514,6 +578,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     for (const layer of entry.layers.values()) {
       const t = layerTransform(entry.anchor, layer.sub, layer.size);
       layer.element.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scaleX}, ${t.scaleY})`;
+      if (hovered?.layer === layer && layer.tip.classList.contains('on')) placeTooltip(layer, hovered.line);
     }
     // 不縮放：跟 anchor 一樣大的框，外圈的線寬是畫面 px
     const t = layerTransform(entry.anchor, WHOLE_PAGE, { width: 1, height: 1 });
@@ -680,6 +745,8 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     Object.assign(element.style, { width: `${size.width}px`, height: `${size.height}px` });
     const tip = document.createElement('div');
     tip.className = 'tip';
+    // top layer：顯示時 showPopover（openTip），manual＝不會被點別處自動收掉
+    tip.popover = 'manual';
     const highlight = document.createElement('div');
     highlight.className = 'hl';
     const orderBadge = document.createElement('div');
@@ -844,8 +911,6 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
         fits,
       });
     }
-    tip.style.fontSize = `${TOOLTIP_SCREEN_PX / screenScale}px`;
-    tip.style.maxWidth = `${size.width * 0.8}px`;
     highlight.style.borderWidth = `${HIGHLIGHT_SCREEN_PX / screenScale}px`;
     orderBadge.style.fontSize = `${NUMBER_SCREEN_PX / screenScale}px`;
     highlight.style.borderRadius = `${(2 * HIGHLIGHT_SCREEN_PX) / screenScale}px`;
@@ -915,7 +980,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     if (next?.layer === hovered?.layer && next?.line === hovered?.line) return;
     const previous = hovered;
     hovered = next;
-    previous?.layer.tip.classList.remove('on');
+    if (previous) closeTip(previous.layer.tip);
     if (next) showTooltip(next.layer, next.line);
     renderHighlights();
     if (next) onHover?.({ pageHash: next.layer.pageHash, lineId: next.line.id });
@@ -930,7 +995,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     const { tip } = layer;
     revealed = false;
     if (!hoverAid({ pageMode, panelOpen }).tooltip) {
-      tip.classList.remove('on');
+      closeTip(tip);
       return;
     }
     const ja = document.createElement('div');
@@ -977,9 +1042,56 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       if (line.譯文) parts.push(hideTranslation ? revealChip(line.譯文) : textDiv('tip-zh', line.譯文));
     }
     tip.classList.toggle('learn', pageMode === 'learn');
+    // 朗讀鈕：學習模式、同意了資料使用、不是 Unreadable（頁面上的 tooltip 一律顯示原文）
+    const say = readAloud && readAloudAllowed && hoverAid({ pageMode, panelOpen }).readAloud && !line.unreadable;
+    if (say) parts.push(readAloudButton(layer.pageHash, line));
+    tip.classList.toggle('say', Boolean(say));
     tip.replaceChildren(...parts);
-    tip.classList.add('on');
+    openTip(tip);
     placeTooltip(layer, line);
+  }
+
+  /** tooltip 放進 top layer 顯示；.on 是 hover 狀態（截圖時藏、測試看的都是它）。 */
+  function openTip(tip: HTMLElement): void {
+    tip.classList.add('on');
+    if (tip.isConnected && !tip.matches(':popover-open')) tip.showPopover();
+  }
+
+  function closeTip(tip: HTMLElement): void {
+    tip.classList.remove('on');
+    if (tip.matches(':popover-open')) tip.hidePopover();
+  }
+
+  /** tooltip 右上角的朗讀鈕：按下唸這句的原文，唸的時候再按就停。 */
+  function readAloudButton(pageHash: string, line: HoverLine): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tip-say';
+    const key = readAloudKey(pageHash, line.id);
+    for (const type of SWALLOWED_EVENTS) button.addEventListener(type, (event) => event.stopPropagation());
+    button.addEventListener('click', () => {
+      if (!readAloud?.state.available) return;
+      trace('overlay:readAloud', { pageHash, lineId: line.id, stop: readAloud.state.speaking === key });
+      readAloud.toggle(key, line.原文);
+    });
+    renderReadAloud(button, key);
+    return button;
+  }
+
+  function renderReadAloud(button: HTMLButtonElement, key: string): void {
+    if (!readAloud) return;
+    const { available, speaking } = readAloud.state;
+    const on = speaking === key;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-label', on ? STOP_READ_ALOUD_LABEL : READ_ALOUD_LABEL);
+    if (available) {
+      button.removeAttribute('aria-disabled');
+      delete button.dataset.tip;
+    } else {
+      button.setAttribute('aria-disabled', 'true');
+      button.dataset.tip = NO_JAPANESE_VOICE;
+    }
+    button.replaceChildren(readAloudIcon(on));
   }
 
   /** 分段的原文接到 parent 後面：漢字段包成 <ruby>。 */
@@ -1035,12 +1147,17 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
   /** 置中在那句的框下方，夾在 Page 內；下方放不下就放上方。 */
   function placeTooltip(layer: PageLayer, line: HoverLine): void {
     const { tip } = layer;
-    const { box } = line;
+    // tooltip 在 top layer（畫面座標）：句子的框從 Page 原始像素換算成畫面 px，限制在 Page 的畫面範圍內
+    const page = layer.element.getBoundingClientRect();
+    const sx = page.width / layer.size.width;
+    const sy = page.height / layer.size.height;
+    const box = { x: page.left + line.box.x * sx, y: page.top + line.box.y * sy, w: line.box.w * sx, h: line.box.h * sy };
+    tip.style.maxWidth = `${page.width * 0.8}px`;
     const left = box.x + box.w / 2 - tip.offsetWidth / 2;
-    tip.style.left = `${Math.max(0, Math.min(left, layer.size.width - tip.offsetWidth))}px`;
+    tip.style.left = `${Math.max(page.left, Math.min(left, page.right - tip.offsetWidth))}px`;
     const below = box.y + box.h;
-    const above = below + tip.offsetHeight > layer.size.height;
-    tip.style.top = `${above ? Math.max(0, box.y - tip.offsetHeight) : below}px`;
+    const above = below + tip.offsetHeight > page.bottom;
+    tip.style.top = `${above ? Math.max(page.top, box.y - tip.offsetHeight) : below}px`;
   }
 
   /** 每個 Page 層最多一個高亮框：頁面 hover 優先，其次是 side panel 滑過的那句。 */
@@ -1089,6 +1206,14 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
       // 學習時不等截圖確認（見 applyVisibility）；切回翻譯時沒有等著的確認，不能一直藏著
       delete entry.host.dataset.unverified;
     }
+    if (hovered) showTooltip(hovered.layer, hovered.line);
+  }
+
+  /** 資料使用同意（目前的翻譯模式）變了：沒同意時 tooltip 沒有朗讀鈕，正在唸的也停。 */
+  function setReadAloudAllowed(allowed: boolean): void {
+    if (allowed === readAloudAllowed) return;
+    readAloudAllowed = allowed;
+    if (!allowed) readAloud?.stop();
     if (hovered) showTooltip(hovered.layer, hovered.line);
   }
 
@@ -1162,8 +1287,10 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     mutationObserver.disconnect();
     resizeObserver.disconnect();
     window.removeEventListener('resize', onResize);
+    document.removeEventListener('scroll', onScroll, { capture: true });
     document.removeEventListener('pointermove', onPointerMove, { capture: true });
     clearTimeout(dwellTimer);
+    stopWatchingReadAloud?.();
     hovered = undefined;
     panelHighlight = undefined;
     for (const entry of entries.values()) {
@@ -1180,7 +1307,7 @@ export function createOverlay({ onHover }: { onHover?: OnHover } = {}) {
     return changedParents.has(element as HTMLElement);
   }
 
-  return { show, remove, confirm, highlight, setPageMode, setDisplaySettings, setPanelOpen, setOutlines, hideForCapture, hideOutlinesForCapture, restoreAfterCapture, shownPages, coveredRects, clear, ownsStyleOf };
+  return { show, remove, confirm, highlight, setPageMode, setDisplaySettings, setReadAloudAllowed, setPanelOpen, setOutlines, hideForCapture, hideOutlinesForCapture, restoreAfterCapture, shownPages, coveredRects, clear, ownsStyleOf };
 }
 
 export type Overlay = ReturnType<typeof createOverlay>;

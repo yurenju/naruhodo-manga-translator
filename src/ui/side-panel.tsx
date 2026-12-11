@@ -86,6 +86,17 @@ interface TranscriptSync {
   hovered: LineRef | undefined;
   /** 滑過 panel 的某行 → 頁面上那句高亮；null＝離開。 */
   onLineHover: (line: LineRef | null) => void;
+  /** 朗讀（#379）；沒給就沒有朗讀鈕。 */
+  readAloud: SidePanelReadAloud | undefined;
+}
+
+/** side panel 的朗讀：一次只唸一句，跨頁也一樣。 */
+export interface SidePanelReadAloud {
+  /** 正在唸的那句。 */
+  speaking: LineRef | undefined;
+  /** 有沒有日文語音。 */
+  available: boolean;
+  toggle: (line: LineRef, text: string) => void;
 }
 
 const STALE_TEXT: Record<StaleReason, string> = {
@@ -175,7 +186,7 @@ function PageItem({
   onReport: ((line: LineRef) => void) | undefined;
 }) {
   const { transcript } = page;
-  const { lines, hovered, onLineHover } = sync;
+  const { lines, hovered, onLineHover, readAloud } = sync;
   const headingId = useId();
   return (
     <li aria-labelledby={headingId}>
@@ -216,6 +227,13 @@ function PageItem({
           hoveredId={hovered?.pageHash === page.pageHash ? hovered.lineId : undefined}
           onHover={(lineId) => onLineHover(lineId === null ? null : { pageHash: page.pageHash, lineId })}
           onReport={onReport && ((lineId) => onReport({ pageHash: page.pageHash, lineId }))}
+          readAloud={
+            readAloud && {
+              speakingId: readAloud.speaking?.pageHash === page.pageHash ? readAloud.speaking.lineId : undefined,
+              available: readAloud.available,
+              onToggle: (lineId, text) => readAloud.toggle({ pageHash: page.pageHash, lineId }, text),
+            }
+          }
         />
       )}
     </li>
@@ -645,6 +663,11 @@ export interface SidePanelProps {
   onStop?: () => void;
   /** 滑過逐字稿的某行；null＝離開。 */
   onLineHover: (line: LineRef | null) => void;
+  /**
+   * 逐字稿每一句的朗讀鈕（Read Aloud，#379）。沒給就沒有（網站上的展示）；給了也要同意了目前版本的資料使用說明才有
+   * （沒有本機日文語音時句子會送到線上語音服務）。
+   */
+  readAloud?: SidePanelReadAloud;
   /** 說明卡的「同意並啟用翻譯」：記下目前翻譯模式的同意。 */
   onAcceptConsent: () => void;
   /** 「尚未登入」與額度用完的「使用自備金鑰」：切到自備金鑰（設定頁同時打開）。 */
@@ -897,7 +920,12 @@ export function SidePanel(props: SidePanelProps) {
   // 沒登入、沒 key、還沒同意時按了也送不出去：不放「翻譯此頁」，由上面的設定提示帶路
   const layout = panelLayout({ pages, access, translatable: canTranslate(access, consent === 'agreed'), quota: props.quota, strip, modelStatus });
   const staleCharge = chargeNote(access, props.quota, strip !== undefined, 1);
-  const sync: TranscriptSync = { lines: lineDisplay(display, props.displaySettings ?? DEFAULT_DISPLAY_SETTINGS), hovered, onLineHover: props.onLineHover };
+  const sync: TranscriptSync = {
+    lines: lineDisplay(display, props.displaySettings ?? DEFAULT_DISPLAY_SETTINGS),
+    hovered,
+    onLineHover: props.onLineHover,
+    readAloud: consent === 'agreed' ? props.readAloud : undefined,
+  };
   const actions = props.reportProblem;
   // 這裡到寫剪貼簿之間不能有 await（report-toast.ts）：reportLine 同步跑到寫剪貼簿為止
   const settle = (id: number) => (next: ReportToast) => {

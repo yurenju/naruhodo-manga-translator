@@ -497,6 +497,9 @@ test('資料使用說明改版、還登入著：全站狀態的「查看」打�
 
   const card = panel.getByRole('region', { name: '資料使用說明' });
   await expect(card.getByText('資料使用說明更新了，請再確認一次')).toBeVisible();
+  // 這次改到的條目加螢光底（<mark>），讀者看得出改了哪裡
+  await expect(card.locator('mark')).toHaveCount(1);
+  await expect(card.locator('mark')).toContainText('朗讀');
   await expect(panel.getByText(/尚未登入/)).toHaveCount(0);
 
   const opened = context.waitForEvent('page');

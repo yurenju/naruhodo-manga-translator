@@ -71,3 +71,22 @@ export const watchTranscriptDisplay = (onChange: (display: TranscriptDisplay) =>
 /** 逐字稿顯示選單按鈕上的字：關著選單也看得到現在是哪一種。 */
 export const displaySummary = (display: Display): string =>
   display.mode === 'read' ? LEVEL_LABELS[display.level] : `讀音：${display.furigana ? '開' : '關'}`;
+
+/** 逐字稿一句的哪些部分畫出來；readAloud＝有朗讀按鈕（GLOSSARY 的 Read Aloud）。 */
+export interface LineParts {
+  unreadable: boolean;
+  hasTranslation: boolean;
+  showOriginal: boolean;
+  readAloud: boolean;
+}
+
+/**
+ * 還沒翻好時 unreadable 還不算數（LLM 還沒回）。只看譯文時原文藏起來，但沒有譯文的句子（含 Unreadable）原文照樣露出來。
+ * 朗讀：畫面上看得到原文、而且不是 Unreadable 才有。
+ */
+export function lineParts(line: { 譯文: string; unreadable: boolean }, translated: boolean, show: Pick<LineDisplay, 'translationOnly'>): LineParts {
+  const unreadable = translated && line.unreadable;
+  const hasTranslation = translated && line.譯文 !== '';
+  const showOriginal = unreadable || !show.translationOnly || !hasTranslation;
+  return { unreadable, hasTranslation, showOriginal, readAloud: showOriginal && !unreadable };
+}

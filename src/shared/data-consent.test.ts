@@ -7,8 +7,8 @@ describe('資料使用同意', () => {
   });
 
   it('依翻譯模式各自記：只同意了自備金鑰的說明，內建翻譯還沒同意', () => {
-    expect(readConsent({ ownKey: 5 })).toEqual({ hosted: 'none', ownKey: 'agreed' });
-    expect(readConsent({ hosted: 6, ownKey: 5 })).toEqual({ hosted: 'agreed', ownKey: 'agreed' });
+    expect(readConsent({ ownKey: 6 })).toEqual({ hosted: 'none', ownKey: 'agreed' });
+    expect(readConsent({ hosted: 7, ownKey: 6 })).toEqual({ hosted: 'agreed', ownKey: 'agreed' });
   });
 
   it('版本 2 的說明還寫著不送作品名（#144 起會送）：兩種模式都要重新同意', () => {
@@ -24,7 +24,11 @@ describe('資料使用同意', () => {
   });
 
   it('版本 5 的內建翻譯說明沒寫用量紀錄會記外掛產生的隨機作品 ID、也用來改善服務（#341，Material Change）：內建翻譯要重新同意，自備金鑰不用', () => {
-    expect(readConsent({ hosted: 5, ownKey: 5 })).toEqual({ hosted: 'outdated', ownKey: 'agreed' });
+    expect(readConsent({ hosted: 5, ownKey: 6 })).toEqual({ hosted: 'outdated', ownKey: 'agreed' });
+  });
+
+  it('內建翻譯版本 6、自備金鑰版本 5 的說明沒寫朗讀：沒有本機日文語音時那一句會由 Chrome 送到 Google 的語音服務（#379，新的第三方）：兩種模式都要重新同意', () => {
+    expect(readConsent({ hosted: 6, ownKey: 5 })).toEqual({ hosted: 'outdated', ownKey: 'outdated' });
   });
 
   it('沒有同意過', () => {

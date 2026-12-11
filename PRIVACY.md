@@ -49,12 +49,17 @@ To tell which series a page belongs to, the extension also sends the page's titl
 - **With Hosted Translation**, this text goes to the Naruhodo service, which passes it to Anthropic with our API key and returns the translation. The request also carries your sign-in token, a random identifier the extension generated for the series, and numbers and flags about the request itself, such as how many Series Notes entries the series has and whether you asked for the page to be translated again. **The Naruhodo service does not store this text, the page titles or the series name**, and does not pass the series identifier to Anthropic. The extension may also send the Naruhodo service measurements about how you use it, within the commitments above.
 - **With Own API Key**, your browser sends this text directly to Anthropic with your API key.
 
+### Read Aloud
+
+When you press the speaker button on a line, the extension asks Chrome to speak that line's Japanese text with a Japanese voice. It uses a voice installed on your computer when there is one, and then the text stays on your computer. If your computer has no Japanese voice, Chrome sends that line's text to Google's speech service to synthesize the voice. Only the line you asked for is sent, only when you press the button, and only after you have agreed to the data-use explanation, in either mode.
+
 ### Third parties
 
 - **Anthropic (api.anthropic.com)**, the translation service. It receives the text described above: from the Naruhodo service under our agreement with Anthropic, or from your browser under your own agreement with Anthropic. See the [Anthropic Privacy Policy](https://www.anthropic.com/legal/privacy).
 - **Cloudflare** hosts the Naruhodo service and its database. Like any web host, Cloudflare processes your IP address and the requests you send to the service. See the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/).
 - **Resend** sends the sign-in code email. It receives your email address and the code. See the [Resend Privacy Policy](https://resend.com/legal/privacy-policy).
 - **Paddle (Paddle.com)** is our reseller and Merchant of Record and processes subscription payments. When you subscribe, the checkout opens on the Naruhodo website, and you enter your email address, payment details and billing address directly into Paddle's checkout; this information goes to Paddle, not to us. The Naruhodo service never sends your email address to Paddle: it sends only your account's random identifier (and, to open Paddle's subscription management page, Paddle's own identifiers for your subscription), and Paddle tells the service your subscription's identifiers, status and dates. See the [Paddle Privacy Policy](https://www.paddle.com/legal/privacy).
+- **Google**, through Chrome's online speech service, receives the Japanese text of a line you ask to be read aloud when your computer has no Japanese voice (see [Read Aloud](#read-aloud)). See the [Google Privacy Policy](https://policies.google.com/privacy).
 - **Hugging Face (huggingface.co)**: the extension downloads its text-detection and OCR models from here (about 128 MB, or about 472 MB on computers with WebGPU), in the background during setup or, if that did not finish, the first time you translate. This is a plain file download and sends none of your data, although, as with any website, Hugging Face can see your IP address.
 
 The extension connects to nothing else.

@@ -30,7 +30,8 @@ import { saveTranslationMode } from '../shared/translation-mode.ts';
 import { Button } from '../ui/components.tsx';
 import { problemReport, rememberContext, type ProblemReportContext } from '../shared/problem-report.ts';
 import { PROBLEM_REPORT_URL } from '../ui/links.ts';
-import { SidePanel, type SeriesHeader, type SeriesPage } from '../ui/side-panel.tsx';
+import { browserReadAloud, readAloudKey, type ReadAloud, type ReadAloudState } from '../shared/read-aloud.ts';
+import { SidePanel, type SeriesHeader, type SeriesPage, type SidePanelReadAloud } from '../ui/side-panel.tsx';
 import { seriesActions, type SeriesAsk } from '../ui/view.ts';
 import { PanelSettings, useApiKeySuffix, useDisplaySettings, usePageMode } from '../settings/settings-sections.tsx';
 import { ClearCache, DeleteSeries, SeriesNotesSection } from './series-notes.tsx';
@@ -93,6 +94,43 @@ function useTranscriptDisplay(): [TranscriptDisplay, (display: TranscriptDisplay
     detach(saveTranscriptDisplay(value), '存逐字稿的顯示方式');
   };
   return [display, choose];
+}
+
+/**
+ * 逐字稿的朗讀（#379）：side panel 自己的 speechSynthesis，一次唸一句（跨頁也是）。關掉 side panel 時停；
+ * allowed＝同意了目前翻譯模式的資料使用說明，變成沒同意時（說明改版）朗讀鈕會消失，正在唸的也停。
+ * 瀏覽器沒有 speechSynthesis 就是 undefined（不放朗讀鈕）。
+ */
+function useReadAloud(allowed: boolean): SidePanelReadAloud | undefined {
+  /** 第一次 render 才建（useRef 的初始值每次 render 都會算）；holder 有值但 engine 是 undefined＝瀏覽器沒有 speechSynthesis。 */
+  const holder = useRef<{ engine: ReadAloud | undefined } | undefined>(undefined);
+  holder.current ??= { engine: browserReadAloud() };
+  const { engine } = holder.current;
+  const [state, setState] = useState<ReadAloudState | undefined>(engine?.state);
+  /** 最後按的那句：控制器只記 key，這裡換回 LineRef。 */
+  const last = useRef<{ key: string; line: LineRef } | undefined>(undefined);
+  useEffect(() => {
+    if (!engine) return;
+    const unsubscribe = engine.subscribe(setState);
+    return () => {
+      unsubscribe();
+      engine.dispose();
+    };
+  }, [engine]);
+  useEffect(() => {
+    if (!allowed) engine?.stop();
+  }, [allowed, engine]);
+  const readAloud = engine;
+  if (!readAloud || !state) return undefined;
+  return {
+    speaking: state.speaking !== undefined && last.current?.key === state.speaking ? last.current.line : undefined,
+    available: state.available,
+    toggle(line, text) {
+      const key = readAloudKey(line.pageHash, line.lineId);
+      last.current = { key, line };
+      readAloud.toggle(key, text);
+    },
+  };
 }
 
 /** 名稱輸入（新增作品／取名字）；送出空白不算。 */
@@ -404,6 +442,7 @@ function App({ tabId }: { tabId: number | undefined }) {
   const [hovered, setHovered] = useState<LineRef | undefined>(undefined);
   const consent = useDataConsent();
   const translationMode = useTranslationMode();
+  const readAloud = useReadAloud(translationMode !== undefined && consent?.[translationMode] === 'agreed');
   const session = useHostedSession();
   const quota = useHostedQuota(session);
   const onboarding = useOnboarding();
@@ -492,6 +531,7 @@ function App({ tabId }: { tabId: number | undefined }) {
       transcriptDisplay={transcriptDisplay}
       onTranscriptDisplayChange={chooseTranscriptDisplay}
       displaySettings={displaySettings}
+      readAloud={readAloud}
       onScan={() => detach(send({ type: 'panel:scan', tabId: tabId! }), '「掃描」')}
       onTranslate={(pageHash) => detach(send({ type: 'panel:translate', tabId: tabId!, ...(pageHash === undefined ? {} : { pageHash }) }), '「翻譯」')}
       onRetranslate={() => detach(send({ type: 'panel:retranslate', tabId: tabId! }), '「重新翻譯」')}
