@@ -102,6 +102,9 @@ function waitingMark(line: LineBox): HTMLElement {
   return element;
 }
 
+/** tooltip 的畫面字級。 */
+const TOOLTIP_SCREEN_PX = 15;
+
 /** tooltip 與高亮框的顏色、字型取自 design tokens（跟 side panel 同一份，#71）；擦字與譯文的顏色跟著原稿算。 */
 const STYLE = `${TOKENS}
 :host { all: initial; }
@@ -119,9 +122,12 @@ const STYLE = `${TOKENS}
 .tx[data-fit="3"] { align-items: flex-start; justify-content: flex-start; }
 .tx.ol { -webkit-text-stroke-width: ${LOOSE_STROKE_EM}em; paint-order: stroke fill; }
 :host([data-page-mode="learn"]) .er, :host([data-page-mode="learn"]) .tx { visibility: hidden; }
-.tip { position: absolute; display: none; box-sizing: border-box; padding: 0.6em 0.8em; border-radius: 0.6em;
+/* tooltip 放在 top layer（popover，#379）：網站自己疊在漫畫上的透明翻頁區（z-index 比 host 高）蓋不住它，朗讀鈕才點得到。
+   top layer 不吃 Page 層的縮放，所以用畫面 px：位置 fixed（placeTooltip 換算），字級直接是 15px。蓋掉 popover 的預設樣式 */
+.tip { position: fixed; inset: auto; margin: 0; border: 0; overflow: visible; display: none; box-sizing: border-box;
+  padding: 0.6em 0.8em; border-radius: 0.6em; font-size: ${TOOLTIP_SCREEN_PX}px;
   background: var(--naru-tooltip-bg); color: var(--naru-tooltip-ink); font-weight: 500; line-height: 1.4; white-space: pre-wrap;
-  font-family: var(--naru-font-sans); z-index: 2; }
+  font-family: var(--naru-font-sans); }
 .tip.on { display: block; }
 .tip-ja { font-family: var(--naru-font-ja); font-size: 1.1em; line-height: 2; color: var(--naru-tooltip-ink-2); }
 .tip-ja rt, .tip-guess { color: var(--naru-tooltip-ruby); }
@@ -188,7 +194,7 @@ const STYLE = `${TOKENS}
   background: var(--naru-highlight-fill); }
 .hl.on { display: block; }
 /* 側邊欄開著時高亮框左上角的編號（U10）：跟側邊欄高亮那行同號同色（--naru-brand），中心在框角不擋字；
-   學習模式 tooltip 放在句子上方時底邊貼著框角，編號疊在 tooltip 上面（z-index 比 .tip 高） */
+   tooltip 在 top layer，放在句子上方時會蓋住編號的上半 */
 .num { position: absolute; display: none; place-items: center; box-sizing: border-box; min-width: 1.6em; height: 1.6em; padding: 0 0.35em;
   transform: translate(-50%, -50%); border-radius: 999px; background: var(--naru-brand); color: var(--naru-ink);
   font: 700 1em/1 var(--naru-font-sans); font-variant-numeric: tabular-nums; box-shadow: var(--naru-shadow-1); z-index: 3; }
@@ -239,8 +245,6 @@ const WHOLE_PAGE: RatioRect = { x: 0, y: 0, w: 1, h: 1 };
  * 以前的 200 ms 在 CPU 忙時前景也常常超過，掃描就把前景分頁當成沒在重繪而放棄（#347）。
  */
 const FRAME_TIMEOUT_MS = 1500;
-/** tooltip 的畫面字級。 */
-const TOOLTIP_SCREEN_PX = 15;
 /** 高亮框的畫面邊框粗細。 */
 const HIGHLIGHT_SCREEN_PX = 2;
 /** 高亮框編號的畫面字級。 */
@@ -469,6 +473,11 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
   mutationObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'style', 'class'] });
   const onResize = () => entries.forEach(place);
   window.addEventListener('resize', onResize);
+  // tooltip 在 top layer、位置是畫面座標，不跟著頁面捲動：捲動（任何捲軸，capture 才收得到）時照句子的新位置重放
+  const onScroll = () => {
+    if (hovered?.layer.tip.classList.contains('on')) placeTooltip(hovered.layer, hovered.line);
+  };
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
   /** 滑鼠目前在哪一句上（頁面 hover）。 */
   let hovered: { layer: PageLayer; line: HoverLine } | undefined;
   /** side panel 那邊滑過的那句。 */
@@ -569,6 +578,7 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
     for (const layer of entry.layers.values()) {
       const t = layerTransform(entry.anchor, layer.sub, layer.size);
       layer.element.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scaleX}, ${t.scaleY})`;
+      if (hovered?.layer === layer && layer.tip.classList.contains('on')) placeTooltip(layer, hovered.line);
     }
     // 不縮放：跟 anchor 一樣大的框，外圈的線寬是畫面 px
     const t = layerTransform(entry.anchor, WHOLE_PAGE, { width: 1, height: 1 });
@@ -735,6 +745,8 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
     Object.assign(element.style, { width: `${size.width}px`, height: `${size.height}px` });
     const tip = document.createElement('div');
     tip.className = 'tip';
+    // top layer：顯示時 showPopover（openTip），manual＝不會被點別處自動收掉
+    tip.popover = 'manual';
     const highlight = document.createElement('div');
     highlight.className = 'hl';
     const orderBadge = document.createElement('div');
@@ -899,8 +911,6 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
         fits,
       });
     }
-    tip.style.fontSize = `${TOOLTIP_SCREEN_PX / screenScale}px`;
-    tip.style.maxWidth = `${size.width * 0.8}px`;
     highlight.style.borderWidth = `${HIGHLIGHT_SCREEN_PX / screenScale}px`;
     orderBadge.style.fontSize = `${NUMBER_SCREEN_PX / screenScale}px`;
     highlight.style.borderRadius = `${(2 * HIGHLIGHT_SCREEN_PX) / screenScale}px`;
@@ -970,7 +980,7 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
     if (next?.layer === hovered?.layer && next?.line === hovered?.line) return;
     const previous = hovered;
     hovered = next;
-    previous?.layer.tip.classList.remove('on');
+    if (previous) closeTip(previous.layer.tip);
     if (next) showTooltip(next.layer, next.line);
     renderHighlights();
     if (next) onHover?.({ pageHash: next.layer.pageHash, lineId: next.line.id });
@@ -985,7 +995,7 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
     const { tip } = layer;
     revealed = false;
     if (!hoverAid({ pageMode, panelOpen }).tooltip) {
-      tip.classList.remove('on');
+      closeTip(tip);
       return;
     }
     const ja = document.createElement('div');
@@ -1037,8 +1047,19 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
     if (say) parts.push(readAloudButton(layer.pageHash, line));
     tip.classList.toggle('say', Boolean(say));
     tip.replaceChildren(...parts);
-    tip.classList.add('on');
+    openTip(tip);
     placeTooltip(layer, line);
+  }
+
+  /** tooltip 放進 top layer 顯示；.on 是 hover 狀態（截圖時藏、測試看的都是它）。 */
+  function openTip(tip: HTMLElement): void {
+    tip.classList.add('on');
+    if (tip.isConnected && !tip.matches(':popover-open')) tip.showPopover();
+  }
+
+  function closeTip(tip: HTMLElement): void {
+    tip.classList.remove('on');
+    if (tip.matches(':popover-open')) tip.hidePopover();
   }
 
   /** tooltip 右上角的朗讀鈕：按下唸這句的原文，唸的時候再按就停。 */
@@ -1126,12 +1147,17 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
   /** 置中在那句的框下方，夾在 Page 內；下方放不下就放上方。 */
   function placeTooltip(layer: PageLayer, line: HoverLine): void {
     const { tip } = layer;
-    const { box } = line;
+    // tooltip 在 top layer（畫面座標）：句子的框從 Page 原始像素換算成畫面 px，限制在 Page 的畫面範圍內
+    const page = layer.element.getBoundingClientRect();
+    const sx = page.width / layer.size.width;
+    const sy = page.height / layer.size.height;
+    const box = { x: page.left + line.box.x * sx, y: page.top + line.box.y * sy, w: line.box.w * sx, h: line.box.h * sy };
+    tip.style.maxWidth = `${page.width * 0.8}px`;
     const left = box.x + box.w / 2 - tip.offsetWidth / 2;
-    tip.style.left = `${Math.max(0, Math.min(left, layer.size.width - tip.offsetWidth))}px`;
+    tip.style.left = `${Math.max(page.left, Math.min(left, page.right - tip.offsetWidth))}px`;
     const below = box.y + box.h;
-    const above = below + tip.offsetHeight > layer.size.height;
-    tip.style.top = `${above ? Math.max(0, box.y - tip.offsetHeight) : below}px`;
+    const above = below + tip.offsetHeight > page.bottom;
+    tip.style.top = `${above ? Math.max(page.top, box.y - tip.offsetHeight) : below}px`;
   }
 
   /** 每個 Page 層最多一個高亮框：頁面 hover 優先，其次是 side panel 滑過的那句。 */
@@ -1261,6 +1287,7 @@ export function createOverlay({ onHover, readAloud }: { onHover?: OnHover; readA
     mutationObserver.disconnect();
     resizeObserver.disconnect();
     window.removeEventListener('resize', onResize);
+    document.removeEventListener('scroll', onScroll, { capture: true });
     document.removeEventListener('pointermove', onPointerMove, { capture: true });
     clearTimeout(dwellTimer);
     stopWatchingReadAloud?.();

@@ -122,7 +122,7 @@ test('側邊欄：同意資料使用前沒有朗讀鈕；滑過一句出現喇�
   await expect(other.locator('.read-aloud')).toHaveAccessibleName('朗讀這一句');
 });
 
-test('學習模式 tooltip：右上角有朗讀鈕，點它不會傳到網站、tooltip 也不換句', async ({ context, sw, extensionId, mockSite }) => {
+test('學習模式 tooltip：右上角有朗讀鈕，點它不會傳到網站（網站的透明翻頁區疊在上面也一樣）、tooltip 也不換句', async ({ context, sw, extensionId, mockSite }) => {
   const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
   await agreeToDataUse(panel);
   let center: { x: number; y: number } | undefined;
@@ -141,11 +141,16 @@ test('學習模式 tooltip：右上角有朗讀鈕，點它不會傳到網站、
   await expect(tooltip).toHaveCount(1);
   await expect(tooltip).toContainText('今日');
 
-  // 網站在 bubble 階段聽點擊（很多閱讀網站點畫面翻頁）
+  // 網站在 bubble 階段聽點擊（很多閱讀網站點畫面翻頁），而且在漫畫上疊一塊透明的翻頁區（z-index 比覆蓋層高）：
+  // tooltip 在 top layer 才不會被它蓋住，點到的是朗讀鈕
   await page.evaluate(() => {
     const g = globalThis as unknown as { __siteEvents: string[] };
     g.__siteEvents = [];
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) document.addEventListener(type, () => g.__siteEvents.push(type));
+    const turn = document.createElement('a');
+    turn.href = '#next';
+    Object.assign(turn.style, { position: 'fixed', inset: '0', zIndex: '2147483647', background: 'transparent' });
+    document.body.append(turn);
   });
   // CI 的 Chromium 不一定有日文語音（那時按鈕是 aria-disabled），點擊一樣不能穿透
   const button = tooltip.locator('.tip-say');
