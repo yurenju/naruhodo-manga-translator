@@ -1,6 +1,6 @@
 /**
  * 「同意並登入」：email 驗證碼登入（#91 畫面定案）。先列資料流向，按「同意並寄送驗證碼」就代表同意；寄出後換成輸入驗證碼。
- * 純畫面：寄送與驗證交給注入的 HostedAccountClient，同意與存 session 交給 callback。用在 onboarding（#93）的第 2 步；
+ * 純畫面：寄送與驗證交給注入的 HostedAccountClient，同意與存 session 交給 callback。用在 onboarding（#93）的登入畫面；
  * 資料流向的文字在 data-flow.tsx。
  */
 import type { ComponentChildren } from 'preact';

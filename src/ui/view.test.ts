@@ -212,23 +212,17 @@ describe('翻譯前的設定提示', () => {
       consentCard: 'first',
       notice: undefined,
     });
+    expect(setupNotices({ access: { mode: 'ownKey', hasKey: false }, consent: 'none', untranslated: true })).toEqual({
+      consentCard: 'first',
+      notice: 'noKey',
+    });
+    expect(setupNotices({ access: { mode: 'ownKey', hasKey: true }, consent: 'none', untranslated: false }).consentCard).toBe('first');
     expect(setupNotices({ access: { mode: 'ownKey', hasKey: true }, consent: 'outdated', untranslated: false }).consentCard).toBe('updated');
     expect(setupNotices({ access: { mode: 'ownKey', hasKey: false }, consent: 'agreed', untranslated: true })).toEqual({
       consentCard: undefined,
       notice: 'noKey',
     });
     expect(setupNotices({ access: { mode: 'ownKey', hasKey: true }, consent: 'agreed', untranslated: true }).notice).toBeUndefined();
-  });
-
-  it('從舊版更新、仍用自備金鑰：還沒關掉內建翻譯提示時顯示一次；關掉後不再出現', () => {
-    const ownKey = { access: { mode: 'ownKey', hasKey: true }, consent: 'agreed', untranslated: false } as const;
-    expect(setupNotices({ ...ownKey, hostedHint: true }).notice).toBe('hostedHint');
-    expect(setupNotices({ ...ownKey, hostedHint: false }).notice).toBeUndefined();
-  });
-
-  it('內建翻譯提示只在自備金鑰時出現；「尚未設定 API key」優先', () => {
-    expect(setupNotices({ access: { mode: 'hosted', signedIn: true }, consent: 'agreed', untranslated: false, hostedHint: true }).notice).toBeUndefined();
-    expect(setupNotices({ access: { mode: 'ownKey', hasKey: false }, consent: 'agreed', untranslated: true, hostedHint: true }).notice).toBe('noKey');
   });
 
   it('同意狀態還在讀：什麼都不顯示，不會閃一下', () => {
@@ -834,13 +828,17 @@ describe('逐字稿上方的提示位置（U14）：只顯示最要緊的一張'
   });
 
   it('辨識模型壞了排最前：連原文都抓不到，其他提示都沒意義', () => {
-    expect(panelNotices({ ...none, modelError: true, consent: true, setup: 'noKey' })).toMatchObject({ shown: 'modelError', rest: ['consent', 'noKey'] });
+    expect(panelNotices({ ...none, modelError: true, consent: true, setup: 'noKey' })).toMatchObject({ shown: 'modelError', rest: ['noKey', 'consent'] });
+  });
+
+  it('沒有 key 排在資料使用說明前面：按「設定 API Key」會一起同意', () => {
+    expect(panelNotices({ ...none, setup: 'noKey', consent: true })).toMatchObject({ shown: 'noKey', rest: ['consent'] });
   });
 
   it('作品確認排在額度用完後面、看過就好的提示前面', () => {
-    expect(panelNotices({ ...none, setup: 'hostedHint', strip: true, seriesAsk: true, quotaExhausted: true })).toMatchObject({
+    expect(panelNotices({ ...none, strip: true, seriesAsk: true, quotaExhausted: true })).toMatchObject({
       shown: 'quotaExhausted',
-      rest: ['seriesAsk', 'strip', 'hostedHint'],
+      rest: ['seriesAsk', 'strip'],
     });
   });
 

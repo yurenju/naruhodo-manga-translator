@@ -137,7 +137,7 @@ function Backup() {
 
 /**
  * 「內建翻譯」卡片裡的帳號摘要（#213）：已登入時是 email＋方案 Badge、剩餘說明與「管理帳號與訂閱」（訂閱、退款、登出、刪除帳號都在那裡）；
- * 沒登入時是「登入」，打開 onboarding 的第 2 步。
+ * 沒登入時是「登入」，打開 onboarding 的登入畫面。
  * 設定頁的「管理帳號與訂閱 →」換到同一頁的子畫面；側邊欄的「↗」用新分頁打開設定頁的 #account，方案與退款不塞進側邊欄。
  */
 function HostedAccount({
@@ -267,7 +267,7 @@ export interface TranslationSettingsProps {
   mode: TranslationMode;
   session: HostedSession | null;
   quota: Quota | undefined;
-  /** 「登入」：打開 onboarding 的第 2 步。 */
+  /** 「登入」：打開 onboarding 的登入畫面。 */
   onSignIn: () => void;
   /** 「管理帳號與訂閱」：設定頁換到子畫面，側邊欄用新分頁打開 settings.html#account。 */
   onOpenAccount: () => void;

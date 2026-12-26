@@ -17,7 +17,7 @@ import { accountUrl } from '../shared/account-page.ts';
 import type { SeriesOption } from '../shared/series.ts';
 import { useHostedQuota, useHostedSession, useTranslationMode } from '../shared/hosted-account-hooks.ts';
 import type { BillingPeriod } from '../shared/hosted-api.ts';
-import { dismissHostedHint, onboardingUrl, watchHostedHint, watchOnboarding, type OnboardingProgress } from '../shared/onboarding.ts';
+import { onboardingUrl, watchOnboarding, type OnboardingProgress } from '../shared/onboarding.ts';
 import { dismissSubscribedNotice, watchSubscribedNotice } from '../shared/payment-return.ts';
 import { dismissStripNotice, watchStripNoticeSeen } from '../shared/strip-notice.ts';
 import {
@@ -64,13 +64,6 @@ function useOnboarding(): OnboardingProgress | undefined {
   return progress;
 }
 
-/** 內建翻譯提示還沒關掉（從舊版更新、仍用自備金鑰）。 */
-function useHostedHint(): boolean {
-  const [show, setShow] = useState(false);
-  useEffect(() => watchHostedHint(setShow), []);
-  return show;
-}
-
 /** 帳號頁發起的付款確認了、還沒按「知道了」（#176）：付款的扣款週期；undefined＝不顯示。 */
 function useSubscribedNotice(): BillingPeriod | undefined {
   const [billingPeriod, setBillingPeriod] = useState<BillingPeriod | undefined>(undefined);
@@ -79,10 +72,10 @@ function useSubscribedNotice(): BillingPeriod | undefined {
 }
 
 /**
- * 用新分頁打開 onboarding（#93）；signIn＝從第 2 步開始，帶著這個 side panel 跟著的漫畫分頁（from）：
- * 設定早就完成的重新登入，登入完直接「回到漫畫」，不走選擇方案與試翻頁。「完成設定」不帶，照常走到第 4 步。
+ * 用新分頁打開 onboarding（#93）。signIn（登入）、ownKey（設定 API Key）帶著這個 side panel 跟著的漫畫分頁（from）：
+ * 做完直接「回到漫畫」。「完成設定」不帶，照常走到試翻。
  */
-const openOnboarding = (step?: 'signIn') =>
+const openOnboarding = (step?: 'signIn' | 'ownKey') =>
   detach(chrome.tabs.create({ url: onboardingUrl(step, step ? readTabId() : undefined) }), '打開 onboarding');
 
 /** 逐字稿的顯示方式與切換函式；跟 Page Mode 一樣全域記住，別的 side panel 切了也跟著變。 */
@@ -446,7 +439,6 @@ function App({ tabId }: { tabId: number | undefined }) {
   const session = useHostedSession();
   const quota = useHostedQuota(session);
   const onboarding = useOnboarding();
-  const hostedHint = useHostedHint();
   const subscribedNotice = useSubscribedNotice();
   const stripNoticeSeen = useStripNoticeSeen();
   const series = useSeries(active ? tabId : undefined);
@@ -545,8 +537,7 @@ function App({ tabId }: { tabId: number | undefined }) {
       onSignIn={() => openOnboarding('signIn')}
       setupComplete={onboarding === 'done'}
       onFinishSetup={() => openOnboarding()}
-      hostedHint={hostedHint}
-      onDismissHostedHint={() => detach(dismissHostedHint(), '關掉內建翻譯的提示')}
+      onSetUpKey={() => openOnboarding('ownKey')}
       quota={translationMode === 'hosted' ? quota : undefined}
       strip={strip}
       // 跟 Page 上的紅色標籤一樣帶著漫畫分頁打開帳號頁：付完款按「回到漫畫」接著翻

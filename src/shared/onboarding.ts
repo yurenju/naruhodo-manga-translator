@@ -1,60 +1,53 @@
 /**
- * 全頁 onboarding（#93）的進度與內建翻譯提示，存在 chrome.storage.local。
+ * 全頁 onboarding（#93、#410）的進度，存在 chrome.storage.local。
  * SW 在安裝／更新時寫（background/install.ts），onboarding 頁每走一步寫，side panel 讀：
  * 沒做完就只顯示「完成設定」，按了打開 onboarding、回到停下來的那一步。
  */
 import type { RequestedStep } from './onboarding-step.ts';
-import type { TranslationMode } from './translation-mode.ts';
 import { watchLocal } from './watch-local.ts';
 
 /**
- * onboarding 的步驟（第 1–4 步）；ownKey＝頁尾「使用自備金鑰」換成的畫面，consent＝還登入著、只補同意資料使用說明，
- * return＝卡住或重新登入、解決後的「回到漫畫」（沒有漫畫分頁時是「可以關掉這個分頁」）；這三個都不在步驟裡。
+ * onboarding 的步驟：說明（intro）→ 設定 API Key（ownKey）→ 試翻一頁（tutorial）；skipped＝選了「先不設定，只看原文和讀音」。
+ * 不在步驟裡、只處理一件事的畫面：signIn＝內建翻譯的現有帳號重新登入，consent＝還登入著、只補同意資料使用說明，
+ * return＝解決後的「回到漫畫」（沒有漫畫分頁時是「可以關掉這個分頁」）。
  */
-export type OnboardingStep = 'intro' | 'signIn' | 'consent' | 'plan' | 'tutorial' | 'ownKey' | 'return';
+export type OnboardingStep = 'intro' | 'ownKey' | 'tutorial' | 'skipped' | 'signIn' | 'consent' | 'return';
 
 /**
- * 進度：停在哪一步，done＝設定完成（選了方案或存了自己的 key；第 4 步只是教學）。
+ * 進度：停在哪一步，done＝設定完成（存好自己的 key，或選了先不設定；第 3 步只是教學）。
  * 沒有值＝#93 以前就裝好的外掛（e2e build 預設也是），當作完成。
  */
-export type OnboardingProgress = 'intro' | 'signIn' | 'plan' | 'done';
+export type OnboardingProgress = 'intro' | 'ownKey' | 'done';
 
 const PROGRESS_KEY = 'onboarding';
-/** true＝從舊版更新、仍用自備金鑰的讀者還沒看過（或還沒關掉）內建翻譯提示。 */
-const HINT_KEY = 'hostedHint';
+/** true＝選了「先不設定，只看原文和讀音」：點圖示時不再自動打開設定 API Key 的畫面。 */
+const KEY_SKIPPED_KEY = 'ownKeySkipped';
 
-const PROGRESS: readonly OnboardingProgress[] = ['intro', 'signIn', 'plan', 'done'];
-
-const parseProgress = (value: unknown): OnboardingProgress => (PROGRESS.includes(value as OnboardingProgress) ? (value as OnboardingProgress) : 'done');
+/** signIn、plan 是 #410 以前的步驟（登入、選擇方案）：更新前停在那裡的讀者從說明重新開始。 */
+export function parseProgress(value: unknown): OnboardingProgress {
+  if (value === 'signIn' || value === 'plan') return 'intro';
+  return value === 'intro' || value === 'ownKey' ? value : 'done';
+}
 
 export type { RequestedStep };
 
 const REQUESTED: readonly RequestedStep[] = ['signIn', 'consent', 'plan', 'ownKey'];
 
-/**
- * 重新登入：設定早就完成、而且已經在用內建翻譯（只是登出過或同意過期）。登入或補同意就解決了，直接「回到漫畫」，
- * 不走選擇方案與試翻頁、不顯示進度點。「改用內建翻譯」的人（還在用自備金鑰）不算，第一次用內建翻譯要看方案。
- */
-export const isReauth = (progress: OnboardingProgress, mode: TranslationMode): boolean => progress === 'done' && mode === 'hosted';
-
-/** 開 onboarding 當下的帳號狀態：signedIn＝有內建翻譯的 token，consented＝同意了目前版本的內建翻譯說明，reauth 見 isReauth。 */
+/** 開 onboarding 當下的帳號狀態：signedIn＝有內建翻譯的 token，consented＝同意了目前版本的內建翻譯說明。 */
 export interface StartState {
   signedIn: boolean;
   consented: boolean;
-  reauth: boolean;
 }
 
 /**
- * onboarding 頁從哪一步開始：要的是「登入」「補同意」或「選擇方案」就從第 2 步；沒登入先登入，還登入著只差同意就只補同意；
- * 都好了就到選擇方案，重新登入（reauth）的話直接「回到漫畫」。
+ * onboarding 頁從哪一步開始：沒指定就回到停下來的那一步。指定「登入」「補同意」的是現有帳號：
+ * 沒登入先登入，還登入著只差同意就只補同意，都好了就直接「回到漫畫」。
  */
-export function startStep(progress: OnboardingProgress, { signedIn, consented, reauth }: StartState, requested?: RequestedStep): OnboardingStep {
+export function startStep(progress: OnboardingProgress, { signedIn, consented }: StartState, requested?: RequestedStep): OnboardingStep {
   if (requested === 'ownKey') return 'ownKey';
-  const step = requested ?? (progress === 'done' ? 'intro' : progress);
-  if (step === 'intro') return 'intro';
+  if (requested === undefined) return progress === 'done' ? 'intro' : progress;
   if (!signedIn) return 'signIn';
-  if (!consented) return 'consent';
-  return reauth && step !== 'plan' ? 'return' : 'plan';
+  return consented ? 'return' : 'consent';
 }
 
 /** 網址的 query：step＝從哪一步開始，from＝點圖示的那個漫畫分頁（完成後「回到漫畫」切回去）。 */
@@ -86,15 +79,12 @@ export function saveOnboarding(progress: OnboardingProgress): Promise<void> {
   return chrome.storage.local.set({ [PROGRESS_KEY]: progress });
 }
 
-export function dismissHostedHint(): Promise<void> {
-  return chrome.storage.local.remove(HINT_KEY);
-}
-
 export const watchOnboarding = (onChange: (progress: OnboardingProgress) => void) => watchLocal(PROGRESS_KEY, parseProgress, onChange);
 
-export const watchHostedHint = (onChange: (show: boolean) => void) => watchLocal(HINT_KEY, (value) => value === true, onChange);
+export async function loadKeySkipped(): Promise<boolean> {
+  return (await chrome.storage.local.get(KEY_SKIPPED_KEY))[KEY_SKIPPED_KEY] === true;
+}
 
-/** SW 安裝／更新時一次寫好（background/install.ts）。 */
-export function saveInstallState(state: { onboarding: OnboardingProgress; hostedHint: boolean }): Promise<void> {
-  return chrome.storage.local.set({ [PROGRESS_KEY]: state.onboarding, [HINT_KEY]: state.hostedHint });
+export function saveKeySkipped(skipped: boolean): Promise<void> {
+  return chrome.storage.local.set({ [KEY_SKIPPED_KEY]: skipped });
 }

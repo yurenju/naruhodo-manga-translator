@@ -118,10 +118,9 @@ export function hasUntranslated(pages: PageView[]): boolean {
 const isUntranslated = ({ transcript: t }: PageView): boolean => t.state === 'done' && !t.translated;
 
 /**
- * 逐字稿上方的提示：signedOut＝「尚未登入」（內建翻譯），noKey＝「尚未設定 API key」（自備金鑰），
- * hostedHint＝「現在也可以改用內建翻譯」（從舊版更新、仍用自備金鑰，只出現一次，#93）。
+ * 逐字稿上方的提示：signedOut＝「尚未登入」（內建翻譯），noKey＝「尚未設定 API key」（自備金鑰）。
  */
-export type SetupNotice = 'signedOut' | 'noKey' | 'hostedHint' | undefined;
+export type SetupNotice = 'signedOut' | 'noKey' | undefined;
 
 /** 資料使用說明卡（Data Use Consent）：first＝沒同意過，「翻譯前請先確認資料怎麼使用」；updated＝同意過舊版，「資料使用說明更新了」。 */
 export type ConsentCard = 'first' | 'updated' | undefined;
@@ -135,31 +134,27 @@ export function setupNotices({
   access,
   consent,
   untranslated,
-  hostedHint = false,
 }: {
   access: TranslationAccess;
   consent: ConsentState | undefined;
   /** 有沒翻譯的頁（自備金鑰的提示只在這時出現）。 */
   untranslated: boolean;
-  /** 內建翻譯提示還沒關掉。 */
-  hostedHint?: boolean;
 }): { consentCard: ConsentCard; notice: SetupNotice } {
   if (consent === undefined) return { consentCard: undefined, notice: undefined };
   if (access.mode === 'hosted' && !access.signedIn) return { consentCard: undefined, notice: 'signedOut' };
   const consentCard = consent === 'agreed' ? undefined : consent === 'outdated' ? 'updated' : 'first';
   if (access.mode === 'hosted') return { consentCard, notice: undefined };
-  const notice = untranslated && !access.hasKey ? 'noKey' : hostedHint ? 'hostedHint' : undefined;
-  return { consentCard, notice };
+  return { consentCard, notice: untranslated && !access.hasKey ? 'noKey' : undefined };
 }
 
 /** 逐字稿上方提示位置裡的一則（U14）。 */
-export type PanelNotice = 'modelError' | 'consent' | 'signedOut' | 'noKey' | 'quotaExhausted' | 'seriesAsk' | 'subscribed' | 'strip' | 'hostedHint';
+export type PanelNotice = 'modelError' | 'consent' | 'signedOut' | 'noKey' | 'quotaExhausted' | 'seriesAsk' | 'subscribed' | 'strip';
 
 /**
- * 由要緊到不要緊：什麼都翻不了（辨識模型壞了、還沒同意、沒登入或沒 key）→ 新的頁翻不了（額度用完）
- * →「已訂閱」（讀者剛付完款，是那個動作的回應，不能被藏起來）→ 要回答但不擋翻譯（作品確認）→ 看過就好（條漫說明、改用內建翻譯）。
+ * 由要緊到不要緊：什麼都翻不了（辨識模型壞了、沒 key、還沒同意、沒登入；沒 key 排在同意前面，設定 key 時會一起同意）→ 新的頁翻不了（額度用完）
+ * →「已訂閱」（讀者剛付完款，是那個動作的回應，不能被藏起來）→ 要回答但不擋翻譯（作品確認）→ 看過就好（條漫說明）。
  */
-const NOTICE_ORDER: readonly PanelNotice[] = ['modelError', 'consent', 'signedOut', 'noKey', 'quotaExhausted', 'subscribed', 'seriesAsk', 'strip', 'hostedHint'];
+const NOTICE_ORDER: readonly PanelNotice[] = ['modelError', 'noKey', 'consent', 'signedOut', 'quotaExhausted', 'subscribed', 'seriesAsk', 'strip'];
 
 /** 「還有 N 則提示」後面寫的名稱。 */
 const NOTICE_NAMES: Record<PanelNotice, string> = {
@@ -171,7 +166,6 @@ const NOTICE_NAMES: Record<PanelNotice, string> = {
   seriesAsk: '確認作品',
   subscribed: '已訂閱',
   strip: '條漫計頁',
-  hostedHint: '內建翻譯',
 };
 
 /**
@@ -188,7 +182,7 @@ export function panelNotices(present: {
   subscribed: boolean;
   strip: boolean;
 }): { shown: PanelNotice | undefined; rest: PanelNotice[]; more: { count: number; names: string } | undefined } {
-  const on = (n: PanelNotice) => (n === 'signedOut' || n === 'noKey' || n === 'hostedHint' ? present.setup === n : present[n]);
+  const on = (n: PanelNotice) => (n === 'signedOut' || n === 'noKey' ? present.setup === n : present[n]);
   const [shown, ...rest] = NOTICE_ORDER.filter(on);
   return { shown, rest, more: rest.length > 0 ? { count: rest.length, names: rest.map((n) => NOTICE_NAMES[n]).join('、') } : undefined };
 }

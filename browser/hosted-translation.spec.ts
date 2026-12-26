@@ -1,17 +1,14 @@
 /**
  * Hosted Translation：外掛連 globalSetup 啟動的本機 Worker（wrangler dev --env test，Anthropic 是 FakeTranslator、寄信是假的實作）。
- * 全新安裝（#93）：SW 處理安裝事件 → 打開 onboarding 分頁 → 用 email 驗證碼登入（驗證碼從假的寄信實作的 outbox 取出）→
- * 先用免費額度 → 第 4 步打開網站的試翻頁（#169）→ 在仿 canvas 網站翻完一頁；切到自備金鑰時改走 offscreen 的 FakeTranslator，不經過 Worker。
- * unit 測不到的：SW 真的打開 onboarding 分頁、onboarding 頁與 side panel 與 SW 透過 chrome.storage／IndexedDB／訊息接起來，
- * side panel 與 SW 真的用 HTTP 打到 Worker、兩邊對 API 契約（路徑、token、輸入與回應格式）的理解一致。
- * 安裝時怎麼決定翻譯模式與 onboarding 在 src/background/install.test.ts。
+ * 現有帳號用 email 驗證碼登入（驗證碼從假的寄信實作的 outbox 取出）→ 在仿 canvas 網站翻完一頁；切到自備金鑰時改走 offscreen 的
+ * FakeTranslator，不經過 Worker。全新安裝的 onboarding（只用自己的 API key）在 own-key-setup.spec.ts。
+ * unit 測不到的：side panel 與 SW 真的用 HTTP 打到 Worker、兩邊對 API 契約（路徑、token、輸入與回應格式）的理解一致。
  * 兩條路的譯文都來自同一份 ground truth，所以用 __translateCalls（只有走 offscreen 時才加）分辨走了哪一條。
  * 免費額度用完（#92）：Worker 回 402 → SW 的 Hosted Translator → side panel 重新向 Worker 讀額度，這串訊息與 API 契約只有這裡測得到；
  * 全站狀態的紅色那列（#185）：402 → transcript 的 quotaExhausted → content script 視窗右上角的面板 → 點了 SW 打開帳號與訂閱頁（#213）；
  * 顯示規則（哪一行文字、警告色、按鈕）在 src/ui/view.test.ts。
  * Worker 不再開始新的訂閱（#411）：訂閱中的帳號由測試用 env.test 的 secret 簽好 Paddle 的 webhook 直接送給 Worker。
  * webhook 與額度的規則在 worker/src/subscription.test.ts。
- * 已訂閱的帳號（#167）：onboarding 的第 3 步一進來就向 Worker 讀方案，訂閱中就不顯示方案選擇。
  * 帳號與訂閱頁（#213）：設定頁的「管理帳號與訂閱 ↗」打開帳號頁；刪除帳號（#95）在帳號頁 → 確認畫面 → Worker 的 DELETE /v1/account →
  * 清掉 session → 帳號頁與 side panel 都回到未登入。帳號頁顯示什麼在 src/ui/view.test.ts，刪除的規則在
  * worker/src/account-deletion.test.ts，清掉 session 的流程在 src/shared/account-exit.test.ts。
@@ -19,10 +16,9 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { BrowserContext, Page } from '@playwright/test';
 import { DEV_FREE_PAGES_PATH, FREE_PAGES, PADDLE_WEBHOOK_PATH } from '../src/shared/hosted-api.ts';
-import { PRACTICE_URL } from '../src/ui/links.ts';
 import { activateOnMockSite, expect, openSettings, retranslateVisible, selectTranslationMode, test } from './fixtures.ts';
 import { VERTICAL_VIEW_HEIGHT } from './mock-site/vertical-scroll.ts';
-import { ensureAccount, finishOnboarding, onboardingPage, signInFromPanel, signInWithEmail } from './sign-in.ts';
+import { ensureAccount, signInFromPanel } from './sign-in.ts';
 import { WORKER_URL } from './worker.ts';
 
 test.use({ viewport: null, fakeTranslator: true, requireApiKey: true });
@@ -32,77 +28,36 @@ const firstTranscript = (panel: Page) =>
 
 const freshEmail = (workerIndex: number) => `reader-${workerIndex}-${Date.now()}@example.com`;
 
-test.describe('全新安裝', () => {
-  test.use({ freshInstall: true });
-
-  test('onboarding 自動打開 → 同意並登入 → 先用免費額度 → 內建翻譯經過本機 Worker 翻完一頁；切到自備金鑰時不經過 Worker', async ({
+test('內建翻譯的現有帳號：登入後經過本機 Worker 翻完一頁；切到自備金鑰時不經過 Worker', async ({ context, sw, extensionId, mockSite }, testInfo) => {
+  const email = freshEmail(testInfo.workerIndex);
+  const { panel, tabId } = await activateOnMockSite({
     context,
     sw,
     extensionId,
     mockSite,
-  }, testInfo) => {
-    const onboarding = await onboardingPage(context);
-    await onboarding.getByRole('button', { name: '開始設定' }).click();
-    const email = freshEmail(testInfo.workerIndex);
-    await signInWithEmail(onboarding, email);
-    await onboarding.getByRole('button', { name: '免費開始（100 頁）' }).click();
-    // 第 4 步不讓讀者選：從「閱讀」開始；Side Panel on Activation 不寫（沒存過值就是開的，#269）
-    await expect(onboarding.getByRole('heading', { name: '設定完成，來試翻一頁吧' })).toBeVisible();
-    await expect
-      .poll(() => sw.evaluate(() => chrome.storage.local.get(['sidePanelOnActivation', 'pageMode'])))
-      .toEqual({ pageMode: 'read' });
-    // 第 4 步（#169）：用新分頁打開網站的試翻頁，onboarding 分頁留著。測試不連外：只看分頁要打開的網址
-    // （外掛用 chrome.tabs.create 開的分頁攔不到 context.route，載入失敗時 tab.url 仍是要打開的網址）
-    await onboarding.getByRole('button', { name: '到試翻頁試試看' }).click();
-    const practiceTab = () => sw.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => (t.pendingUrl ?? t.url) === url)?.id, PRACTICE_URL);
-    await expect.poll(practiceTab).toBeDefined();
-    await sw.evaluate((id) => chrome.tabs.remove(id), (await practiceTab())!);
-    await finishOnboarding(onboarding);
-
-    // 設定完成：side panel 不再只顯示「完成設定」，啟動後直接經過 Worker 翻（同意在登入時取得，沒有資料使用說明卡）
-    const { panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-    const transcript = firstTranscript(panel);
-    await expect(transcript.getByText('早安！今天好早喔')).toBeVisible();
-    await expect(panel.getByRole('region', { name: '資料使用說明' })).toHaveCount(0);
-    expect(await sw.evaluate(() => globalThis.__translateCalls)).toBe(0);
-
-    // 自備金鑰：設定頁切換（不會登出），同一頁重新翻譯改走 offscreen
-    await openSettings(panel);
-    const settings = panel.getByRole('region', { name: '設定' });
-    await selectTranslationMode(panel, '自備金鑰');
-    // 內建翻譯的卡片收起來了：還登入著的帳號另外列出來，看得到「管理帳號與訂閱 ↗」（#213）
-    await expect(settings).toContainText(`帳號${email}`);
-    await expect(settings.getByRole('button', { name: '管理帳號與訂閱 ↗' })).toBeVisible();
-    await settings.getByLabel('Claude API key').fill('sk-ant-e2e-not-a-real-key-WXYZ');
-    await settings.getByRole('button', { name: '儲存' }).click();
-    await panel.getByRole('button', { name: '返回' }).click();
-    // 自備金鑰的同意另外問（資料流向不同）
-    await panel.getByRole('region', { name: '資料使用說明' }).getByRole('button', { name: '同意並啟用翻譯' }).click();
-    await retranslateVisible(panel, tabId);
-    await expect.poll(() => sw.evaluate(() => globalThis.__translateCalls)).toBeGreaterThan(0);
-    await expect(transcript.getByText('早安！今天好早喔')).toBeVisible();
+    beforeActivate: (panel) => signInOnPanel(panel, context, email),
   });
+  // 同意在登入時取得，沒有資料使用說明卡
+  const transcript = firstTranscript(panel);
+  await expect(transcript.getByText('早安！今天好早喔')).toBeVisible();
+  await expect(panel.getByRole('region', { name: '資料使用說明' })).toHaveCount(0);
+  expect(await sw.evaluate(() => globalThis.__translateCalls)).toBe(0);
 
-  // unit 測不到的（#167）：onboarding 的第 3 步真的向 Worker 讀方案。設定完成後再打開「登入」是重新登入，不再經過選擇方案
-  test('已訂閱的帳號：onboarding 登入後直接顯示「已訂閱」，不出現方案選擇；設定完成後重開登入是「已登入」', async ({ context, extensionId }, testInfo) => {
-    const email = freshEmail(testInfo.workerIndex);
-    await subscribe(email);
-
-    const onboarding = await onboardingPage(context);
-    await onboarding.getByRole('button', { name: '開始設定' }).click();
-    await signInWithEmail(onboarding, email, { subscribed: true });
-    await expect(onboarding.getByText('每月可翻 3,000 頁')).toBeVisible();
-    await expect(onboarding.getByRole('button', { name: '免費開始（100 頁）' })).toHaveCount(0);
-    await onboarding.getByRole('button', { name: '下一步' }).click();
-    await expect(onboarding.getByRole('heading', { name: '設定完成，來試翻一頁吧' })).toBeVisible();
-
-    // 設定完成、在用內建翻譯時打開第 2 步（沒有漫畫分頁可以回去）：已登入就解決了，不帶去選擇方案、不顯示進度點
-    const reopened = await context.newPage();
-    await reopened.goto(`chrome-extension://${extensionId}/onboarding.html?step=signIn`);
-    await expect(reopened.getByRole('heading', { name: `已登入 ${email}` })).toBeVisible();
-    await expect(reopened.getByRole('list', { name: '步驟' })).toHaveCount(0);
-    await expect(reopened.getByRole('heading', { name: '已訂閱' })).toHaveCount(0);
-  });
+  // 自備金鑰：設定頁切換（不會登出），同一頁重新翻譯改走 offscreen
+  await openSettings(panel);
+  const settings = panel.getByRole('region', { name: '設定' });
+  await selectTranslationMode(panel, '自備金鑰');
+  // 內建翻譯的卡片收起來了：還登入著的帳號另外列出來，看得到「管理帳號與訂閱 ↗」（#213）
+  await expect(settings).toContainText(`帳號${email}`);
+  await expect(settings.getByRole('button', { name: '管理帳號與訂閱 ↗' })).toBeVisible();
+  await settings.getByLabel('Claude API key').fill('sk-ant-e2e-not-a-real-key-WXYZ');
+  await settings.getByRole('button', { name: '儲存' }).click();
+  await panel.getByRole('button', { name: '返回' }).click();
+  // 自備金鑰的同意另外問（資料流向不同）
+  await panel.getByRole('region', { name: '資料使用說明' }).getByRole('button', { name: '同意並啟用翻譯' }).click();
+  await retranslateVisible(panel, tabId);
+  await expect.poll(() => sw.evaluate(() => globalThis.__translateCalls)).toBeGreaterThan(0);
+  await expect(transcript.getByText('早安！今天好早喔')).toBeVisible();
 });
 
 /** 這個 email 的 Account 已經訂閱中（像停止新訂閱之前就付過款），回傳 Account id。登入前先做，外掛一登入就讀到訂閱中。 */
@@ -179,7 +134,7 @@ async function signInOnPanel(panel: Page, context: BrowserContext, email: string
   await openSettings(panel);
   const settings = panel.getByRole('region', { name: '設定' });
   await selectTranslationMode(panel, '內建翻譯');
-  // 設定頁的「登入」打開 onboarding 的第 2 步
+  // 設定頁的「登入」打開 onboarding 的登入畫面
   await signInFromPanel(context, () => settings.getByRole('button', { name: '登入' }).click(), email);
   await expect(settings.getByText(email)).toBeVisible();
   await panel.getByRole('button', { name: '返回' }).click();

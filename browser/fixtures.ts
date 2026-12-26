@@ -120,7 +120,7 @@ export const test = base.extend<{
   unreadableTexts: string[];
   /** FakeTranslator 在 Balloon 裡看到就回傳成新增的 Notes 條目（#37）。 */
   fakeNotes: NonNullable<TestConfig['fakeNotes']>;
-  /** 當作全新安裝：預設內建翻譯、SW 打開 onboarding（#93）。預設 false＝自備金鑰、設定已完成（#93 以前的狀態）。 */
+  /** 當作全新安裝：SW 打開 onboarding（#93）。預設 false＝設定已完成（#93 以前的狀態）。 */
   freshInstall: boolean;
   /** 換掉全站狀態面板的時間（TestConfig.statusTiming）；預設不換。 */
   statusTiming: TestConfig['statusTiming'];

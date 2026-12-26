@@ -1,5 +1,5 @@
 /**
- * 在 onboarding 頁（#93）的第 2 步用 email 驗證碼登入內建翻譯：寄送 → 從本機 Worker 假的寄信實作取出驗證碼 → 登入。
+ * 在 onboarding 頁（#93）用 email 驗證碼登入內建翻譯的現有帳號：寄送 → 從本機 Worker 假的寄信實作取出驗證碼 → 登入。
  * browser test 與 smoke 共用；每個測試傳不同的 email，Worker 的狀態不會互相影響。
  */
 import type { BrowserContext, Page } from '@playwright/test';
@@ -35,13 +35,6 @@ async function enterCode(onboarding: Page, email: string): Promise<void> {
   await verify.getByRole('button', { name: '登入' }).click();
 }
 
-/** onboarding＝停在「同意並登入」的 onboarding 頁；登入後到第 3 步，未訂閱是「選擇方案」，已訂閱（subscribed）是「已訂閱」（#167）。 */
-export async function signInWithEmail(onboarding: Page, email: string, { subscribed = false } = {}): Promise<void> {
-  await enterCode(onboarding, email);
-  if (subscribed) await expect(onboarding.getByRole('heading', { name: '已訂閱' })).toBeVisible();
-  else await expect(onboarding.getByText(`已登入 ${email}`)).toBeVisible();
-}
-
 /** onboarding 分頁（SW 安裝時打開，或 side panel 的「登入」「完成設定」打開）；open＝打開它的動作，還沒打開時等它出現。 */
 export async function onboardingPage(context: BrowserContext, open?: () => Promise<void>): Promise<Page> {
   const isOnboarding = (page: Page) => page.url().includes('/onboarding.html');
@@ -69,12 +62,11 @@ async function clickAndClose(page: Page, name: string): Promise<void> {
   await closed;
 }
 
-/** 按 onboarding 第 4 步的「完成」，等分頁關掉。 */
+/** 按 onboarding 第 3 步的「完成」，等分頁關掉。 */
 export const finishOnboarding = (onboarding: Page): Promise<void> => clickAndClose(onboarding, '完成');
 
 /**
- * side panel 按「登入」（open）→ onboarding 第 2 步登入。設定早就完成、在用內建翻譯（重新登入）：登入完直接「回到漫畫」，
- * 不走選擇方案與試翻頁，按了關掉分頁。帳號一開始就有免費額度。
+ * side panel 按「登入」（open）→ onboarding 的登入畫面。登入完直接「回到漫畫」，按了關掉分頁。帳號一開始就有免費額度。
  */
 export async function signInFromPanel(context: BrowserContext, open: () => Promise<void>, email: string): Promise<void> {
   const onboarding = await onboardingPage(context, open);

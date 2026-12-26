@@ -38,6 +38,8 @@ const STATIC_FILES: [string, string][] = [
   // 全新安裝時打開的全頁 onboarding（#93）：跟 side panel 共用 tokens.css、components.css
   ['src/onboarding/onboarding.html', 'onboarding.html'],
   ['src/onboarding/onboarding.css', 'onboarding.css'],
+  // onboarding 第 3 步的圖：網站試翻頁的同一張（practice-spread/）
+  ['practice-spread/practice-spread.webp', 'practice-spread.webp'],
   // 設定頁（#326，options_ui）：帳號與訂閱（#213）是它的子畫面 #account
   ['src/settings/settings.html', 'settings.html'],
   ['src/settings/settings.css', 'settings.css'],

@@ -5,7 +5,7 @@
  */
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import { FREE_PAGES, pageCount, type BillingPeriod, type Quota } from '../shared/hosted-api.ts';
+import { pageCount, type BillingPeriod, type Quota } from '../shared/hosted-api.ts';
 import type { LineRef, ModelStatus, PageView, StripStatus } from '../shared/messages.ts';
 import { megabytes } from '../shared/model-download.ts';
 import type { PageMode } from '../shared/page-mode.ts';
@@ -267,37 +267,28 @@ function DataConsentCard({ mode, card, onAccept }: { mode: TranslationMode; card
 
 /**
  * 逐字稿上方的設定提示（view.ts 的 setupNotices 決定顯示哪一個）。「尚未登入」的版面與文案照 #91 畫面定案、
- * 內建翻譯提示照 #93：「登入」「改用內建翻譯」打開 onboarding 的第 2 步，「使用自備金鑰」打開設定頁。
+ * 「登入」與「設定 API Key」打開 onboarding 的那一步，「使用自備金鑰」打開設定頁。
  */
 function SetupNoticeCallout({
   notice,
   onSignIn,
   onUseOwnKey,
-  onDismissHostedHint,
+  onSetUpKey,
 }: {
   notice: SetupNotice;
   onSignIn: () => void;
   onUseOwnKey: () => void;
-  onDismissHostedHint: () => void;
+  onSetUpKey: () => void;
 }) {
   if (notice === 'noKey')
-    return <Callout tone="warn">尚未設定 API key：只顯示原文與讀音（kuromoji 推測），未翻譯。請按右上角的 ⚙ 打開設定，輸入 key。</Callout>;
-  if (notice === 'hostedHint')
     return (
-      <Callout class="naru-callout--stack" role="group" aria-label="內建翻譯提示">
-        <p>現在也可以改用內建翻譯：用 email 登入就能翻，不用自備 API key。新帳號有 {FREE_PAGES} 頁免費額度。</p>
+      <Callout tone="warn" class="naru-callout--stack" role="group" aria-label="尚未設定 API key">
+        <p>
+          <strong>尚未設定 API key</strong>：只顯示原文與讀音（kuromoji 推測），未翻譯。
+        </p>
         <div class="naru-row">
-          {/* 按任何一個都算關掉，不再出現 */}
-          <Button
-            onClick={() => {
-              onDismissHostedHint();
-              onSignIn();
-            }}
-          >
-            改用內建翻譯
-          </Button>
-          <Button variant="ghost" onClick={onDismissHostedHint}>
-            不用了
+          <Button variant="primary" onClick={onSetUpKey}>
+            設定 API Key
           </Button>
         </div>
       </Callout>
@@ -672,16 +663,14 @@ export interface SidePanelProps {
   onAcceptConsent: () => void;
   /** 「尚未登入」與額度用完的「使用自備金鑰」：切到自備金鑰（設定頁同時打開）。 */
   onUseOwnKey: () => void;
-  /** 「登入」「改用內建翻譯」：外掛打開 onboarding 的第 2 步（同意並登入）。 */
+  /** 「登入」：外掛打開 onboarding 的登入畫面。 */
   onSignIn: () => void;
   /** onboarding 做完了沒（#93）；false＝只顯示「完成設定」。沒給＝完成（網站上）。 */
   setupComplete?: boolean;
   /** 「完成設定」：打開 onboarding，回到停下來的那一步。 */
   onFinishSetup?: () => void;
-  /** 從舊版更新、仍用自備金鑰：顯示一次「現在也可以改用內建翻譯」。 */
-  hostedHint?: boolean;
-  /** 內建翻譯提示的任何一個按鈕：記下已經關掉。 */
-  onDismissHostedHint?: () => void;
+  /** 「設定 API Key」：打開 onboarding 的那一步（ui/key-setup.tsx）；網站上的展示沒有。 */
+  onSetUpKey?: () => void;
   /** 內建翻譯的剩餘額度（Worker 的 GET /v1/account）；undefined＝還在讀、沒登入或自備金鑰。 */
   quota?: Quota;
   /** 這個分頁正在讀 Strip（條漫，#282）時，它到目前計了幾句、幾頁；不是 Strip 時 undefined。 */
@@ -840,7 +829,7 @@ export function SidePanel(props: SidePanelProps) {
   );
   const done = pages.filter((p) => p.transcript.state === 'done');
   const untranslated = hasUntranslated(pages);
-  const setup = setupNotices({ access, consent, untranslated, hostedHint: props.hostedHint });
+  const setup = setupNotices({ access, consent, untranslated });
   const useOwnKey = () => {
     props.onUseOwnKey();
     setPage('settings');
@@ -865,9 +854,8 @@ export function SidePanel(props: SidePanelProps) {
         return setup.consentCard && <DataConsentCard mode={access.mode} card={setup.consentCard} onAccept={props.onAcceptConsent} />;
       case 'signedOut':
       case 'noKey':
-      case 'hostedHint':
         return (
-          <SetupNoticeCallout notice={notice} onSignIn={props.onSignIn} onUseOwnKey={useOwnKey} onDismissHostedHint={() => props.onDismissHostedHint?.()} />
+          <SetupNoticeCallout notice={notice} onSignIn={props.onSignIn} onUseOwnKey={useOwnKey} onSetUpKey={() => props.onSetUpKey?.()} />
         );
       case 'quotaExhausted':
         return quota.exhausted && <QuotaExhaustedCallout exhausted={quota.exhausted} onViewPlans={props.onViewPlans} onUseOwnKey={useOwnKey} />;

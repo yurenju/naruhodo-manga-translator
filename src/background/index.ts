@@ -31,7 +31,7 @@ import type {
 import { acceptSuggestion, deleteEntry, editEntry, ignoreSuggestion, pendingSuggestions, restoreExcluded, type SeriesNotes, type TranslatorVersion } from '../shared/series-notes.ts';
 import { createHostedAccountClient } from '../shared/hosted-account-client.ts';
 import { accountUrl, blockedPageUrl } from '../shared/account-page.ts';
-import { onboardingUrl, saveInstallState, saveOnboarding } from '../shared/onboarding.ts';
+import { loadKeySkipped, onboardingUrl, saveOnboarding } from '../shared/onboarding.ts';
 import { hostedBlockedStep } from '../shared/onboarding-step.ts';
 import type { ActionBadge, StatusAction } from '../shared/page-status.ts';
 import { quotaIndicator } from '../shared/quota-indicator.ts';
@@ -87,6 +87,8 @@ declare global {
   var __translateInputs: TranslateInput[] | undefined;
   /** e2e build 才有：每次送給 FakeTranslator 整理 Notes（②）的內容。 */
   var __notesInputs: NotesInput[] | undefined;
+  /** e2e build 才有：FakeTranslator 的「測試連線」要回的錯誤訊息；沒設就是連線成功。 */
+  var __connectionError: string | undefined;
   /** e2e build 才有：記下過幾個 Page「帶覆蓋層的樣子」（scan.ts），給測試等它做完。 */
   var __overlaidRecords: number | undefined;
   /** e2e build 才有：等同點了圖示右鍵選單的那一項（Playwright 點不到 Chrome 原生的選單，#326）。 */
@@ -365,7 +367,7 @@ async function handleInstalled(reason: `${chrome.runtime.OnInstalledReason}`): P
   const plan = installPlan({ reason, hasKey, migrated });
   trace('installed', { reason, hasKey, migrated, plan });
   if (!plan) return;
-  await Promise.all([saveTranslationMode(plan.translationMode), saveInstallState(plan)]);
+  await Promise.all([saveTranslationMode(plan.translationMode), saveOnboarding(plan.onboarding)]);
   if (plan.openOnboarding) await chrome.tabs.create({ url: onboardingUrl() });
 }
 
@@ -373,13 +375,13 @@ if (!__E2E__) detach(installed.then(handleInstalled), '處理安裝與更新');
 
 /**
  * debug build 的 test:provision（#369，scripts/debug-provision.ts）：用跟讀者在 onboarding 選自備金鑰一樣的 save 函式，
- * 一次寫好翻譯模式、目前版本的同意、onboarding 完成（不顯示內建翻譯提示）與 key。
+ * 一次寫好翻譯模式、目前版本的同意、onboarding 完成與 key。
  */
 async function provisionOwnKey(apiKey: string): Promise<void> {
   await Promise.all([
     saveTranslationMode('ownKey'),
     grantDataConsent('ownKey'),
-    saveInstallState({ onboarding: 'done', hostedHint: false }),
+    saveOnboarding('done'),
     apiKeys.set(apiKey),
   ]);
   trace('provisioned', { translationMode: 'ownKey' });
@@ -735,14 +737,18 @@ async function refreshActionTitle(tabId: number): Promise<void> {
 
 /**
  * 點圖示的當下卡在哪（#185）：沒登入是「同意並登入」，還登入著但沒同意是補同意，額度 0 是帳號頁（#213），
- * 自備金鑰沒同意或沒有 key 是「使用自備金鑰」。
+ * 自備金鑰沒同意或沒有 key 是「設定 API Key」（選過先不設定的不算卡住）。
  * 讀不到額度（離線、Worker 出錯）就當作沒卡住，翻譯時再說。
  */
 async function blockedStep(): Promise<BlockedStep | undefined> {
   if (__E2E__ && fakeTranslator && !requireApiKey) return undefined;
   const mode = await loadTranslationMode();
   const consented = await hasDataConsent(mode);
-  if (mode === 'ownKey') return consented && (await apiKeys.has()) ? undefined : 'ownKey';
+  if (mode === 'ownKey') {
+    if (await apiKeys.has()) return consented ? undefined : 'ownKey';
+    // 選了「先不設定，只看原文和讀音」的讀者：每次點圖示都打開設定會很煩，側邊欄與全站狀態還是有入口
+    return (await loadKeySkipped()) ? undefined : 'ownKey';
+  }
   const token = await hostedSessionToken();
   const step = hostedBlockedStep({ signedIn: token !== undefined, consented });
   if (step || !token) return step;
@@ -1172,6 +1178,11 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       );
       return true;
     case 'panel:testConnection':
+      if (__E2E__ && fakeTranslator) {
+        const message = globalThis.__connectionError;
+        sendResponse((message ? { ok: false, error: toFailure(new Error(message)) } : { ok: true, model: 'fake' }) satisfies TestConnectionResponse);
+        return false;
+      }
       detach(
         ensureOffscreenDocument()
           .then(() => chrome.runtime.sendMessage<Message, TestConnectionResponse>({ type: 'offscreen:testConnection' }))

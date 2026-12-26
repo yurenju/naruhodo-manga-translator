@@ -33,10 +33,12 @@ html, body { margin: 0; background: var(--naru-surface-2); }
 .ob-h1 { margin: 0 0 var(--naru-space-2); font-size: 28px; line-height: 1.3; }
 .ob-h2, .ob .sign-in h3 { margin: 0 0 var(--naru-space-2); font-size: 22px; line-height: 1.3; }
 .ob-lead { margin: 0 0 var(--naru-space-4); font-size: 17px; color: var(--naru-ink-2); }
-.ob-price { margin: 0 0 var(--naru-space-4); padding: var(--naru-space-3) var(--naru-space-4); border-radius: var(--naru-radius-md); background: var(--naru-accent-weak); }
+.ob-explain { margin: 0 0 var(--naru-space-4); padding: var(--naru-space-3) var(--naru-space-4); border-radius: var(--naru-radius-md); background: var(--naru-accent-weak); }
+.ob-explain p { margin: 0; }
+.ob-card > .naru-callout { margin-bottom: var(--naru-space-4); }
 .ob .ob-big { min-height: 40px; padding: 0 var(--naru-space-5); font-size: var(--naru-text-body); }
 
-/* 表單：SignIn（第 2 步）與自備金鑰 */
+/* 表單：SignIn 與設定 API Key */
 .ob form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--naru-space-2); margin: var(--naru-space-3) 0; }
 .ob form label { display: flex; flex: 1 1 240px; flex-direction: column; gap: var(--naru-space-1); font-size: var(--naru-text-small); color: var(--naru-ink-2); }
 .ob input {
@@ -46,21 +48,22 @@ html, body { margin: 0; background: var(--naru-surface-2); }
 .ob input:focus-visible { outline: 2px solid var(--naru-accent); outline-offset: 1px; }
 .ob .sign-in__code { letter-spacing: 0.4em; font-family: var(--naru-font-mono); }
 
-/* 第 3 步：單選清單（免費、年繳、季繳）＋一顆跟著選項變文字的主按鈕（spec #254 設計稿 C 版） */
-.ob-choices { display: flex; flex-direction: column; gap: var(--naru-space-2); margin: var(--naru-space-3) 0 0; padding: 0; border: 0; }
-.ob-choices__legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ob-choice {
-  display: flex; align-items: flex-start; gap: var(--naru-space-3); padding: var(--naru-space-3) var(--naru-space-4);
-  border: 1px solid var(--naru-line); border-radius: var(--naru-radius-md); background: var(--naru-surface); cursor: pointer;
+/* 設定 API Key（ui/key-setup.tsx）：三列步驟，右邊是打開 Console 的連結 */
+.ob .key-setup__steps { display: flex; flex-direction: column; gap: var(--naru-space-3); margin: var(--naru-space-4) 0; padding: 0; list-style: none; }
+.ob .key-setup__steps li { display: flex; align-items: flex-start; gap: var(--naru-space-3); margin: 0; }
+.key-setup__n {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border-radius: var(--naru-radius-pill); background: var(--naru-accent-weak); color: var(--naru-accent); font-size: var(--naru-text-caption); font-weight: 700;
 }
-.ob-choice--on { border-color: var(--naru-accent); box-shadow: 0 0 0 1px var(--naru-accent); }
-.ob-choice input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--naru-accent); }
-.ob-choice__text { display: flex; flex-direction: column; min-width: 0; color: var(--naru-ink-2); }
-.ob-choice__text strong { font-size: 16px; color: var(--naru-ink); }
-.ob-choice__text .naru-badge { margin-left: var(--naru-space-1); }
-.ob-choice-action { display: flex; flex-direction: column; align-items: flex-start; gap: var(--naru-space-2); margin-top: var(--naru-space-4); }
-.ob-choice-action p { margin: 0; }
-/* 第 4 步的「看漫畫／學日文」（#185）：整張卡片是按鈕 */
+.key-setup__text { flex: 1 1 auto; min-width: 0; }
+.key-setup__text p { margin: 0; color: var(--naru-ink-2); font-size: var(--naru-text-small); }
+.key-setup__text p.hint { margin-top: var(--naru-space-1); }
+.ob .key-setup__steps .naru-btn { flex: none; color: var(--naru-ink); }
+.key-setup__data { margin-top: var(--naru-space-4); padding: var(--naru-space-3) var(--naru-space-4); border-radius: var(--naru-radius-md); background: var(--naru-surface-2); font-size: var(--naru-text-small); }
+.key-setup__data .hint { margin: 0; }
+
+/* 第 3 步的試翻頁漫畫 */
+.ob-practice { display: block; width: 100%; height: auto; border: 1px solid var(--naru-line); border-radius: var(--naru-radius-sm); box-sizing: border-box; }
 
 /* 第 1 步「開始設定」上方的模型下載說明（#169） */
 .ob-notice { margin: 0 0 var(--naru-space-4); font-size: var(--naru-text-small); color: var(--naru-ink-2); }
@@ -76,4 +79,4 @@ html, body { margin: 0; background: var(--naru-surface-2); }
 @keyframes ob-spin { to { transform: rotate(360deg); } }
 
 .ob-back { margin: var(--naru-space-3) 0 0; }
-.ob-foot { margin: var(--naru-space-3) 0 0; font-size: var(--naru-text-caption); color: var(--naru-ink-3); }
+

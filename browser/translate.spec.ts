@@ -71,8 +71,10 @@ test('設定 API key、同意資料使用後，已啟動的分頁直接翻譯：
   const transcript = firstTranscript(panel);
   await expect(transcript.getByRole('listitem').first()).toBeVisible();
   await expect(transcript.getByText('未翻譯').first()).toBeVisible();
-  await expect(panel.getByText('尚未設定 API key')).toBeVisible();
-  // 第一次打開就先說明資料會送到 Anthropic（Web Store 的 prominent disclosure）
+  const noKey = panel.getByRole('group', { name: '尚未設定 API key' });
+  await expect(noKey.getByRole('button', { name: '設定 API Key' })).toBeVisible();
+  // 說明資料會送到 Anthropic（Web Store 的 prominent disclosure）的卡收在「還有 N 則提示」裡
+  await panel.getByRole('button', { name: /^還有 \d 則提示.*資料使用說明/ }).click();
   const consent = panel.getByRole('region', { name: '資料使用說明' });
   await expect(consent).toContainText('Anthropic');
   await expect(consent).toContainText('不會上傳圖片');
@@ -89,7 +91,7 @@ test('設定 API key、同意資料使用後，已啟動的分頁直接翻譯：
   await expect(settings.getByLabel('Claude API key')).toHaveCount(0);
   expect(await panel.locator('body').innerText()).not.toContain(FAKE_KEY);
   await panel.getByRole('button', { name: '返回' }).click();
-  await expect(panel.getByText('尚未設定 API key')).toHaveCount(0);
+  await expect(noKey).toHaveCount(0);
 
   // 有 key 但還沒同意：送不出去，所以沒有「翻譯此頁」，由資料使用說明卡帶路
   await expect(transcript.getByText('未翻譯').first()).toBeVisible();

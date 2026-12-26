@@ -1,6 +1,6 @@
 /**
  * 兩種翻譯模式的資料流向說明（#93）：讀者按「同意並寄送驗證碼」「同意並儲存」「同意並啟用翻譯」時同意的就是這些文字。
- * 內建翻譯：onboarding 第 2 步與設定的登入（SignIn）；自備金鑰：onboarding 的「使用自備金鑰」與 side panel 的資料使用說明卡。
+ * 內建翻譯：onboarding 的登入（SignIn）；自備金鑰：設定 API Key 的步驟（key-setup.tsx）與 side panel 的資料使用說明卡。
  * 內容要跟 PRIVACY.md 一致，兩邊一起改。是不是 Material Change（要重新同意）照 ADR 0015 判斷：是的話把
  * shared/data-consent-version.ts 裡那個模式的 DATA_CONSENT_VERSION 加一、CONSENT_CHANGES 改寫成這次改了什麼（跟那個模式無關的升版寫 undefined）；
  * 不是的話（界線內的新數字、新設定、改寫文字）不升版，文字仍要涵蓋新的欄位。
