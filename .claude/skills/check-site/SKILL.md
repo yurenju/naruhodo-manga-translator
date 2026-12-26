@@ -98,13 +98,13 @@ disable-model-invocation: true
 
 每個根本原因各走一次以下流程：
 
-1. 用 Skill tool 呼叫 `tdd`。回歸測試放在能重現問題的最低一層，規定見 [docs/agents/testing.md](../../../docs/agents/testing.md) 的「Regression tests for bugs found on a real site」：規則類的問題寫 unit test，數值從 trace 原樣複製；只有接線或時序類的問題才寫 browser test。現有的 mock 版面都重現不了時，才新增一個 mock 版面，並照規定重錄 OCR、跑 `npm run e2e`。
+1. 原因不明時，先用 Skill tool 呼叫 `find-cause`。修正時照 `build-ticket` 的「測試先行」：先寫會失敗的回歸測試，再修。這裡的 trace 和 report 就是需求來源，不用先開 issue，也不用認領。回歸測試放在能重現問題的最低一層，規定見 [docs/agents/testing.md](../../../docs/agents/testing.md) 的「Regression tests for bugs found on a real site」：規則類的問題寫 unit test，數值從 trace 原樣複製；只有接線或時序類的問題才寫 browser test。現有的 mock 版面都重現不了時，才新增一個 mock 版面，並照規定重錄 OCR、跑 `npm run e2e`。
 2. 照「通用修法」修，跑 unit test 和 `npm run lint`。
 3. 在 Terminal 面板跑 `npm run debug:reload`，重新整理分頁再 `debug:activate`，重跑這個項目，以及它下游的項目。
 4. 一個根本原因一個 commit，commit message 用版面性質描述問題。
 5. 新的版面詞寫進 `GLOSSARY.md`，跟第一個用到它的修正放在同一個 commit。
 
-找不到通用修法的項目，開一個 issue（`gh issue create --label needs-triage`，見 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md)）。issue 只描述版面，內容寫現象、試過的候選方案和各自為什麼不行，以及本機證據的路徑。卡住的地方如果是找 Page、翻頁偵測或 Page key，加一句「可能需要 ADR 0003 的網站 adapter」。
+找不到通用修法的項目，開一個 issue（標 `needs-triage`，指令見 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md)）。issue 只描述版面，內容寫現象、試過的候選方案和各自為什麼不行，以及本機證據的路徑。卡住的地方如果是找 Page、翻頁偵測或 Page key，加一句「可能需要 ADR 0003 的網站 adapter」。
 
 完成條件：每個不通過的項目，要嘛有一個 commit 而且重跑通過，要嘛有一個 issue。
 
@@ -118,6 +118,6 @@ disable-model-invocation: true
 
 ### 7. PR 與清冊
 
-1. 有 commit 的話，用 `/pr` 開 PR，然後跑 `npm run ci:browser`，CI 綠燈才算完成。PR 說明要寫：每個 commit 對應的版面性質和回歸測試、開出的 issue、「未重驗」的網站（用版面詞稱呼）。只在本機重試才通過的 browser test 也要寫進去。
+1. 有 commit 的話，照 `build-ticket` 的「Review」和「開 PR」兩節做，然後跑 `npm run ci:browser`，CI 綠燈才算完成。PR 說明要寫：每個 commit 對應的版面性質和回歸測試、開出的 issue、「未重驗」的網站（用版面詞稱呼）。只在本機重試才通過的 browser test 也要寫進去。
 2. 更新 `sites.md` 裡這個網站那一列。
 3. 回報使用者：每部作品的通過／不通過數、PR 和 issue 的連結、report 的路徑、用掉的 Translated Pages。

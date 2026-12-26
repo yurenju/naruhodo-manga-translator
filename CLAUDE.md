@@ -1,22 +1,17 @@
 # CLAUDE.md
 
-## Agent skills
+## Agent workflow
 
-### Issue tracker
-
-Issues live in GitHub Issues for `yurenju/naruhodo-manga-translator` (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Uses the five default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+- **Issues**: GitHub Issues. How to open, read and claim one: `docs/agents/issue-tracker.md`. Claim an issue before working on it.
+- **Labels**: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`; meanings in `docs/agents/issue-tracker.md`.
+- **Terms and decisions**: use the words in `GLOSSARY.md`; decisions that are hard to reverse are in `docs/adr/`. See `docs/agents/domain.md`.
+- **Checks**: `npm test` and `npm run lint` after every change; before pushing, also `npm run typecheck` and `npm run site:build`. Browser tests and e2e: see Testing below.
+- **Branches and PRs**: one issue, one branch, one PR; a whole spec is one PR. The user merges.
+- **Language**: issues, PRs, commit messages, code comments and ADRs in Traditional Chinese; `CLAUDE.md`, `docs/agents/` and `GLOSSARY.md` in English.
 
 ## Testing
 
-Unit tests and `npm run lint` (Oxlint, type-aware; ADR 0017) on every change. Browser tests run on CI: `npm run ci:browser` pushes the branch, runs CI's `browser` job and prints any failure with its `error-context.md`; done means that job is green. Run browser tests locally (`npm run test:browser -- browser/<feature>.spec.ts`) only while writing or changing that browser test, or to reproduce a CI failure; a test that passed only on the local retry goes in the PR description (ADR 0016). Ticket sessions of implement-spec follow the same rule. e2e (real OCR) only before an integration branch's PR or when `src/offscreen/` changes, not in each implement-spec ticket session. Where a new test goes and how FakeEngine replays the models: `docs/agents/testing.md`.
+Unit tests and `npm run lint` (Oxlint, type-aware; ADR 0017) on every change. Browser tests run on CI: `npm run ci:browser` pushes the branch, runs CI's `browser` job and prints any failure with its `error-context.md`; done means that job is green. Run browser tests locally (`npm run test:browser -- browser/<feature>.spec.ts`) only while writing or changing that browser test, or to reproduce a CI failure; a test that passed only on the local retry goes in the PR description (ADR 0016). Tickets of build-spec follow the same rule. e2e (real OCR) only before an integration branch's PR or when `src/offscreen/` changes, not for each build-spec ticket. Where a new test goes and how FakeEngine replays the models: `docs/agents/testing.md`.
 
 ## Real-site debugging
 
