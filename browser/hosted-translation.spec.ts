@@ -16,9 +16,9 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { BrowserContext, Page } from '@playwright/test';
 import { DEV_FREE_PAGES_PATH, FREE_PAGES, PADDLE_WEBHOOK_PATH } from '../src/shared/hosted-api.ts';
-import { activateOnMockSite, expect, openSettings, retranslateVisible, selectTranslationMode, test } from './fixtures.ts';
+import { activateOnMockSite, expect, openSettings, retranslateVisible, test } from './fixtures.ts';
 import { VERTICAL_VIEW_HEIGHT } from './mock-site/vertical-scroll.ts';
-import { ensureAccount, signInOnPanel } from './sign-in.ts';
+import { ensureAccount, onboardingPage, signInOnPanel } from './sign-in.ts';
 import { WORKER_URL } from './worker.ts';
 
 test.use({ viewport: null, fakeTranslator: true, requireApiKey: true });
@@ -46,15 +46,16 @@ test('內建翻譯的現有帳號：登入後經過本機 Worker 翻完一頁；
   // 自備金鑰：設定頁切換（不會登出），同一頁重新翻譯改走 offscreen
   await openSettings(panel);
   const settings = panel.getByRole('region', { name: '設定' });
-  await selectTranslationMode(panel, '自備金鑰');
+  // 還沒有 key：先打開「改用自備 API Key」，設定好才換過去
+  const setup = await onboardingPage(context, () => settings.getByRole('radio', { name: '自備金鑰' }).click());
+  await expect(settings.getByRole('radio', { name: '內建翻譯' })).toBeChecked();
+  await setup.getByLabel('Claude API Key').fill('sk-ant-e2e-not-a-real-key-WXYZ');
+  await setup.getByRole('button', { name: '同意並儲存' }).click();
+  await expect(settings.getByRole('radio', { name: '自備金鑰' })).toBeChecked();
   // 內建翻譯的卡片收起來了：還登入著的帳號另外列出來，看得到「管理帳號與訂閱 ↗」（#213）
   await expect(settings).toContainText(`帳號${email}`);
   await expect(settings.getByRole('button', { name: '管理帳號與訂閱 ↗' })).toBeVisible();
-  await settings.getByLabel('Claude API key').fill('sk-ant-e2e-not-a-real-key-WXYZ');
-  await settings.getByRole('button', { name: '儲存' }).click();
   await panel.getByRole('button', { name: '返回' }).click();
-  // 自備金鑰的同意另外問（資料流向不同）
-  await panel.getByRole('region', { name: '資料使用說明' }).getByRole('button', { name: '同意並啟用翻譯' }).click();
   await retranslateVisible(panel, tabId);
   await expect.poll(() => sw.evaluate(() => globalThis.__translateCalls)).toBeGreaterThan(0);
   await expect(transcript.getByText('早安！今天好早喔')).toBeVisible();
@@ -202,7 +203,6 @@ test('申請退款：訂閱並扣款後，帳號頁按「申請退款」並確�
 });
 
 // unit 測不到的：Worker 的 502 經過 hosted-account-client 回到帳號頁，畫面真的出現錯誤、沒有打開新分頁（#156）。
-// 
 test('管理訂閱：設定頁的「管理帳號與訂閱 ↗」打開帳號頁；Paddle 拒絕建立 customer portal 時，帳號頁顯示付款服務暫時無法使用，不打開新分頁', async ({
   context,
   sw,

@@ -26,5 +26,6 @@ it('提醒的「一天」照當地時間換日', () => {
 // 法律文件是手寫的 Markdown，引用不到常數：改了停止日期卻忘了改文件時，在這裡發現
 it.each(['TERMS.md', 'PRIVACY.md'])('%s 寫的停止日期跟常數一致', (doc) => {
   const text = readFileSync(new URL(`../../${doc}`, import.meta.url), 'utf8');
-  expect(text).toContain(HOSTED_LAST_DAY_TEXT_EN);
+  const dates = new Set(text.match(/\b[A-Z][a-z]+ \d{1,2}, \d{4}\b/g));
+  expect([...dates]).toEqual([HOSTED_LAST_DAY_TEXT_EN]);
 });

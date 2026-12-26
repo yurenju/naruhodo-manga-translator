@@ -1,7 +1,8 @@
 /**
  * 內建翻譯即將停止的提醒（#412）：狀態面板一天最多一次，所有分頁一起算。存最後提醒的那一天在 chrome.storage.local。
  */
-import { reminderDay } from '../shared/hosted-stop.ts';
+import { isHostedStopped, reminderDay } from '../shared/hosted-stop.ts';
+import type { TranslationMode } from '../shared/translation-mode.ts';
 
 const KEY = 'hostedStopReminder';
 
@@ -14,6 +15,9 @@ const chromeStore: ReminderStore = {
   get: async () => (await chrome.storage.local.get(KEY))[KEY],
   set: (day) => chrome.storage.local.set({ [KEY]: day }),
 };
+
+/** 要不要提醒：只給還在用內建翻譯的讀者；停止之後狀態面板直接說已停止。 */
+export const remindsHostedStop = (mode: TranslationMode, now: number): boolean => mode === 'hosted' && !isHostedStopped(now);
 
 /** 兩個分頁同時問：排隊，只有第一個拿到。 */
 let last: Promise<unknown> = Promise.resolve();

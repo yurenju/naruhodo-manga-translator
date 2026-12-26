@@ -336,7 +336,6 @@ function PanelFooter({ footer, onTranslate }: { footer: FooterView; onTranslate:
     <footer aria-label="狀態列">
       {model && <ModelProgress model={model} />}
       {quota && (
-        // 免費額度用完：primary「查看方案」跟那行同一行，但放在 status 外面，狀態只念剩餘頁數
         <div class="status-row">
           <QuotaLine line={quota} />
         </div>
@@ -753,7 +752,8 @@ export function SidePanel(props: SidePanelProps) {
   const view = sidePanelView(pages, access.mode);
 
   const close = () => setPage(undefined);
-  const screen = sidePanelScreen({ setupComplete: props.setupComplete ?? true, page: !running && onSeriesPage ? undefined : page });
+  // 內建翻譯的讀者停在舊的 onboarding 也直接進主畫面：停止通知裡就有「設定 API Key」（#412）
+  const screen = sidePanelScreen({ setupComplete: access.mode === 'hosted' || (props.setupComplete ?? true), page: !running && onSeriesPage ? undefined : page });
   if (screen === 'finishSetup') return <FinishSetup logoSrc={props.logoSrc} onFinishSetup={props.onFinishSetup} />;
   if (screen !== 'transcript') {
     const back = () => setPage(parentPage(screen));
@@ -785,7 +785,7 @@ export function SidePanel(props: SidePanelProps) {
   );
   const done = pages.filter((p) => p.transcript.state === 'done');
   const untranslated = hasUntranslated(pages);
-  const setup = setupNotices({ access, consent, untranslated });
+  const setup = setupNotices({ access, consent, untranslated: untranslated || !running });
   const setUpKey = () => props.onSetUpKey?.();
   const quota = quotaView(access, props.quota);
   const strip = stripView(access, props.strip);
@@ -793,7 +793,7 @@ export function SidePanel(props: SidePanelProps) {
   const notices = panelNotices({
     modelError: running && modelStatus.state === 'error',
     consent: setup.consentCard !== undefined,
-    setup: running ? setup.notice : undefined,
+    setup: setup.notice,
     quotaExhausted: running && quota.exhausted !== undefined,
     seriesAsk: series?.ask !== undefined,
     subscribed: props.subscribedNotice !== undefined,

@@ -6,7 +6,7 @@ export type SettingsCategory = 'translation' | 'display' | 'data';
 
 /** sub：左側導覽每一項底下的副標；intro：設定頁標題下面的一行說明（側邊欄沒有）。 */
 export const SETTINGS_CATEGORIES: readonly { id: SettingsCategory; label: string; sub: string; intro: string }[] = [
-  { id: 'translation', label: '翻譯與帳號', sub: '翻譯方式、帳號、方案與額度', intro: '誰幫你翻、用誰的額度。內建翻譯要登入帳號；自備金鑰不用。' },
+  { id: 'translation', label: '翻譯與帳號', sub: '翻譯方式與 API Key', intro: '翻譯要用 Claude API Key，在這裡設定、測試或更換。' },
   { id: 'display', label: '閱讀與顯示', sub: '閱讀／學習、羅馬拼音、側邊欄', intro: '漫畫頁面、tooltip 與側邊欄要長什麼樣子。' },
   { id: 'data', label: '資料與回饋', sub: '匯出匯入、回報問題', intro: '搬家、備份，或告訴我們哪裡翻得不好。' },
 ];

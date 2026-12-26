@@ -15,7 +15,18 @@ export function accountRequest(search: string): { from?: number } {
 /** 帳號與訂閱的路徑（相對外掛根目錄）：query 在 hash 前面，設定頁用 location.search 讀 from。 */
 export const accountPath = (from?: number): string => `settings.html${accountQuery(from)}#account`;
 
-/** 外掛自己的帳號與訂閱。from＝來源的漫畫分頁；右鍵選單、設定的「管理帳號與訂閱」沒有。 */
-export function accountUrl(from?: number): string {
-  return chrome.runtime.getURL(accountPath(from));
+/** 外掛自己的帳號與訂閱。 */
+export function accountUrl(): string {
+  return chrome.runtime.getURL(accountPath());
+}
+
+/** true＝圖示的右鍵選單不放「帳號與訂閱」：停止接受新帳號之後才安裝的讀者（#410）。更新來的讀者可能有帳號，照舊。 */
+const MENU_HIDDEN_KEY = 'accountMenuHidden';
+
+export async function loadAccountMenuHidden(): Promise<boolean> {
+  return (await chrome.storage.local.get(MENU_HIDDEN_KEY))[MENU_HIDDEN_KEY] === true;
+}
+
+export function hideAccountMenu(): Promise<void> {
+  return chrome.storage.local.set({ [MENU_HIDDEN_KEY]: true });
 }

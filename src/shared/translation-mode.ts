@@ -2,7 +2,7 @@
  * 翻譯模式（spec #86）：全域設定，Hosted Translation（送到 Naruhodo 的 Worker）或 Own API Key（讀者自己的 key 直接打 Anthropic）。
  * 由讀者明確選，不會自動切換。存在 chrome.storage.local；SW 每次排 LLM 工作前讀，side panel 的設定區讀寫。
  *
- * 安裝或更新時 SW 寫入（background/install.ts）：全新安裝是 Hosted Translation、從舊版更新而且有 key 的是 Own API Key。
+ * 安裝或更新時 SW 寫入（background/install.ts）：一律是 Own API Key；已經選過的不動，所以更新前用 Hosted Translation 的還是 Hosted Translation。
  * 還沒有值＝#93 以前裝的、還沒處理過更新（e2e build 不處理安裝事件，也是這樣）：當作 Own API Key，跟舊版一樣。
  */
 import { watchLocal } from './watch-local.ts';

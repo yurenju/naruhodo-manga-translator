@@ -30,9 +30,9 @@ import type {
 } from '../shared/messages.ts';
 import { acceptSuggestion, deleteEntry, editEntry, ignoreSuggestion, pendingSuggestions, restoreExcluded, type SeriesNotes, type TranslatorVersion } from '../shared/series-notes.ts';
 import { createHostedAccountClient } from '../shared/hosted-account-client.ts';
-import { accountUrl } from '../shared/account-page.ts';
+import { accountUrl, hideAccountMenu, loadAccountMenuHidden } from '../shared/account-page.ts';
 import { hostedNow, hostedStoppedNow } from '../shared/hosted-clock.ts';
-import { claimHostedStopReminder } from './hosted-stop-reminder.ts';
+import { claimHostedStopReminder, remindsHostedStop } from './hosted-stop-reminder.ts';
 import { loadKeySkipped, onboardingUrl, saveOnboarding } from '../shared/onboarding.ts';
 import { hostedProblem } from '../shared/onboarding-step.ts';
 import type { ActionBadge, StatusAction } from '../shared/page-status.ts';
@@ -97,6 +97,8 @@ declare global {
   var __clickActionMenu: ((info: { menuItemId: string; checked?: boolean }) => void) | undefined;
   /** e2e build 才有：右鍵選單每個可勾選項目最後一次設成的勾選狀態（contextMenus 沒有讀取的 API）。 */
   var __actionMenuChecked: Record<string, boolean> | undefined;
+  /** e2e：圖示右鍵選單現在有哪些項目。 */
+  var __actionMenuTitles: string[] | undefined;
 }
 
 const trace = createTrace('sw');
@@ -370,7 +372,8 @@ async function handleInstalled(reason: `${chrome.runtime.OnInstalledReason}`): P
   const plan = installPlan({ reason, hasKey, migrated });
   trace('installed', { reason, hasKey, migrated, plan });
   if (!plan) return;
-  await Promise.all([saveTranslationMode(plan.translationMode), saveOnboarding(plan.onboarding)]);
+  await Promise.all([saveTranslationMode(plan.translationMode), saveOnboarding(plan.onboarding), ...(plan.accountMenu ? [] : [hideAccountMenu()])]);
+  createMenus();
   if (plan.openOnboarding) await chrome.tabs.create({ url: onboardingUrl() });
 }
 
@@ -461,7 +464,7 @@ const pageStatus = createPageStatusSync({
   },
   // 自備金鑰沒有頁數可計；沒登入時還翻不了
   stripBilled: async () => (await loadTranslationMode()) === 'hosted' && !hostedStoppedNow() && (await hostedSessionToken()) !== undefined,
-  claimReminder: async () => (await loadTranslationMode()) === 'hosted' && !hostedStoppedNow() && claimHostedStopReminder(hostedNow()),
+  claimReminder: async () => remindsHostedStop(await loadTranslationMode(), hostedNow()) && claimHostedStopReminder(hostedNow()),
   usesOwnKey: async () => (await loadTranslationMode()) === 'ownKey',
   setStrip(tabId, strip) {
     if (strip) stripTabs.add(tabId);
@@ -874,17 +877,25 @@ watchDisplaySettings(({ romaji }) => {
   syncMenuChecks();
 });
 
-const createMenus = () =>
-  chrome.contextMenus.removeAll(() => {
-    // 「帳號與訂閱」不管有沒有登入、用哪一種翻譯方式都在：帳號的事都到這一頁（#213）
-    for (const item of actionMenuItems(quotaIndicator(undefined).menuTitle, menuState)) {
-      chrome.contextMenus.create(item, () => chrome.runtime.lastError);
-      recordMenuCheck(String(item.id), item.checked);
-    }
-    menusCreated = true;
-    // 快用完時改成「帳號與訂閱・剩 N 頁」（#237）；hover 提示也在這時第一次設定
-    refreshQuotaIndicator();
-  });
+async function buildMenus(): Promise<void> {
+  // 「帳號與訂閱」不管有沒有登入、用哪一種翻譯方式都在（#213），以前的帳號才有地方登入、取消訂閱；全新安裝的讀者沒有帳號，不放（#410）
+  const accountTitle = (await loadAccountMenuHidden()) ? undefined : quotaIndicator(undefined).menuTitle;
+  await chrome.contextMenus.removeAll();
+  for (const item of actionMenuItems(accountTitle, menuState)) {
+    chrome.contextMenus.create(item, () => chrome.runtime.lastError);
+    recordMenuCheck(String(item.id), item.checked);
+  }
+  if (__E2E__) globalThis.__actionMenuTitles = actionMenuItems(accountTitle, menuState).flatMap(({ title }) => title ?? []);
+  menusCreated = true;
+  // 快用完時改成「帳號與訂閱・剩 N 頁」（#237）；hover 提示也在這時第一次設定
+  refreshQuotaIndicator();
+}
+
+/** 排隊建：剛安裝時會緊接著建第二次（拿掉「帳號與訂閱」），兩次交錯會留下前一次的項目。 */
+let menusBuilt: Promise<void> = Promise.resolve();
+function createMenus(): void {
+  menusBuilt = menusBuilt.then(buildMenus).catch((e: unknown) => console.error('建立圖示的右鍵選單失敗', e));
+}
 createMenus();
 
 /** 點了選單的一項：改設定都寫進 chrome.storage，已啟動的分頁、側邊欄、設定頁與選單的勾選都從那裡跟著變。 */
@@ -932,7 +943,7 @@ const paymentReturn = createPaymentReturn({
     accessChanged();
     // onboarding 分頁可能已經關了：付款完成就算設定完成，跟 onboarding 頁自己寫的一樣
     if (from === 'onboarding') detach(saveTranslationMode('hosted').then(() => saveOnboarding('done')), '付款完成就算 onboarding 設定完成');
-    // 帳號頁自己顯示「訂閱完成」；讀者回到漫畫時 side panel 也說一次（side panel 的「查看方案」打開的就是帳號頁）
+    // 帳號頁自己顯示「訂閱完成」；讀者回到漫畫時 side panel 也說一次
     else detach(showSubscribedNotice(billingPeriod), '讀者回到漫畫時說一次訂閱完成');
   },
   now: () => Date.now(),
@@ -1038,6 +1049,8 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       return false;
     }
     case 'session:changed':
+    // 存了、刪了或換了 key（同意與翻譯模式可能都沒變）
+    case 'apiKey:changed':
       accessChanged();
       return false;
     // 頁面發現額度變了（例如已經訂閱過）：side panel 自己會收到，SW 更新圖示的剩餘頁數（#237）

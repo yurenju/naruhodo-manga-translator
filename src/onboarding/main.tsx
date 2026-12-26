@@ -274,10 +274,10 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
     return result;
   }
 
-  /** 先不設定：只看原文和讀音。沒有帳號的讀者改成自備金鑰（更新前裝好、還沒登入過的是內建翻譯），才不會再請他登入。 */
+  /** 先不設定：只看原文和讀音。更新前裝好的可能是內建翻譯，也改成自備金鑰：沒登入的不再請他登入，登入過的不會繼續翻譯。 */
   async function skipKey() {
     await saveKeySkipped(true);
-    if (!session) await saveTranslationMode('ownKey');
+    await saveTranslationMode('ownKey');
     await complete();
     setStep('skipped');
   }

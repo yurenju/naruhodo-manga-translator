@@ -5,7 +5,7 @@
  */
 import { indexedDbApiKeyStore, type ApiKeyStore } from './api-key-store.ts';
 import { grantDataConsent } from './data-consent.ts';
-import { detach } from './errors.ts';
+import { detach, toFailure } from './errors.ts';
 import type { Message, TestConnectionResponse } from './messages.ts';
 import { saveKeySkipped } from './onboarding.ts';
 import { saveTranslationMode } from './translation-mode.ts';
@@ -24,7 +24,8 @@ export async function setUpOwnKey(draft: string, deps: OwnKeySetupDeps): Promise
   const key = draft.trim();
   const previous = await deps.keys.get();
   if (key) await deps.keys.set(key);
-  const connection = await deps.testConnection();
+  // SW 剛好重新啟動時 sendMessage 會 reject：一樣當作連線失敗，才會放回原本的 key 並說明原因
+  const connection = await deps.testConnection().catch((e: unknown): TestConnectionResponse => ({ ok: false, error: toFailure(e) }));
   if (connection.ok) {
     await deps.activate();
     return { ok: true };
@@ -51,10 +52,10 @@ export const ownKeySetupDeps: OwnKeySetupDeps = {
   keys: indexedDbApiKeyStore(),
   testConnection: () => send<TestConnectionResponse>({ type: 'panel:testConnection' }),
   async activate() {
-    // 同意與模式寫進 chrome.storage 時，SW 就接著翻已啟動分頁裡還沒翻的頁；模式最後寫
+    // 模式最後寫；key 換了由下面的 apiKey:changed 通知，SW 接著翻已啟動分頁裡還沒翻的頁
     await saveKeySkipped(false);
     await grantDataConsent('ownKey');
     await saveTranslationMode('ownKey');
-    detach(send({ type: 'apiKey:changed' }), '通知其他頁面 API key 改了');
+    detach(send({ type: 'apiKey:changed' }), '通知 SW 與其他頁面 API key 改了');
   },
 };

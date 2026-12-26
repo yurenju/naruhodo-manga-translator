@@ -51,6 +51,15 @@ describe('「同意並儲存」', () => {
     expect(world).toMatchObject({ stored: 'sk-ant-old', activated: 0 });
   });
 
+  it('測試連線本身出錯（SW 剛好重新啟動）：也放回原本的 key 並回傳原因', async () => {
+    const { world, deps } = setup('sk-ant-old', connected);
+
+    const result = await setUpOwnKey('sk-ant-new', { ...deps, testConnection: () => Promise.reject(new Error('message channel closed')) });
+
+    expect(result).toEqual({ ok: false, problem: expect.stringContaining('message channel closed') });
+    expect(world).toMatchObject({ stored: 'sk-ant-old', activated: 0 });
+  });
+
   it('沒貼新的 key：確認使用以前存著的那一組', async () => {
     const { world, deps } = setup('sk-ant-old', connected);
 

@@ -11,6 +11,8 @@ export interface InstallPlan {
   onboarding: OnboardingProgress;
   /** 自動用新分頁打開 onboarding。 */
   openOnboarding: boolean;
+  /** 圖示右鍵選單有沒有「帳號與訂閱」：全新安裝的讀者沒有帳號，不放。 */
+  accountMenu: boolean;
 }
 
 export function installPlan({
@@ -24,8 +26,8 @@ export function installPlan({
   /** chrome.storage 裡已經有翻譯模式。 */
   migrated: boolean;
 }): InstallPlan | undefined {
-  if (reason === 'install') return { translationMode: 'ownKey', onboarding: 'intro', openOnboarding: true };
+  if (reason === 'install') return { translationMode: 'ownKey', onboarding: 'intro', openOnboarding: true, accountMenu: false };
   if (reason !== 'update' || migrated) return undefined;
   // 舊版沒設定過 key 的讀者本來就不能翻：side panel 請他完成設定；更新是背景發生的，不主動開分頁
-  return { translationMode: 'ownKey', onboarding: hasKey ? 'done' : 'intro', openOnboarding: false };
+  return { translationMode: 'ownKey', onboarding: hasKey ? 'done' : 'intro', openOnboarding: false, accountMenu: true };
 }

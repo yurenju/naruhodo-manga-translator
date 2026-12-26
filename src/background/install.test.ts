@@ -7,6 +7,7 @@ describe('安裝與更新時的翻譯模式與 onboarding', () => {
       translationMode: 'ownKey',
       onboarding: 'intro',
       openOnboarding: true,
+      accountMenu: false,
     });
   });
 
@@ -15,6 +16,7 @@ describe('安裝與更新時的翻譯模式與 onboarding', () => {
       translationMode: 'ownKey',
       onboarding: 'done',
       openOnboarding: false,
+      accountMenu: true,
     });
   });
 
@@ -23,6 +25,7 @@ describe('安裝與更新時的翻譯模式與 onboarding', () => {
       translationMode: 'ownKey',
       onboarding: 'intro',
       openOnboarding: false,
+      accountMenu: true,
     });
   });
 

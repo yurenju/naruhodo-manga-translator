@@ -140,7 +140,7 @@ export function setupNotices({
 }: {
   access: TranslationAccess;
   consent: ConsentState | undefined;
-  /** 有沒翻譯的頁（自備金鑰的提示只在這時出現）。 */
+  /** 有沒翻譯的頁，或還沒啟動（沒有 key 的提示只在這兩種時候出現）。 */
   untranslated: boolean;
 }): { consentCard: ConsentCard; notice: SetupNotice } {
   if (consent === undefined) return { consentCard: undefined, notice: undefined };

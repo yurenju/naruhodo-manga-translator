@@ -106,7 +106,7 @@ An offscreen document crops the captured screenshots with canvas and runs the bu
 **storage**
 
 ```text
-Stores small settings in chrome.storage.local: the translation mode (Hosted Translation or the user's own API key), the Page Mode preference (single page or two-page spread), progress through the setup pages, the day the notice about the end of Hosted Translation was last shown on a page, and, for each translation mode, whether the user has accepted the in-product data disclosure (with the disclosure version). No personal data is stored in chrome.storage.
+Stores small settings in chrome.storage.local: the translation mode (Hosted Translation or the user's own API key), the Page Mode preference (single page or two-page spread), progress through the setup pages, whether the user chose to skip the API key, whether the account menu item is hidden (new installs), the day the notice about the end of Hosted Translation was last shown on a page, and, for each translation mode, whether the user has accepted the in-product data disclosure (with the disclosure version). No personal data is stored in chrome.storage.
 ```
 
 **unlimitedStorage**

@@ -56,7 +56,8 @@ function App() {
   const stopped = useHostedStopped();
   const quota = useHostedQuota(stopped ? null : session);
   if (onboarding === undefined || mode === undefined || session === undefined) return null;
-  if (onboarding !== 'done')
+  // 內建翻譯的讀者停在舊的 onboarding 也直接看設定，跟側邊欄一樣（#412）
+  if (onboarding !== 'done' && mode !== 'hosted')
     return (
       <div class="st-finish">
         <FinishSetup logoSrc={LOGO} onFinishSetup={() => openOnboarding()} />

@@ -18,13 +18,13 @@ Naruhodo translates Japanese manga shown in your browser into Traditional Chines
 
 ## 2. Who can use Naruhodo
 
-You must be at least 13 years old to use Naruhodo. To buy a subscription, you must be old enough to enter into a binding contract where you live, or have a parent or guardian's permission.
+You must be at least 13 years old to use Naruhodo. To have a subscription, you must be old enough to enter into a binding contract where you live, or have a parent or guardian's permission.
 
 ## 3. Your account
 
 - You sign in with an email address you control. Keep access to it: anyone who can read your email can sign in to your account.
 - An account is for one person. Do not share it or sell access to it.
-- You can delete your account at any time in the extension (Settings → Delete account).
+- You can delete your account at any time in the extension (right-click the Naruhodo icon on the toolbar, choose 帳號與訂閱, then Delete account).
 
 ## 4. Free pages
 
@@ -37,7 +37,7 @@ Accounts created before we stopped accepting new ones got a one-time allowance o
 - **Billing.** There is one subscription, billed in advance either quarterly (every 3 months) or yearly, as you chose when you subscribed. Both include the same monthly page limit. The subscription renews automatically at the end of each billing period until you cancel or the service ends. Prices are in US dollars and include any applicable tax: the price shown before you pay is the amount charged.
 - **Monthly page limit.** A subscription includes a number of translated pages per month (currently 3,000). The month starts on the day your subscription started and resets on the same day each month, or on the last day of a month that has no such day. Unused pages do not carry over. While you are subscribed, your remaining free pages are kept and not used; they become available again after the subscription ends.
 - **What counts as a page.** A page counts when it is translated successfully. Viewing a page that was already translated, and failed translations, do not count. Asking for a page to be translated again counts as a new translation.
-- **Cancelling.** You can cancel at any time (Settings → Manage subscription). The subscription stays usable until the end of the quarter or year you paid for and then ends.
+- **Cancelling.** You can cancel at any time (right-click the Naruhodo icon on the toolbar, choose 帳號與訂閱, then Manage subscription). The subscription stays usable until the end of the quarter or year you paid for and then ends.
 - **Failed payments.** If a renewal payment fails, Paddle retries it for a period; you can keep using the subscription during that time. If payment cannot be collected, the subscription ends.
 - **Price and limit changes.** We may change the price or the monthly page limit. A price change applies from your next renewal, and we will tell you before it takes effect. If a change does not suit you, you can cancel your subscription.
 - **Refunds.** See the [Refund Policy](/refund).

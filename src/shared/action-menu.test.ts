@@ -17,6 +17,10 @@ describe('圖示的右鍵選單（#326）', () => {
     expect(items.filter((item) => item.type !== 'separator').length).toBeLessThanOrEqual(6);
   });
 
+  it('全新安裝的讀者沒有帳號：不放「帳號與訂閱」', () => {
+    expect(actionMenuItems(undefined, { pageMode: 'read', romaji: true }).map((item) => item.title)).toEqual(['閱讀', '學習', '讀音加上羅馬拼音']);
+  });
+
   it('設定在別處改了：勾選跟著目前的 Page Mode 與 Romaji', () => {
     const items = actionMenuItems('帳號與訂閱', { pageMode: 'read', romaji: false });
     const id = (title: string) => items.find((item) => item.title === title)!.id;

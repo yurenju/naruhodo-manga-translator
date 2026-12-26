@@ -101,6 +101,7 @@ export function RadioCard({
   title,
   description,
   checked,
+  disabled,
   onSelect,
   children,
 }: {
@@ -109,6 +110,7 @@ export function RadioCard({
   title: string;
   description: string;
   checked: boolean;
+  disabled?: boolean;
   onSelect: () => void;
   /** 選中時展開的內容。 */
   children?: ComponentChildren;
@@ -117,7 +119,7 @@ export function RadioCard({
   return (
     <div class={cx('naru-radio-card', checked && 'naru-radio-card--on')}>
       <label class="naru-radio-card__head">
-        <input type="radio" name={name} checked={checked} aria-labelledby={`${id}-t`} aria-describedby={`${id}-d`} onChange={onSelect} />
+        <input type="radio" name={name} checked={checked} disabled={disabled} aria-labelledby={`${id}-t`} aria-describedby={`${id}-d`} onChange={onSelect} />
         <span class="naru-radio-card__text">
           <strong id={`${id}-t`}>{title}</strong>
           <span id={`${id}-d`} class="naru-radio-card__desc">

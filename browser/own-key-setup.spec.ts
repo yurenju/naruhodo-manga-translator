@@ -50,6 +50,14 @@ test('全新安裝：三步都不提帳號與價格；key 不能用時留在原�
   await sw.evaluate((id) => chrome.tabs.remove(id), (await practiceTab())!);
   await finishOnboarding(onboarding);
 
+  // 右鍵選單與設定頁也沒有帳號、訂閱的入口
+  await expect.poll(() => sw.evaluate(() => globalThis.__actionMenuTitles)).toEqual(['閱讀', '學習', '讀音加上羅馬拼音']);
+  const settings = await context.newPage();
+  await settings.goto(`chrome-extension://${extensionId}/settings.html`);
+  await expect(settings.getByRole('radio', { name: '自備金鑰' })).toBeChecked();
+  await expect(settings.locator('body')).not.toContainText(/註冊|登入|免費|額度|訂閱|方案|付款/);
+  await settings.close();
+
   // 設定完成：不用再同意一次，啟動後直接翻
   const { panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
   await expect(transcriptOf(panel).getByText('早安！今天好早喔')).toBeVisible();

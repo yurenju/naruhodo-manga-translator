@@ -16,6 +16,7 @@ import { DEFAULT_DISPLAY_SETTINGS, saveDisplaySettings, watchDisplaySettings, ty
 import type { Quota } from '../shared/hosted-api.ts';
 import type { HostedSession } from '../shared/hosted-session.ts';
 import type { ImportResponse, Message, TestConnectionResponse } from '../shared/messages.ts';
+import { onboardingUrl } from '../shared/onboarding.ts';
 import { DEFAULT_PAGE_MODE, savePageMode, watchPageMode, type PageMode } from '../shared/page-mode.ts';
 import { DEFAULT_SIDE_PANEL_ON_ACTIVATION, saveSidePanelOnActivation, watchSidePanelOnActivation } from '../shared/side-panel-setting.ts';
 import { saveTranslationMode, type TranslationMode } from '../shared/translation-mode.ts';
@@ -278,11 +279,20 @@ export interface TranslationSettingsProps {
 /** 翻譯與帳號：翻譯方式是明確的二選一（不會自動切換；切到自備金鑰不會登出）。 */
 function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAccount }: TranslationSettingsProps & { place: SettingsPlace }) {
   const stopped = useHostedStopped();
+  const [redraw, setRedraw] = useState(0);
+  /** 還沒有 key 就換過去會什麼都翻不了，停止通知也跟著不見：先打開「改用自備 API Key」，設定好才換。 */
+  async function chooseOwnKey() {
+    if (mode === 'hosted' && !(await apiKeys.has())) {
+      // 模式沒變，瀏覽器卻已經把這張卡選起來：整組重畫，選回內建翻譯
+      setRedraw((n) => n + 1);
+      await chrome.tabs.create({ url: onboardingUrl('ownKey') });
+    } else await saveTranslationMode('ownKey');
+  }
   const account = <HostedAccount place={place} session={session} quota={quota} onSignIn={onSignIn} onOpenAccount={onOpenAccount} />;
   return (
     <>
       <Sub place={place}>翻譯方式</Sub>
-      <div role="radiogroup" aria-label="翻譯方式" class="mode-cards">
+      <div key={redraw} role="radiogroup" aria-label="翻譯方式" class="mode-cards">
         {/* 只給現有的讀者（#410）：用自己的 key、也沒有登入的看不到內建翻譯；要管理舊帳號的從右鍵選單的「帳號與訂閱」登入 */}
         {(mode === 'hosted' || session) && (
           <RadioCard
@@ -290,6 +300,7 @@ function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAcco
             title="內建翻譯"
             description={stopped ? '已停止，僅支援自備 API Key' : `用 email 帳號，Naruhodo 代為翻譯。${HOSTED_LAST_DAY_TEXT}停止`}
             checked={mode === 'hosted'}
+            disabled={stopped && mode !== 'hosted'}
             onSelect={() => detach(saveTranslationMode('hosted'), '切換到內建翻譯')}
           >
             {account}
@@ -300,7 +311,7 @@ function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAcco
           title="自備金鑰"
           description="用你自己的 Claude API key 翻譯，需要先在 Anthropic 儲值"
           checked={mode === 'ownKey'}
-          onSelect={() => detach(saveTranslationMode('ownKey'), '切換到自備金鑰')}
+          onSelect={() => detach(chooseOwnKey(), '切換到自備金鑰')}
         >
           <OwnKey />
         </RadioCard>
@@ -385,7 +396,7 @@ function DataSettings({ place }: { place: SettingsPlace }) {
         </a>
       </div>
       <p class="hint">
-        帳號或付款的問題請寄 <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>，不要貼在公開的討論區。
+        不適合公開的問題請寄 <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>，不要貼在公開的討論區。
       </p>
     </>
   );
