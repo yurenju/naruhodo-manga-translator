@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { value } from '../testing/result.ts';
 import type { NotesInput, TranslateInput } from '../shared/translator.ts';
-import { CLAUDE_MODEL, costUsd, createClaudeTranslator, type ClaudeDeps } from './claude-translator.ts';
+import { CLAUDE_MODEL, ClaudeHttpError, costUsd, createClaudeTranslator, type ClaudeDeps } from './claude-translator.ts';
 
 const input: TranslateInput = {
   seriesNotes: [
@@ -100,7 +100,7 @@ describe('Claude 翻譯：request', () => {
     expect(body).not.toHaveProperty('stream');
   });
 
-  it('給了 endpoint（debug build 經 API gateway）：送到那個網址，多帶它的 header，其他 header 照舊', async () => {
+  it('給了 endpoint（本地工具經 AI Gateway，ADR 0020）：送到那個網址、帶它的 header，不送 x-api-key（key 由 gateway 保管），就算手上有 key', async () => {
     const endpoint = { url: 'https://gateway.example/v1/acct/gw/anthropic/v1/messages', headers: { 'cf-aig-authorization': 'Bearer gw-token' } };
     const { translator, calls } = setup([ok], { endpoint });
 
@@ -109,7 +109,6 @@ describe('Claude 翻譯：request', () => {
     expect(calls[0]!.url).toBe('https://gateway.example/v1/acct/gw/anthropic/v1/messages');
     expect(calls[0]!.init.headers).toEqual({
       'content-type': 'application/json',
-      'x-api-key': 'sk-ant-test-1234',
       'anthropic-version': '2026-10-21',
       'anthropic-dangerous-direct-browser-access': 'true',
       'cf-aig-authorization': 'Bearer gw-token',
@@ -442,6 +441,42 @@ describe('Claude 翻譯：錯誤與重試', () => {
     expect(error.message).toBe('Claude API 401：invalid x-api-key');
     expect(error.message).not.toContain('sk-ant-test-1234');
     expect(deps.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  describe('經 AI Gateway 失敗時，看得出是 gateway 的問題', () => {
+    const endpoint = { url: 'https://gateway.example/anthropic/v1/messages', headers: { 'cf-aig-authorization': 'Bearer gw-token' } };
+    const failure = async (next: () => Response) => {
+      const { translator } = setup([next, next, next, next], { endpoint });
+      return translator.testConnection().then(
+        () => new Error('should have failed'),
+        (e: unknown) => e as Error,
+      );
+    };
+
+    it('401：gateway 自己的錯誤格式（error 是陣列）也讀得到訊息，並說要檢查 token 與存的 key', async () => {
+      const error = await failure(() => response({ success: false, error: [{ code: 2009, message: 'Unauthorized' }], name: 'AiGatewayError' }, { status: 401 }));
+
+      expect(error).toBeInstanceOf(ClaudeHttpError);
+      expect(error).toMatchObject({ status: 401 });
+      expect(error.message).toMatch(/^Claude API 401（經 AI Gateway）：Unauthorized/);
+      expect(error.message).toContain('gateway token');
+      expect(error.message).toContain('Anthropic key');
+      expect(error.message).not.toContain('gw-token');
+    });
+
+    it('429：重試後還是失敗，說可能是花費上限', async () => {
+      const error = await failure(() => response({ success: false, error: [{ code: 1, message: 'Too many requests' }] }, { status: 429 }));
+
+      expect(error).toMatchObject({ status: 429 });
+      expect(error.message).toContain('經 AI Gateway');
+      expect(error.message).toContain('花費上限');
+    });
+
+    it('其他錯誤只標明經過 gateway', async () => {
+      const error = await failure(() => response({ type: 'error', error: { type: 'not_found_error', message: 'model: x' } }, { status: 404 }));
+
+      expect(error.message).toBe('Claude API 404（經 AI Gateway）：model: x');
+    });
   });
 
   it('把 AbortSignal 交給 fetch', async () => {

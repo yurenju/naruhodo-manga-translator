@@ -2,7 +2,7 @@
  * debug Chrome 的「開瀏覽器」與「自動設定外掛」（#369）：有畫面（Windows 一般 Chrome）與 headless（沒有畫面的 Linux）共用。
  * 只讀標準環境變數，不知道自己跑在哪裡。怎麼在沒有畫面的 Linux 上用：docs/agents/headless-debug-chrome.md。
  *
- * key 與 AI Gateway 的環境變數由 scripts/debug-chrome.ts 處理（src/testing/test-api-key.ts，ADR 0019）。
+ * AI Gateway 的環境變數由 scripts/debug-chrome.ts 處理（src/testing/test-api-key.ts，ADR 0019）。
  */
 import { spawn } from 'node:child_process';
 import { posix, win32 } from 'node:path';

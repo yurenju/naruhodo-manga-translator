@@ -460,7 +460,8 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 /**
  * API key 只在這裡讀出來；正式版只送到 api.anthropic.com（spec 第 5 節）。
- * debug 與 e2e build 改送到 build 時給的 endpoint：本地開發與測試一律經 AI Gateway（ADR 0019）。
+ * debug 與 e2e build 改送到 build 時給的 endpoint：本地開發與測試一律經 AI Gateway（ADR 0019），
+ * key 由 gateway 保管，存在外掛裡的那把（佔位值）不會送出去（ADR 0020）。
  */
 async function claude() {
   const apiKey = await apiKeys.get();

@@ -1,12 +1,12 @@
 /**
- * 用 1Password CLI 提供開發用的 Claude key 跑一個指令（#175）：
+ * 用 1Password CLI 提供開發用的 AI Gateway token 跑一個指令（#175）：
  *   node scripts/with-op.ts <指令…>   →   op run --env-file ~/.config/naruhodo/op.env -- <指令…>
  *
- * op run 開始時向 1Password 要一次 key 與 AI Gateway token（跳一次授權，開發者因此知道 key 被用了），放進環境變數
- * NARUHODO_ANTHROPIC_KEY、NARUHODO_AIG_TOKEN 交給整棵子行程，指令結束就沒了；值不寫進任何檔案。
- * op.env 在 repo 外，放指向 1Password 的參照（不是值本身）與 gateway 網址（本地的 Claude 呼叫一律經 gateway，ADR 0019），
- * 開發者自己建立；只找這一個路徑。
- * 不分作業系統：三個值都已經在環境裡（Docker Sandbox：sbx custom secret 的佔位值，核准在 host 上，docs/agents/sbx-setup.md）
+ * op run 開始時向 1Password 要一次 token（跳一次授權，開發者因此知道有人在用 Claude），放進環境變數
+ * NARUHODO_AIG_TOKEN 交給整棵子行程，指令結束就沒了；值不寫進任何檔案。
+ * op.env 在 repo 外，放指向 1Password 的參照（不是值本身）與 gateway 網址（本地的 Claude 呼叫一律經 gateway，ADR 0019；
+ * Anthropic key 存在 gateway，ADR 0020），開發者自己建立；只找這一個路徑。
+ * 不分作業系統：兩個值都已經在環境裡（Docker Sandbox、雲端環境：佔位值，docs/agents/sbx-setup.md、cloud-setup.md）
  * 就不經 op，直接跑指令；少任何一個才走 op run。
  */
 import { spawn } from 'node:child_process';
@@ -14,24 +14,21 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { GATEWAY_TOKEN_ENV, GATEWAY_URL_ENV, localClaudeMissing, TEST_API_KEY_ENV } from '../src/testing/test-api-key.ts';
+import { GATEWAY_TOKEN_ENV, GATEWAY_URL_ENV, gatewayProblem } from '../src/testing/test-api-key.ts';
 import { parseEnvFile } from './env-file.ts';
 
 export const OP_ENV_FILE = join(homedir(), '.config', 'naruhodo', 'op.env');
 
-const FORMAT = `請建立 ${OP_ENV_FILE}，內容是 1Password 裡測試用 Claude key 與 AI Gateway token 的參照（不是值本身），以及 gateway 的網址（ADR 0019）：
-  ${TEST_API_KEY_ENV}=op://<vault>/<item>/<field>
+const FORMAT = `請建立 ${OP_ENV_FILE}，內容是 1Password 裡 AI Gateway token 的參照（不是值本身），以及 gateway 的網址（ADR 0019）：
   ${GATEWAY_TOKEN_ENV}=op://<vault>/<item>/<field>
   ${GATEWAY_URL_ENV}=https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/anthropic
-或者三個都直接放在環境變數裡（Docker Sandbox 的做法，docs/agents/sbx-setup.md）。`;
+或者兩個都直接放在環境變數裡（Docker Sandbox 與雲端環境的做法，docs/agents/sbx-setup.md、docs/agents/cloud-setup.md）。`;
 
 /** op.env 的內容（undefined＝檔案不存在）能不能用；不能用時回傳給開發者看的說明。 */
 export function opEnvProblem(text: string | undefined): string | undefined {
   if (text === undefined) return `找不到 ${OP_ENV_FILE}。\n${FORMAT}`;
   const env = parseEnvFile(text);
-  for (const name of [TEST_API_KEY_ENV, GATEWAY_TOKEN_ENV]) {
-    if (!env[name]?.startsWith('op://')) return `${OP_ENV_FILE} 裡沒有 ${name} 的 op:// 參照。\n${FORMAT}`;
-  }
+  if (!env[GATEWAY_TOKEN_ENV]?.startsWith('op://')) return `${OP_ENV_FILE} 裡沒有 ${GATEWAY_TOKEN_ENV} 的 op:// 參照。\n${FORMAT}`;
   if (!env[GATEWAY_URL_ENV]?.startsWith('https://')) return `${OP_ENV_FILE} 裡沒有 ${GATEWAY_URL_ENV}（https:// 網址）。\n${FORMAT}`;
   return undefined;
 }
@@ -62,7 +59,7 @@ export function readyOrRerunUnderOp(missing: string | undefined, command: string
   return false;
 }
 
-/** 不經 op 直接跑 command（key 已經在環境變數裡）；結束時用子行程的 exit code 結束。 */
+/** 不經 op 直接跑 command（值已經在環境變數裡）；結束時用子行程的 exit code 結束。 */
 function runDirect(command: string[]): void {
   const child = spawn(command[0]!, command.slice(1), { stdio: 'inherit', shell: process.platform === 'win32' });
   child.on('error', (error) => {
@@ -78,7 +75,7 @@ function main(command: string[]): void {
     process.exit(2);
   }
   try {
-    if (readyOrRerunUnderOp(localClaudeMissing(process.env), command)) runDirect(command);
+    if (readyOrRerunUnderOp(gatewayProblem(process.env), command)) runDirect(command);
   } catch (error) {
     console.error((error as Error).message);
     process.exit(1);

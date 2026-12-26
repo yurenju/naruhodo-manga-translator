@@ -35,6 +35,10 @@ describe('worker/wrangler.jsonc', () => {
     }
   });
 
+  it('env.dev 不要求 CLAUDE_API_KEY：Anthropic key 由 gateway 保管（ADR 0020）', () => {
+    expect(rawConfig.env?.dev?.secrets?.required ?? []).not.toContain('CLAUDE_API_KEY');
+  });
+
   it('每個 env 的 D1 與頻率限制 bindings 都一樣', () => {
     for (const env of Object.values(rawConfig.env ?? {}) as (typeof rawConfig)[]) {
       expect(names(env.d1_databases)).toEqual(names(rawConfig.d1_databases));

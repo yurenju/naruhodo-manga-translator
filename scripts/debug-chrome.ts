@@ -9,7 +9,7 @@
  *
  * --headless（沒有畫面的 Linux，docs/agents/headless-debug-chrome.md）：Playwright Chromium、headless 專用 profile、自己載入外掛，
  * 重新載入後用 test:provision 寫好自備金鑰的設定，不需要任何人點。--fresh：用每次清空的 profile，一樣自動設定。
- * 自動設定的 key 從 NARUHODO_ANTHROPIC_KEY 來；沒有就用 1Password（scripts/with-op.ts）。
+ * 翻譯經 AI Gateway，Anthropic key 由 gateway 保管（ADR 0020），外掛裡只填佔位值；gateway 設定不在環境裡就用 1Password（scripts/with-op.ts）。
  *
  * 錄到的東西寫在 DEBUG_DIR/<session>/：trace.jsonl 一行一筆（src/shared/debug-trace.ts 的記錄，加上外掛各 context 的
  * console 警告／錯誤與未捕捉的例外），圖片（截圖、縮圖、偵測疊圖）在 images/。真實網站的頁面只為了除錯暫存，不要 commit。
@@ -24,7 +24,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { parseTrace } from '../src/shared/debug-trace.ts';
 import { detach } from '../src/shared/errors.ts';
-import { anthropicEndpoint, gatewayProblem, localClaudeMissing, readTestApiKey } from '../src/testing/test-api-key.ts';
+import { anthropicEndpoint, gatewayProblem, KEY_HELD_BY_GATEWAY } from '../src/testing/test-api-key.ts';
 import { build } from './build.ts';
 import { connectCdp, EXTENSION_NAME, extensionId, isListening, type Cdp } from './debug-cdp.ts';
 import { browserPlan, dataDir, launchBrowser, provision, reloadExtension } from './debug-provision.ts';
@@ -186,12 +186,8 @@ async function main(): Promise<void> {
     profile: option('--profile'),
     loadExtension: process.argv.includes('--load-extension') || undefined,
   });
-  // 先確定拿得到 key 與 gateway 設定再 build、開瀏覽器：沒有 key 的 headless profile 只會辨識、不翻譯
-  const needKey = plan.provision && !reload;
-  // 不分作業系統：值都在環境裡就直接用，不然在 op run 底下重跑（ADR 0019）
-  const missing = needKey ? localClaudeMissing(process.env) : gatewayProblem(process.env);
-  if (!readyOrRerunUnderOp(missing, [process.execPath, ...process.argv.slice(1)])) return;
-  const apiKey = needKey ? readTestApiKey() : undefined;
+  // 先確定拿得到 gateway 設定再 build、開瀏覽器。不分作業系統：值都在環境裡就直接用，不然在 op run 底下重跑（ADR 0019）
+  if (!readyOrRerunUnderOp(gatewayProblem(process.env), [process.execPath, ...process.argv.slice(1)])) return;
 
   const endpoint = anthropicEndpoint(process.env);
   await build({ e2e: false, debug: true, outDir: EXTENSION_DIR, anthropicEndpoint: endpoint });
@@ -215,9 +211,9 @@ async function main(): Promise<void> {
   // 頁面（side panel、offscreen）卻讀磁碟上的新檔，新舊程式混著跑（#220、#163）。只有重新載入會換掉 SW。
   const cdp = await connectCdp(port);
   const reloaded = await reloadExtension(cdp);
-  if (reloaded && apiKey !== undefined) {
+  if (reloaded && plan.provision) {
     // 先設定、再啟動：啟動時還不能翻譯的話，「猜作品名」那一步會被跳過
-    await provision(cdp, (await extensionId(cdp))!, apiKey);
+    await provision(cdp, (await extensionId(cdp))!, KEY_HELD_BY_GATEWAY);
     console.log('已自動設定外掛：自備金鑰、同意、onboarding 完成。');
   }
   cdp.close();

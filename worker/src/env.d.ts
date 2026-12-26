@@ -23,7 +23,7 @@ declare namespace Cloudflare {
     /** Resend 的 key（production 用 wrangler secret）與寄件地址（wrangler.jsonc 的 vars）。 */
     RESEND_API_KEY?: string;
     MAIL_FROM?: string;
-    /** 呼叫 Anthropic 的 key：production 用 wrangler secret，本機由 op run 放進 wrangler 的 env（npm run worker:dev，#175）。 */
+    /** 呼叫 Anthropic 的 key：production 用 wrangler secret；本機經 AI Gateway，沒有這個（ADR 0020）。 */
     CLAUDE_API_KEY?: string;
     /** 本機（env.dev）經 AI Gateway 呼叫 Claude（ADR 0019）：gateway 的 Anthropic 前綴與 token，scripts/worker-dev.ts 放進 env。production 沒有，直接打 api.anthropic.com。 */
     CLAUDE_API_BASE_URL?: string;

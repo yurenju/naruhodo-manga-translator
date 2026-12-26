@@ -132,8 +132,8 @@ npm run build
 | `npm run test:browser` | 在本機跑 browser test（mock 漫畫網站、Playwright；OCR 重播錄好的結果，不跑模型），寫新測試或重現 CI 失敗時用 |
 | `npm run e2e` | 少數主要流程跑真的 OCR 模型（改到 OCR／流水線、或開整合 PR 前才跑） |
 | `npm run debug:chrome` | 開一個載入 debug build 的 Chrome，並記錄整個流水線的 trace；之後用 `debug:summary` 讀重現的結果 |
-| `npm run worker:dev` | 本機跑內建翻譯的 Worker（經 AI Gateway 呼叫 Claude、Paddle 用 sandbox；key 從 1Password 拿，ADR 0019） |
-| `npm run smoke` | 用真的 Claude 跑翻譯的 smoke test（key 從 1Password 拿） |
+| `npm run worker:dev` | 本機跑內建翻譯的 Worker（經 AI Gateway 呼叫 Claude、Paddle 用 sandbox；gateway token 從 1Password 拿，ADR 0019、0020） |
+| `npm run smoke` | 用真的 Claude 跑翻譯的 smoke test（gateway token 從 1Password 拿） |
 | `npm run report:replay -- <Discussion 編號>` | 把回報的那一句重翻 N 次，看問題出現得多頻繁 |
 | `npm run site:dev` | 產品網站（`site/`，Astro）的開發伺服器，`http://localhost:4321`；checkout 頁需要 `site/.env.local` 的 `PUBLIC_PADDLE_CLIENT_TOKEN`、`PUBLIC_PADDLE_ENVIRONMENT`（從 Paddle sandbox 設定的 `PADDLE_CLIENT_TOKEN`、`PADDLE_ENVIRONMENT` 複製） |
 | `npm run site:build` | 產品網站的靜態檔，輸出到 `site/dist/` |

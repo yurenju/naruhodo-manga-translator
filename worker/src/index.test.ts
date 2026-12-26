@@ -2,12 +2,13 @@
  * Worker 的 HTTP API（spec #86 接縫一）：送請求給真正的 Worker，看回應。Anthropic 用 vi.spyOn(fetch) 假的。
  * 每個測試先用 email 驗證碼登入（寄信是假的實作），帶 session token 呼叫翻譯與 Notes。
  */
-import { exports } from 'cloudflare:workers';
+import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLAUDE_MODEL, notesRequest, translateRequest } from '../../src/shared/claude-request.ts';
 import { bearerHeader, CHECKOUT_PATH, HEALTH_PATH, NOTES_PATH, TRANSLATE_PATH } from '../../src/shared/hosted-api.ts';
 import type { NotesInput, TranslateInput } from '../../src/shared/translator.ts';
 import { fakeAnthropic, reply } from './test/anthropic.ts';
+import worker from './index.ts';
 import { get, post as postAs, signIn } from './test/http.ts';
 
 const input: TranslateInput = {
@@ -70,6 +71,23 @@ describe('翻譯', () => {
     expect(call!.url).toBe('https://api.anthropic.com/v1/messages');
     expect(new Headers(call!.init.headers).get('x-api-key')).toBe('sk-ant-worker-test');
     expect(call!.body).toEqual(translateRequest(input));
+  });
+
+  it('本機（env.dev 有 gateway 設定）：送到 gateway，只帶 cf-aig-authorization，不帶 x-api-key（ADR 0020）', async () => {
+    const anthropic = fakeAnthropic([ok]);
+    const request = new Request<unknown, IncomingRequestCfProperties>(`https://api.test${TRANSLATE_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...bearerHeader(token) },
+      body: JSON.stringify(input),
+    });
+
+    const response = await worker.fetch(request, { ...env, CLAUDE_API_BASE_URL: 'http://127.0.0.1:1/anthropic', CLAUDE_AIG_TOKEN: 'tok' });
+
+    expect(response.status).toBe(200);
+    expect(anthropic.calls[0]!.url).toBe('http://127.0.0.1:1/anthropic/v1/messages');
+    const headers = new Headers(anthropic.calls[0]!.init.headers);
+    expect(headers.get('cf-aig-authorization')).toBe('Bearer tok');
+    expect(headers.has('x-api-key')).toBe(false);
   });
 
   it('每一句照樣帶空的讀音：舊版外掛還讀這個欄位，讀音改由外掛自己的 kuromoji 產生（#195）', async () => {
