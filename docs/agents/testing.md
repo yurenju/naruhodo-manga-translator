@@ -34,7 +34,7 @@ npm run test:browser -- browser/page-turn.spec.ts -g "翻頁"
 
 `--` hands the files to `playwright test`; the script still builds the e2e extension and the site first.
 
-Done means the CI `browser` job is green: before reporting a PR done (or marking an integration branch's draft PR ready), check CI. A failure there in a spec you did not touch is yours to fix. implement-spec's ticket sessions follow the same rule.
+Done means the CI `browser` job is green: before reporting a PR done (or marking an integration branch's draft PR ready), check CI. A failure there in a spec you did not touch is yours to fix. build-spec's tickets follow the same rule.
 
 ## The real Claude key and the AI Gateway (smoke, local Worker, debug Chrome)
 
@@ -86,11 +86,11 @@ A bug reproduced on a real manga site ([real-site debugging](real-site-debugging
 
 ## When to run e2e
 
-- Before opening the PR of an integration branch (implement-spec: once, after all tickets are merged, not in each ticket session).
+- Before opening the PR of an integration branch (build-spec: once, after all tickets are done, not for each ticket).
 - When a change touches `src/offscreen/` (models, OCR pipeline, Spread splitting, cropping).
 - After `npm run record:ocr`.
 
-Ticket sessions and ordinary changes run unit locally and browser tests on CI (`npm run ci:browser`).
+Tickets and ordinary changes run unit locally and browser tests on CI (`npm run ci:browser`).
 
 ## FakeEngine and the recording
 
