@@ -37,7 +37,9 @@ test('從「選項」打開設定頁：左側導覽切換分類、重新整理�
   // 已經開著：不多開一個分頁
   const pages = context.pages().length;
   await sw.evaluate(() => chrome.runtime.openOptionsPage());
-  await expect.poll(() => sw.evaluate(async () => (await chrome.tabs.query({ url: chrome.runtime.getURL('settings.html*') })).length)).toBe(1);
+  // 列出網址而不是只數個數，失敗時看得出那個分頁變成什麼
+  const settingsUrl = `chrome-extension://${extensionId}/settings.html`;
+  await expect.poll(() => sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.url ?? '（讀不到網址）'))).toEqual(expect.arrayContaining([expect.stringContaining(settingsUrl)]));
   expect(context.pages()).toHaveLength(pages);
 
   // 設定頁改了，側邊欄 ⚙ 立刻跟著變；反過來也一樣
