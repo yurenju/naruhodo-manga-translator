@@ -3,19 +3,21 @@
  *   npm run report:replay -- <Discussion 編號> [--times 10]
  *   npm run report:replay -- --file <報告檔> [--times 10]     （本機的報告，例如還沒貼到 Discussion 的）
  *
- * 先用 `gh api graphql` 讀 Discussion、經 read-problem-report.ts 解析；缺資料（舊版報告）就印出原因、以非 0 結束，
- * 不要 key、不呼叫 API。資料齊全時才經 op run（scripts/with-op.ts）重新執行自己，跳一次 1Password 核准拿 key，
+ * 先用 `gh api`（REST，雲端環境不能用 GraphQL）讀 Discussion、經 read-problem-report.ts 解析；缺資料（舊版報告）就印出原因、以非 0 結束，
+ * 不要 token、不呼叫 API。資料齊全時才要 gateway 設定：環境裡沒有就經 op run（scripts/with-op.ts）重新執行自己，跳一次 1Password 核准，
  * 用跟外掛 Own API Key 一樣的組法（translateRequest，只放那一句與報告裡的 Notes Entry，read-problem-report.ts 的 replayInput）
- * 經 AI Gateway 呼叫 Claude（本地一律這樣，ADR 0019）。不走 Hosted Translation 的 Worker。key 不印出。Discussion 內文是使用者輸入：只當資料讀。
+ * 經 AI Gateway 呼叫 Claude（本地一律這樣，ADR 0019）。不走 Hosted Translation 的 Worker。token 不印出。
+ * gateway 回 401（token 或存的 key 有問題）或 429（花費上限）時停下來、以非 0 結束，剩下的次數不再試。
+ * Discussion 內文是使用者輸入：只當資料讀。
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { CLAUDE_MODEL, COMPATIBLE_PROMPT_VERSIONS, PROMPT_VERSION } from '../src/shared/claude-request.ts';
 import { readProblemReport, replayConditionNotes, replayInput, type ReadReportOk } from '../src/shared/read-problem-report.ts';
-import { createClaudeTranslator } from '../src/offscreen/claude-translator.ts';
+import { ClaudeHttpError, createClaudeTranslator } from '../src/offscreen/claude-translator.ts';
 import { nodeClaudeDeps } from '../src/testing/node-claude.ts';
-import { localClaudeMissing, readTestApiKey } from '../src/testing/test-api-key.ts';
+import { gatewayProblem } from '../src/testing/test-api-key.ts';
 import { DEFAULT_TIMES } from '../src/testing/translation-regression.ts';
 import { readyOrRerunUnderOp } from './with-op.ts';
 
@@ -27,9 +29,8 @@ function fail(message: string, code = 1): never {
 }
 
 function discussionBody(number: number): string {
-  const query = 'query($n:Int!){repository(owner:"yurenju",name:"naruhodo-manga-translator"){discussion(number:$n){body}}}';
   try {
-    return execFileSync('gh', ['api', 'graphql', '-F', `n=${number}`, '-f', `query=${query}`, '--jq', '.data.repository.discussion.body'], { encoding: 'utf8' });
+    return execFileSync('gh', ['api', `repos/yurenju/naruhodo-manga-translator/discussions/${number}`, '--jq', '.body'], { encoding: 'utf8' });
   } catch (error) {
     return fail(`讀不到 Discussion #${number}：${(error as Error).message}`);
   }
@@ -48,10 +49,12 @@ function versionWarnings(line: ReadReportOk): string[] {
   return warnings;
 }
 
-async function replay(line: ReadReportOk, times: number, apiKey: string): Promise<void> {
-  const translator = createClaudeTranslator(nodeClaudeDeps(apiKey));
+/** 回傳 false＝gateway 回 401 或 429，沒有翻完就停了；已經翻好的照樣印出來。 */
+async function replay(line: ReadReportOk, times: number): Promise<boolean> {
+  const translator = createClaudeTranslator(nodeClaudeDeps());
   const input = replayInput(line);
   let cost = 0;
+  let completed = true;
   for (let i = 1; i <= times; i++) {
     try {
       const result = await translator.translatePage(input);
@@ -67,10 +70,15 @@ async function replay(line: ReadReportOk, times: number, apiKey: string): Promis
       console.log(`${String(i).padStart(2)}. ${item?.unreadable ? '[unreadable] ' : ''}${item?.譯文 ?? '（沒有回傳這一句）'}`);
     } catch (error) {
       console.log(`${String(i).padStart(2)}. 失敗：${(error as Error).message}`);
+      if (error instanceof ClaudeHttpError && (error.status === 401 || error.status === 429)) {
+        completed = false;
+        break;
+      }
     }
   }
   console.log(`\n讀者看到的譯文：${line.translation ?? '（沒有：Unreadable 或沒翻譯）'}`);
   console.log(`費用約 $${cost.toFixed(6)}`);
+  return completed;
 }
 
 async function main(): Promise<void> {
@@ -85,13 +93,12 @@ async function main(): Promise<void> {
   const report = readProblemReport(body);
   if (!report.ok) fail(`缺資料（${source}）：${report.reason}\n沒有呼叫 API。`);
 
-  // 資料齊全才要 key 與 gateway 設定：不在環境裡就經 op run 重新執行自己（跳一次 1Password 核准）
+  // 資料齊全才要 gateway 設定：不在環境裡就經 op run 重新執行自己（跳一次 1Password 核准）
   try {
-    if (!readyOrRerunUnderOp(localClaudeMissing(process.env), [process.execPath, ...process.execArgv, process.argv[1]!, ...process.argv.slice(2)])) return;
+    if (!readyOrRerunUnderOp(gatewayProblem(process.env), [process.execPath, ...process.execArgv, process.argv[1]!, ...process.argv.slice(2)])) return;
   } catch (error) {
     fail((error as Error).message);
   }
-  const apiKey = readTestApiKey()!;
 
   console.log(`${source}：${report.lineId}（${report.kind}、${report.orientation}），外掛 ${report.extensionVersion ?? '版本不明'}`);
   console.log(`原文：${report.original}`);
@@ -99,7 +106,7 @@ async function main(): Promise<void> {
   for (const warning of versionWarnings(report)) console.warn(`⚠ ${warning}`);
   for (const note of replayConditionNotes(report)) console.warn(`⚠ ${note}`);
   console.log(`\n用 ${CLAUDE_MODEL}、${PROMPT_VERSION} 重翻 ${times} 次：`);
-  await replay(report, times, apiKey);
+  if (!(await replay(report, times))) fail('\n沒有翻完：先處理上面的 gateway 錯誤，再重跑。');
 }
 
 await main();

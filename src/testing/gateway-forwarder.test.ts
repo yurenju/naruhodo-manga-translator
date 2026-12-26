@@ -45,7 +45,7 @@ describe('startGatewayForwarder：本機 Worker 經 Node 的 fetch 打 gateway�
 
     const res = await fetch(`${forwarder.baseUrl}/v1/messages?beta=1`, {
       method: 'POST',
-      headers: { 'x-api-key': 'k', 'cf-aig-authorization': 'Bearer t', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      headers: { 'cf-aig-authorization': 'Bearer t', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: '{"model":"m"}',
     });
 
@@ -57,7 +57,8 @@ describe('startGatewayForwarder：本機 Worker 經 Node 的 fetch 打 gateway�
     expect(req.method).toBe('POST');
     expect(req.url).toBe('/v1/acct/gw/anthropic/v1/messages?beta=1');
     expect(req.body).toBe('{"model":"m"}');
-    expect(req.headers).toMatchObject({ 'x-api-key': 'k', 'cf-aig-authorization': 'Bearer t', 'anthropic-version': '2023-06-01' });
+    expect(req.headers).toMatchObject({ 'cf-aig-authorization': 'Bearer t', 'anthropic-version': '2023-06-01' });
+    expect(req.headers).not.toHaveProperty('x-api-key');
   });
 
   it('SSE：gateway 送出第一段就傳回來，不等整個回應結束', async () => {

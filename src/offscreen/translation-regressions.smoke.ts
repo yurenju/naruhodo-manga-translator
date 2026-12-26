@@ -8,11 +8,11 @@
  * - 檢查優先用關鍵字（mustInclude、mustExclude）；寫不出來才用 `{ kind: 'llm', criterion }` 讓 Claude 判斷。
  * - `source` 寫來源的 Discussion 編號。
  *
- * `npm run smoke` 才會跑，key 由 op run 從 1Password 放進環境變數；沒有 key 時跳過並印出「已跳過」（不能算通過）。key 不印出。
+ * `npm run smoke` 才會跑，gateway 設定由 op run 從 1Password 放進環境變數；沒有時跳過並印出「已跳過」（不能算通過）。
  * 每筆案例 10 次 ①，每次約 $0.0001。
  */
 import { describe, expect, it } from 'vitest';
-import { readTestApiKey, TEST_API_KEY_ENV } from '../testing/test-api-key.ts';
+import { gatewayProblem } from '../testing/test-api-key.ts';
 import { nodeClaudeDeps } from '../testing/node-claude.ts';
 import { value } from '../testing/result.ts';
 import { formatRegressionResult, runRegressionCase, type RegressionCase } from '../testing/translation-regression.ts';
@@ -29,13 +29,13 @@ const CASES: RegressionCase[] = [
   },
 ];
 
-const apiKey = readTestApiKey();
-if (!apiKey) console.log(`已跳過：沒有 ${TEST_API_KEY_ENV}（用 npm run smoke 跑）`);
+const missing = gatewayProblem(process.env);
+if (missing) console.log(`已跳過（用 npm run smoke 跑）：${missing}`);
 
-describe.skipIf(!apiKey)('翻譯回歸測試集（smoke）', () => {
-  const translator = apiKey ? createClaudeTranslator(nodeClaudeDeps(apiKey)) : undefined;
+describe.skipIf(missing !== undefined)('翻譯回歸測試集（smoke）', () => {
+  const translator = missing ? undefined : createClaudeTranslator(nodeClaudeDeps());
   // LLM 判斷用：跟翻譯同一個模型
-  const judge = apiKey ? createClaudeJudge(nodeClaudeDeps(apiKey)) : undefined;
+  const judge = missing ? undefined : createClaudeJudge(nodeClaudeDeps());
 
   for (const regressionCase of CASES) {
     it(regressionCase.name, { timeout: 180_000 }, async () => {

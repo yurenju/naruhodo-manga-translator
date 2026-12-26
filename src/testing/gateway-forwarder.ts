@@ -3,10 +3,10 @@
  * 這裡再用 Node 的 fetch 把請求原樣送到真的 gateway origin。
  *
  * 為什麼要繞這一圈：workerd 不讀 HTTPS_PROXY/HTTP_PROXY，會直接連 gateway。Docker Sandbox 裡直連的請求走 sbx 的透明通道，
- * key 與 gateway token 的佔位值不會被換成真的，gateway 回 401（docs/agents/sbx-setup.md）。Node 的 fetch 在沙盒裡有 NODE_USE_ENV_PROXY=1，
+ * gateway token 的佔位值不會被換成真的，gateway 回 401（docs/agents/sbx-setup.md）。Node 的 fetch 在沙盒裡有 NODE_USE_ENV_PROXY=1，
  * 會經過 sbx proxy，佔位值就會被換掉。不分機器一律經過這裡（ADR 0019：程式不判斷自己跑在哪裡）；沙盒外 Node 的 fetch 直接連 gateway，結果一樣。
  *
- * 只轉送 header 與 body，不印出、不記錄任何 header 值（裡面有 key 與 gateway token）。回應的 body 邊收邊送（Claude 的 SSE 不先整包讀完）。
+ * 只轉送 header 與 body，不印出、不記錄任何 header 值（裡面有 gateway token）。回應的 body 邊收邊送（Claude 的 SSE 不先整包讀完）。
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';

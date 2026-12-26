@@ -32,7 +32,8 @@ const MAX_RETRIES = 3;
 
 /**
  * 換掉 Messages API 的位置：本地開發與測試一律經 Cloudflare AI Gateway（ADR 0019），只有正式版直接打 api.anthropic.com（沒給就是這樣）。
- * url 是完整的 /v1/messages 網址，headers 是 gateway 自己要的驗證。
+ * url 是完整的 /v1/messages 網址，headers 是 gateway 自己要的驗證。Anthropic key 由 gateway 保管（ADR 0020），
+ * 所以有 endpoint 就不送 x-api-key：帶了的話 gateway 會直接轉送那個值，不用它存的 key。
  */
 export interface ClaudeEndpoint {
   url: string;
@@ -44,21 +45,45 @@ export function gatewayEndpoint(baseUrl: string, token: string): ClaudeEndpoint 
   return { url: `${baseUrl.replace(/\/+$/, '')}/v1/messages`, headers: { 'cf-aig-authorization': `Bearer ${token}` } };
 }
 
-export interface ClaudeDeps {
-  apiKey: string;
-  endpoint?: ClaudeEndpoint;
+/** 直接打 Anthropic 要 apiKey；有 endpoint（AI Gateway）時不需要，給了也不送出去。 */
+export type ClaudeDeps = ({ apiKey: string; endpoint?: ClaudeEndpoint } | { apiKey?: undefined; endpoint: ClaudeEndpoint }) & {
   fetch(url: string, init: RequestInit): Promise<Response>;
   /** 重試前等待；signal 中止時應該 reject。 */
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
   now(): number;
+};
+
+function requestHeaders(deps: ClaudeDeps): Record<string, string> {
+  return {
+    'content-type': 'application/json',
+    'anthropic-version': API_VERSION,
+    'anthropic-dangerous-direct-browser-access': 'true',
+    // 沒有 endpoint 時型別保證有 apiKey
+    ...(deps.endpoint?.headers ?? { 'x-api-key': deps.apiKey ?? '' }),
+  };
 }
 
-const HEADERS = (apiKey: string) => ({
-  'content-type': 'application/json',
-  'x-api-key': apiKey,
-  'anthropic-version': API_VERSION,
-  'anthropic-dangerous-direct-browser-access': 'true',
-});
+/** Messages API（或中間的 AI Gateway）回了 HTTP 錯誤，重試後還是一樣。 */
+export class ClaudeHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ClaudeHttpError';
+    this.status = status;
+  }
+}
+
+/** 經 gateway 時最常見的兩種設定問題；gateway 與 Anthropic 都可能回這兩個狀態碼，所以只說先檢查什麼。 */
+const GATEWAY_HINTS: Record<number, string> = {
+  401: '。檢查 gateway token 對不對，以及 gateway 有沒有存 Anthropic key（docs/agents/testing.md）',
+  429: '。可能到了 gateway 的花費上限，到 Cloudflare 的 AI Gateway 看（docs/agents/testing.md）',
+};
+
+async function httpError(deps: ClaudeDeps, response: Response): Promise<ClaudeHttpError> {
+  const message = await errorMessage(response);
+  if (!deps.endpoint) return new ClaudeHttpError(response.status, `Claude API ${response.status}：${message}`);
+  return new ClaudeHttpError(response.status, `Claude API ${response.status}（經 AI Gateway）：${message}${GATEWAY_HINTS[response.status] ?? ''}`);
+}
 
 /**
  * 送一個 Messages API request：header、429／5xx 重試都在這裡。翻譯（createClaudeTranslator）與
@@ -68,13 +93,13 @@ export async function postMessages(deps: ClaudeDeps, body: unknown, signal?: Abo
   for (let attempt = 0; ; attempt++) {
     const response = await deps.fetch(deps.endpoint?.url ?? API_URL, {
       method: 'POST',
-      headers: { ...HEADERS(deps.apiKey), ...deps.endpoint?.headers },
+      headers: requestHeaders(deps),
       body: JSON.stringify(body),
       signal,
     });
     if (response.ok) return (await response.json()) as ApiResponse;
     const retryable = response.status === 429 || response.status >= 500;
-    if (!retryable || attempt >= MAX_RETRIES) throw new Error(`Claude API ${response.status}：${await errorMessage(response)}`);
+    if (!retryable || attempt >= MAX_RETRIES) throw await httpError(deps, response);
     const retryAfter = Number(response.headers.get('retry-after'));
     await deps.sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 2 ** attempt * 2000, signal);
   }
@@ -153,8 +178,9 @@ export function createClaudeTranslator(deps: ClaudeDeps): Translator<BilledFailu
 
 async function errorMessage(response: Response): Promise<string> {
   try {
-    const body = (await response.json()) as { error?: { message?: string } };
-    return body.error?.message ?? response.statusText;
+    // Anthropic 的 error 是物件；AI Gateway 自己的錯誤是陣列
+    const { error } = (await response.json()) as { error?: { message?: string } | { message?: string }[] };
+    return (Array.isArray(error) ? error[0] : error)?.message ?? response.statusText;
   } catch {
     return response.statusText;
   }

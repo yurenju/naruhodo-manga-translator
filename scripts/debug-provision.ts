@@ -2,11 +2,12 @@
  * debug Chrome 的「開瀏覽器」與「自動設定外掛」（#369）：有畫面（Windows 一般 Chrome）與 headless（沒有畫面的 Linux）共用。
  * 只讀標準環境變數，不知道自己跑在哪裡。怎麼在沒有畫面的 Linux 上用：docs/agents/headless-debug-chrome.md。
  *
- * key 與 AI Gateway 的環境變數由 scripts/debug-chrome.ts 處理（src/testing/test-api-key.ts，ADR 0019）。
+ * AI Gateway 的環境變數由 scripts/debug-chrome.ts 處理（src/testing/test-api-key.ts，ADR 0019）。
  */
 import { spawn } from 'node:child_process';
 import { posix, win32 } from 'node:path';
 import { evalInExtensionsPage, isListening, poll, withExtensionPage, type Cdp } from './debug-cdp.ts';
+import { INSTALLED_CHROMIUM } from './installed-chromium.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -19,8 +20,13 @@ export function dataDir({ platform, env, home }: { platform: NodeJS.Platform; en
   return path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'naruhodo');
 }
 
+/** 雲端環境附的啟動工具：Chromium 以 root 執行時會拒絕啟動，經過它就能開，而且 sandbox 還在。 */
+const KEEP_SANDBOX_ON = '/opt/pw-browsers/keep-sandbox-on';
+
 export interface BrowserPlan {
   executable: string;
+  /** executable 是預設的 Playwright Chromium（不是 --chrome 指定的，也不是一般 Chrome）：launchCommand 可以換成別的版本。 */
+  playwright: boolean;
   profile: string;
   args: string[];
   /** 開之前先清空 profile（--fresh）。 */
@@ -61,12 +67,27 @@ export function browserPlan(options: {
   if (headless) args.push('--headless=new', `--window-size=${HEADLESS_WINDOW}`);
   // 跟 browser/fixtures.ts 一樣兩個都要帶，Chromium 才會載入
   if (loadExtension) args.push(`--disable-extensions-except=${options.extensionDir}`, `--load-extension=${options.extensionDir}`);
-  return { executable, profile, args, wipeProfile: fresh, provision: headless || fresh };
+  return { executable, playwright: options.chrome === undefined && !classic, profile, args, wipeProfile: fresh, provision: headless || fresh };
 }
 
-/** 照 plan 開瀏覽器，等 remote debugging 起來。detached：錄製腳本結束（Ctrl+C）時瀏覽器繼續開著。 */
-export async function launchBrowser(plan: BrowserPlan, port: number): Promise<void> {
-  spawn(plan.executable, plan.args, { detached: true, stdio: 'ignore' }).unref();
+/**
+ * plan 的瀏覽器實際怎麼開：repo 的 Playwright 版本沒裝就用環境裡裝好的 Chromium；root 時經過 keep-sandbox-on。
+ * 開的是真實網站的頁面，所以不自動加 --no-sandbox。--chrome 指定的與一般 Chrome 照原樣開。browser 是真正的瀏覽器執行檔，印給人看。
+ */
+export function launchCommand(plan: BrowserPlan, { exists, isRoot }: { exists: (path: string) => boolean; isRoot: boolean }): { browser: string; command: string; args: string[] } {
+  if (!plan.playwright) return { browser: plan.executable, command: plan.executable, args: plan.args };
+  const browser = [plan.executable, INSTALLED_CHROMIUM].find(exists);
+  if (!browser) throw new Error(`找不到 Chromium（${plan.executable}）。安裝：npx playwright install --with-deps chromium；或用 --chrome <path> --load-extension 指定一個。`);
+  if (!isRoot) return { browser, command: browser, args: plan.args };
+  if (!exists(KEEP_SANDBOX_ON)) {
+    throw new Error(`Chromium 不能以 root 執行，這裡又沒有 ${KEEP_SANDBOX_ON}。請改用一般使用者執行。不自動加 --no-sandbox：會打開真實網站的頁面，sandbox 要留著。`);
+  }
+  return { browser, command: KEEP_SANDBOX_ON, args: [browser, ...plan.args] };
+}
+
+/** 照 launchCommand 開瀏覽器，等 remote debugging 起來。detached：錄製腳本結束（Ctrl+C）時瀏覽器繼續開著。 */
+export async function launchBrowser({ command, args }: { command: string; args: string[] }, port: number): Promise<void> {
+  spawn(command, args, { detached: true, stdio: 'ignore' }).unref();
   if (await poll(() => isListening(port))) return;
   throw new Error(`瀏覽器沒有在 port ${port} 開 remote debugging（已經有用同一個 profile 的瀏覽器開著嗎？）`);
 }

@@ -74,7 +74,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 /**
  * env.test（browser test）用 FakeTranslator 取代 Anthropic；其他用 Worker 的 key 呼叫 Claude，429／5xx 的重試在 claude-translator.ts。
- * env.dev 經 AI Gateway（ADR 0019）；production 沒有 gateway 設定，直接打 api.anthropic.com。
+ * env.dev 經 AI Gateway，key 由它保管（ADR 0019、0020）；production 沒有 gateway 設定，直接打 api.anthropic.com。
  */
 function translator(env: Env): Translator<BilledFailure> {
   if (__FAKE_ANTHROPIC__) return createFakeTranslator(SYNTHETIC_GROUND_TRUTH);

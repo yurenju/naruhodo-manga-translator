@@ -1,5 +1,7 @@
-import { defineConfig } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { chromium, defineConfig } from '@playwright/test';
 import type { TestOptions } from './browser/fixtures.ts';
+import { chromiumOverride } from './scripts/installed-chromium.ts';
 
 // browser test（ADR 0007）：真的瀏覽器與外掛，OCR 用 FakeEngine、LLM 用 FakeTranslator，不下載模型。
 // 外掛從 dist/e2e 載入，先跑 `npm run build:e2e`（`npm run test:browser` 會自動做）。
@@ -23,7 +25,8 @@ export default defineConfig<TestOptions>({
   // CI 不重試：FakeEngine 是確定性的，CI 上重跑才過代表程式本身有 race condition，要直接紅，CI 是抓 race 的地方。
   // 本機重試一次：本機的失敗大多是同一台機器上別的 worktree 搶 CPU（#347），重跑才過的要寫在 PR 說明（ADR 0016）。
   retries: process.env.CI ? 0 : 1,
-  use: { fakeOcr: true },
+  // launchOptions：不載入外掛的測試（網站）直接用 Playwright 的 page，不經過 fixtures.ts
+  use: { fakeOcr: true, launchOptions: { executablePath: chromiumOverride(chromium.executablePath(), existsSync) } },
   // CI 多寫一份 JSON：失敗時跟 test-results/ 一起上傳，`npm run ci:browser` 從它列出失敗的測試
   reporter: process.env.CI ? [['list'], ['json', { outputFile: 'playwright-report/report.json' }]] : [['list']],
 });
