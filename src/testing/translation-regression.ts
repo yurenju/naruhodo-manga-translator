@@ -23,6 +23,11 @@ export interface RegressionCase {
   line: { 原文: string; kind: 'balloon' | 'loose'; orientation: Orientation };
   /** 案例需要的 Notes Entry：原文與譯名必填，讀音、類別可以補。 */
   notes: SingleLineNote[];
+  /**
+   * 有給時，① 的第一次回答固定成這句，只有補翻是真的呼叫 Claude：用在「第一次偶爾翻壞、補翻又修不好」的錯，
+   * 第一次翻壞的機率低，不固定就很難重現。id 是那一句的代號，要給是因為模型會不會照抄也跟代號有關。
+   */
+  firstAnswer?: { id: string; 譯文: string };
   check: RegressionCheck;
   /** 重翻次數，預設 10。 */
   times?: number;

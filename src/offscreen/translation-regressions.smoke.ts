@@ -17,7 +17,7 @@ import { nodeClaudeDeps } from '../testing/node-claude.ts';
 import { value } from '../testing/result.ts';
 import { formatRegressionResult, runRegressionCase, type RegressionCase } from '../testing/translation-regression.ts';
 import { createClaudeJudge } from './claude-judge.ts';
-import { createClaudeTranslator } from './claude-translator.ts';
+import { CLAUDE_MODEL, createClaudeTranslator } from './claude-translator.ts';
 
 const CASES: RegressionCase[] = [
   {
@@ -27,10 +27,36 @@ const CASES: RegressionCase[] = [
     notes: [{ 原文: 'ナギサワ', 譯文: '凪澤', 類別: '人名' }],
     check: { kind: 'keywords', mustInclude: ['凪澤', '傘'], mustExclude: ['ナギサワ'] },
   },
+  {
+    name: '第一次整句照抄原文時，補翻要翻成中文，不能跟著照抄',
+    source: 'Discussion #366',
+    line: { 原文: '魔獣避けの障壁が崩されたぞーッ!!', kind: 'balloon', orientation: 'vertical' },
+    notes: [],
+    firstAnswer: { id: 'P2-L1', 譯文: '魔獣避けの障壁が崩されたぞーッ!!' },
+    check: { kind: 'keywords', mustInclude: ['魔'], mustExclude: ['け', 'の', 'が', 'ぞ'] },
+  },
 ];
 
 const missing = gatewayProblem(process.env);
 if (missing) console.log(`已跳過（用 npm run smoke 跑）：${missing}`);
+
+/** 第一次回答固定成 firstAnswer 的 translator：第一個請求不送出去，之後的（補翻）照常呼叫 Claude。 */
+function translatorAfter({ id, 譯文 }: NonNullable<RegressionCase['firstAnswer']>) {
+  let answered = false;
+  return createClaudeTranslator(
+    nodeClaudeDeps(async (url, init) => {
+      if (answered) return fetch(url, init);
+      answered = true;
+      const items = [{ id, zh: 譯文, unreadable: false, sfx: false }];
+      return Response.json({
+        model: CLAUDE_MODEL,
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: JSON.stringify({ names: [], items }) }],
+        usage: { input_tokens: 0, output_tokens: 0 },
+      });
+    }),
+  );
+}
 
 describe.skipIf(missing !== undefined)('翻譯回歸測試集（smoke）', () => {
   const translator = missing ? undefined : createClaudeTranslator(nodeClaudeDeps());
@@ -41,7 +67,11 @@ describe.skipIf(missing !== undefined)('翻譯回歸測試集（smoke）', () =>
     it(regressionCase.name, { timeout: 180_000 }, async () => {
       const result = await runRegressionCase(regressionCase, {
         translate: async (input) => {
-          const item = (await value(translator!.translatePage(input))).items[0];
+          const { firstAnswer } = regressionCase;
+          const output = firstAnswer
+            ? translatorAfter(firstAnswer).translatePage({ ...input, items: input.items.map((i) => ({ ...i, id: firstAnswer.id })) })
+            : translator!.translatePage(input);
+          const item = (await value(output)).items[0];
           return { 譯文: item?.譯文 ?? '', unreadable: item?.unreadable ?? false };
         },
         judge,
