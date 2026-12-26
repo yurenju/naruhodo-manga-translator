@@ -3,7 +3,7 @@
  *   npm run report:replay -- <Discussion 編號> [--times 10]
  *   npm run report:replay -- --file <報告檔> [--times 10]     （本機的報告，例如還沒貼到 Discussion 的）
  *
- * 先用 `gh api graphql` 讀 Discussion、經 read-problem-report.ts 解析；缺資料（舊版報告）就印出原因、以非 0 結束，
+ * 先用 `gh api`（REST，雲端環境不能用 GraphQL）讀 Discussion、經 read-problem-report.ts 解析；缺資料（舊版報告）就印出原因、以非 0 結束，
  * 不要 token、不呼叫 API。資料齊全時才要 gateway 設定：環境裡沒有就經 op run（scripts/with-op.ts）重新執行自己，跳一次 1Password 核准，
  * 用跟外掛 Own API Key 一樣的組法（translateRequest，只放那一句與報告裡的 Notes Entry，read-problem-report.ts 的 replayInput）
  * 經 AI Gateway 呼叫 Claude（本地一律這樣，ADR 0019）。不走 Hosted Translation 的 Worker。token 不印出。
@@ -29,9 +29,8 @@ function fail(message: string, code = 1): never {
 }
 
 function discussionBody(number: number): string {
-  const query = 'query($n:Int!){repository(owner:"yurenju",name:"naruhodo-manga-translator"){discussion(number:$n){body}}}';
   try {
-    return execFileSync('gh', ['api', 'graphql', '-F', `n=${number}`, '-f', `query=${query}`, '--jq', '.data.repository.discussion.body'], { encoding: 'utf8' });
+    return execFileSync('gh', ['api', `repos/yurenju/naruhodo-manga-translator/discussions/${number}`, '--jq', '.body'], { encoding: 'utf8' });
   } catch (error) {
     return fail(`讀不到 Discussion #${number}：${(error as Error).message}`);
   }

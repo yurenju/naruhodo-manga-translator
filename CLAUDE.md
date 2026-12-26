@@ -17,7 +17,9 @@ Unit tests and `npm run lint` (Oxlint, type-aware; ADR 0017) on every change. Br
 
 A bug that shows on a real manga site but not on the e2e mock site: have the user reproduce it while `npm run debug:chrome` records a trace of the whole pipeline. Timing and performance: measure in that Chrome with `npm run debug:eval`. See `docs/agents/real-site-debugging.md`.
 
-When the user asks to open the debug Chrome, do it at once, no research first: run `npm run debug:chrome` in a new Terminal panel tab (`run_in_terminal`, never the Bash or PowerShell tool). If `node_modules` does not exist yet (a fresh worktree), run `npm ci; npm run debug:chrome` instead. Wait for the `錄製中 →` line. The profile keeps the extension, API key and site logins. Then `npm run debug:summary` reads what the user reproduced.
+In a Claude Code cloud session (no Terminal panel, no 1Password), read `docs/agents/cloud-setup.md` first: how to run Node and the debug Chrome there, and what only works on the developer's machine.
+
+When the user asks to open the debug Chrome on their machine, do it at once, no research first: run `npm run debug:chrome` in a new Terminal panel tab (`run_in_terminal`, never the Bash or PowerShell tool). If `node_modules` does not exist yet (a fresh worktree), run `npm ci; npm run debug:chrome` instead. Wait for the `錄製中 →` line. The profile keeps the extension, API key and site logins. Then `npm run debug:summary` reads what the user reproduced.
 
 ## Querying production
 

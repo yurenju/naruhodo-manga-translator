@@ -16,10 +16,12 @@ disable-model-invocation: true
 
 `<data>` 指的是 `scripts/debug-provision.ts` 裡 `dataDir()` 回傳的資料夾：Windows 是 `%LOCALAPPDATA%\naruhodo`，其他平台是 `$XDG_DATA_HOME/naruhodo`（沒設時是 `~/.local/share/naruhodo`）。以下路徑都用 `/` 分隔。
 
-- `<data>/site-check/sites.md`：所有檢查過的網站清冊，每個網站一列，欄位是網址、版面（GLOSSARY 裡的詞）、要不要登入、上次檢查的日期、結果、report 路徑。
-- `<data>/site-check/<session>/`：一次檢查的資料夾，名稱跟 trace session 相同，裡面放 `report.md` 和 `shots/`。
+`<site-check>` 是清冊和報告放的地方：在 Claude 專案的雲端 thread 裡（有 `/mnt/project-files/`）是 `/mnt/project-files/site-check`，因為機器會被回收；其他環境是 `<data>/site-check`。trace 和 debug profile 一律留在 `<data>`，不搬過去。
 
-這些資料只留在本機，網站的真實名稱和網址可以寫在這裡。
+- `<site-check>/sites.md`：所有檢查過的網站清冊，每個網站一列，欄位是網址、版面（GLOSSARY 裡的詞）、要不要登入、上次檢查的日期、結果、report 路徑。
+- `<site-check>/<session>/`：一次檢查的資料夾，名稱跟 trace session 相同，裡面放 `report.md` 和 `shots/`。
+
+這些資料不進 repo，網站的真實名稱和網址可以寫在這裡。
 
 ## 規則
 
@@ -42,12 +44,13 @@ disable-model-invocation: true
 
 ### 1. 準備
 
-1. 讀 `<data>/site-check/sites.md`。這個網站以前檢查過的話，讀它上次的 `report.md`，記下當時的結果，以及當時需不需要登入。
+1. 讀 `<site-check>/sites.md`。這個網站以前檢查過的話，讀它上次的 `report.md`，記下當時的結果，以及當時需不需要登入。
 2. 選環境：
    - 需要登入的網站：用有畫面的 `npm run debug:chrome`（Windows），第一次請使用者在那個 Chrome 登入。
    - 不用登入的網站：可以用 headless 模式（[docs/agents/headless-debug-chrome.md](../../../docs/agents/headless-debug-chrome.md)）。
    - 兩種都在 Terminal 面板裡跑（`run_in_terminal`）。
-3. `node .claude/skills/audit-extension/tools/trace.ts session` 會印出 session 名稱。用同一個名稱建立 `<data>/site-check/<session>/shots/`。
+   - 雲端環境（[docs/agents/cloud-setup.md](../../../docs/agents/cloud-setup.md)）只檢查不用登入的網站，用 headless 模式，沒有 Terminal 面板，改用背景指令跑。需要登入就停下來，請開發者在自己的電腦上檢查。網站或圖片的網域被網路設定擋住時也停下來，列出網域，請開發者加進環境。
+3. `node .claude/skills/audit-extension/tools/trace.ts session` 會印出 session 名稱。用同一個名稱建立 `<site-check>/<session>/shots/`。
 
 完成條件：檢查資料夾已經建好，而且 trace 的行數會隨操作增加。
 
@@ -61,7 +64,7 @@ disable-model-invocation: true
 
 ### 3. 走清單
 
-每部作品用 `cdp.ts open` 開一個新分頁，不要用 `cdp.ts nav` 把舊分頁換成別部作品：同一部作品開在兩個分頁、或是首頁分頁還開著時，`--url` 很容易同時比對到好幾個分頁（首頁網址是作品頁的前綴）。好幾個都符合時工具會報錯並列出它們，改給完整網址或更長的一段。然後跑 `npm run debug:activate -- --url <urlPart>`。先摸清楚怎麼翻頁，再照 [checklist.md](checklist.md) 從 A 走到 G。前一兩頁手動翻；之後改用 `turn.ts`，並加上 `--shots <data>/site-check/<session>/shots`。每部作品至少要讀到：封面或第一頁、6 頁正文、往回翻一次、改一次視窗大小。每走完一段，跑 `trace.ts check --since <這段開始的行號>` 取證據。
+每部作品用 `cdp.ts open` 開一個新分頁，不要用 `cdp.ts nav` 把舊分頁換成別部作品：同一部作品開在兩個分頁、或是首頁分頁還開著時，`--url` 很容易同時比對到好幾個分頁（首頁網址是作品頁的前綴）。好幾個都符合時工具會報錯並列出它們，改給完整網址或更長的一段。然後跑 `npm run debug:activate -- --url <urlPart>`。先摸清楚怎麼翻頁，再照 [checklist.md](checklist.md) 從 A 走到 G。前一兩頁手動翻；之後改用 `turn.ts`，並加上 `--shots <site-check>/<session>/shots`。每部作品至少要讀到：封面或第一頁、6 頁正文、往回翻一次、改一次視窗大小。每走完一段，跑 `trace.ts check --since <這段開始的行號>` 取證據。
 
 很多網站會記住上次讀到哪裡：同一部作品重新打開或重新整理，可能從後面還沒翻過的頁接著顯示，不是從封面開始。要讀已經翻過的頁（例如 C3、重驗），先確認畫面上的頁是哪一頁；啟動後第一筆 `crop` 是 `cache:miss` 就是新頁，會花預算。
 
@@ -100,11 +103,11 @@ disable-model-invocation: true
 
 1. 原因不明時，先用 Skill tool 呼叫 `find-cause`。修正時照 `build-ticket` 的「測試先行」：先寫會失敗的回歸測試，再修。這裡的 trace 和 report 就是需求來源，不用先開 issue，也不用認領。回歸測試放在能重現問題的最低一層，規定見 [docs/agents/testing.md](../../../docs/agents/testing.md) 的「Regression tests for bugs found on a real site」：規則類的問題寫 unit test，數值從 trace 原樣複製；只有接線或時序類的問題才寫 browser test。現有的 mock 版面都重現不了時，才新增一個 mock 版面，並照規定重錄 OCR、跑 `npm run e2e`。
 2. 照「通用修法」修，跑 unit test 和 `npm run lint`。
-3. 在 Terminal 面板跑 `npm run debug:reload`，重新整理分頁再 `debug:activate`，重跑這個項目，以及它下游的項目。
+3. 在 Terminal 面板（雲端直接用 Bash）跑 `npm run debug:reload`，重新整理分頁再 `debug:activate`，重跑這個項目，以及它下游的項目。
 4. 一個根本原因一個 commit，commit message 用版面性質描述問題。
 5. 新的版面詞寫進 `GLOSSARY.md`，跟第一個用到它的修正放在同一個 commit。
 
-找不到通用修法的項目，開一個 issue（標 `needs-triage`，指令見 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md)）。issue 只描述版面，內容寫現象、試過的候選方案和各自為什麼不行，以及本機證據的路徑。卡住的地方如果是找 Page、翻頁偵測或 Page key，加一句「可能需要 ADR 0003 的網站 adapter」。
+找不到通用修法的項目，開一個 issue（標 `needs-triage`，指令見 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md)）。issue 只描述版面，內容寫現象、試過的候選方案和各自為什麼不行，以及證據的路徑。卡住的地方如果是找 Page、翻頁偵測或 Page key，加一句「可能需要 ADR 0003 的網站 adapter」。
 
 完成條件：每個不通過的項目，要嘛有一個 commit 而且重跑通過，要嘛有一個 issue。
 
