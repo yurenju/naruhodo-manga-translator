@@ -1,5 +1,5 @@
 /**
- * Subscription（spec #86「額度規則」「Worker API」、#94）：建立 checkout、Paddle webhook、管理訂閱。
+ * Subscription（spec #86「額度規則」「Worker API」、#94）：Paddle webhook、管理訂閱，以及不再開始新的訂閱（#411）。
  * 從 HTTP 觀察：webhook 套用之後，GET /v1/account 的方案與剩餘頁數。Paddle API 用 vi.spyOn(fetch) 假的，webhook 用測試的 secret 簽。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,8 +15,8 @@ import {
 } from '../../src/shared/hosted-api.ts';
 import type { TranslateInput } from '../../src/shared/translator.ts';
 import { fakeAnthropic, reply } from './test/anthropic.ts';
-import { freshEmail, get, post, signIn } from './test/http.ts';
-import { checkoutAccountId, fakePaddle, paddleSignature, subscriptionEvent, transactionCreated, webhook, type SubscriptionFields } from './test/paddle.ts';
+import { accountIdOf, freshEmail, get, post, signIn } from './test/http.ts';
+import { fakePaddle, paddleSignature, subscriptionEvent, webhook, type SubscriptionFields } from './test/paddle.ts';
 
 const quota = async (token: string): Promise<Quota> => ((await (await get(ACCOUNT_PATH, token)).json()) as AccountResponse).quota;
 
@@ -26,11 +26,11 @@ const at = (iso: string) => {
   vi.setSystemTime(new Date(iso));
 };
 
-/** 登入並走一次 checkout，回傳 email、token 與 Worker 放進 transaction 的 Account id。 */
+/** 登入，回傳 email、token 與 Account id。 */
 async function subscriber(): Promise<{ email: string; token: string; accountId: string }> {
   const email = freshEmail();
   const token = await signIn(email);
-  return { email, token, accountId: await checkoutAccountId(token) };
+  return { email, token, accountId: await accountIdOf(token) };
 }
 
 const input: TranslateInput = { seriesNotes: [], priorPages: [], items: [{ id: 'b1', kind: 'balloon', 原文: 'おはよう', orientation: 'vertical' }] };
@@ -71,91 +71,25 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('建立 checkout', () => {
-  it('年繳：用 Paddle API 建立年繳 price 的 transaction，回傳產品網站 checkout 頁的網址（不用 Paddle 的 checkout.url）', async () => {
-    const token = await signIn();
-    const paddle = fakePaddle([transactionCreated('txn_01abc')]);
-
-    const response = await post(CHECKOUT_PATH, { locale: 'en', billingPeriod: 'yearly' }, { token });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ url: 'http://localhost:4321/en/checkout?_ptxn=txn_01abc' });
-    expect(paddle.calls).toHaveLength(1);
-    const [call] = paddle.calls;
-    expect(call!.url).toBe('https://paddle.test/transactions');
-    expect(new Headers(call!.init.headers).get('authorization')).toBe('Bearer pdl_sdbx_apikey_worker_test');
-    expect(call!.body).toMatchObject({ items: [{ price_id: 'pri_worker_test_yearly', quantity: 1 }], custom_data: { account_id: expect.any(String) } });
-  });
-
-  it('季繳：transaction 用季繳的 price', async () => {
-    const token = await signIn();
-    const paddle = fakePaddle([transactionCreated()]);
-
-    const response = await post(CHECKOUT_PATH, { locale: 'zh-tw', billingPeriod: 'quarterly' }, { token });
-
-    expect(response.status).toBe(200);
-    expect(paddle.calls[0]!.body).toMatchObject({ items: [{ price_id: 'pri_worker_test_quarterly', quantity: 1 }] });
-  });
+describe('不再開始新的訂閱（#411）', () => {
+  const refusal = { reason: 'serviceEnding', error: 'Naruhodo 即將停止免費試用與訂閱服務，未來僅支援自備 API Key' };
 
   it.each([
-    ['沒給扣款週期', { locale: 'zh-tw' }],
-    ['不認得的扣款週期', { locale: 'zh-tw', billingPeriod: 'monthly' }],
-    ['扣款週期不是字串', { locale: 'zh-tw', billingPeriod: 12 }],
-  ])('%s：400，不呼叫 Paddle', async (_, body) => {
+    ['checkout', CHECKOUT_PATH, { locale: 'zh-tw', billingPeriod: 'yearly' }],
+    ['舊版外掛的 checkout', LEGACY_CHECKOUT_PATH, { locale: 'zh-tw' }],
+  ])('%s 一律回 403 serviceEnding，不呼叫 Paddle', async (_, path, body) => {
     const token = await signIn();
     const paddle = vi.spyOn(globalThis, 'fetch');
 
-    const response = await post(CHECKOUT_PATH, body, { token });
+    const response = await post(path, body, { token });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual(refusal);
     expect(paddle).not.toHaveBeenCalled();
   });
 
-  it('舊版外掛的 checkout 路徑（沒有扣款週期）照樣能用：一律年繳', async () => {
-    const token = await signIn();
-    const paddle = fakePaddle([transactionCreated('txn_01old')]);
-
-    const response = await post(LEGACY_CHECKOUT_PATH, { locale: 'zh-tw' }, { token });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ url: 'http://localhost:4321/zh-tw/checkout?_ptxn=txn_01old' });
-    expect(paddle.calls[0]!.body).toMatchObject({ items: [{ price_id: 'pri_worker_test_yearly', quantity: 1 }] });
-  });
-
-  it('不認得的語言用 zh-tw', async () => {
-    const token = await signIn();
-    fakePaddle([transactionCreated('txn_01def')]);
-
-    const response = await post(CHECKOUT_PATH, { locale: 'fr', billingPeriod: 'yearly' }, { token });
-
-    expect(await response.json()).toEqual({ url: 'http://localhost:4321/zh-tw/checkout?_ptxn=txn_01def' });
-  });
-
-  it('Account id 只來自 session：client 在 body 帶別的 account_id、custom_data 都不採用', async () => {
-    const token = await signIn();
-    const accountId = await checkoutAccountId(token);
-    const paddle = fakePaddle([transactionCreated()]);
-
-    await post(CHECKOUT_PATH, { locale: 'zh-tw', billingPeriod: 'yearly', account_id: 'someone-else', custom_data: { account_id: 'someone-else' } }, { token });
-
-    expect(paddle.calls[0]!.body).toMatchObject({ custom_data: { account_id: accountId } });
-    expect(accountId).not.toBe('someone-else');
-  });
-
-  it('沒登入回 401，不呼叫 Paddle', async () => {
-    const paddle = vi.spyOn(globalThis, 'fetch');
-
-    const response = await post(CHECKOUT_PATH, { locale: 'zh-tw', billingPeriod: 'yearly' });
-
-    expect(response.status).toBe(401);
-    expect(paddle).not.toHaveBeenCalled();
-  });
-
-  it('Paddle API 失敗回 502', async () => {
-    const token = await signIn();
-    fakePaddle([() => Response.json({ error: { code: 'forbidden' } }, { status: 403 })]);
-
-    expect((await post(CHECKOUT_PATH, { locale: 'zh-tw', billingPeriod: 'yearly' }, { token })).status).toBe(502);
+  it('沒登入照樣回 401', async () => {
+    expect((await post(CHECKOUT_PATH, { locale: 'zh-tw', billingPeriod: 'yearly' })).status).toBe(401);
   });
 });
 
@@ -420,23 +354,7 @@ describe('Monthly Page Limit', () => {
   });
 });
 
-describe('checkout 與管理訂閱', () => {
-  it('已經訂閱中不再建立 checkout：409 alreadySubscribed；訂閱結束後可以再訂', async () => {
-    const { token, accountId } = await subscriber();
-    await send({ accountId, occurredAt: '2026-10-30T10:00:00Z' });
-    const paddle = vi.spyOn(globalThis, 'fetch');
-
-    const response = await post(CHECKOUT_PATH, { locale: 'zh-tw', billingPeriod: 'yearly' }, { token });
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ reason: 'alreadySubscribed' });
-    expect(paddle).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
-
-    await send({ accountId, eventType: 'subscription.canceled', status: 'canceled', occurredAt: '2026-10-30T11:00:00Z' });
-    expect(await checkoutAccountId(token)).toBe(accountId);
-  });
-
+describe('管理訂閱', () => {
   it('管理訂閱：替這個 Account 的 customer 建立 customer portal session，回傳網址', async () => {
     const { token, accountId } = await subscriber();
     await send({ accountId, subscriptionId: 'sub_01portal' });

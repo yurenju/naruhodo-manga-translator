@@ -5,8 +5,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_PATH, REFUND_PATH, type AccountResponse } from '../../src/shared/hosted-api.ts';
-import { get, post, signIn } from './test/http.ts';
-import { adjustmentEvent, checkoutAccountId, fakePaddle, subscriptionEvent, transactionEvent, webhook } from './test/paddle.ts';
+import { accountIdOf, get, post, signIn } from './test/http.ts';
+import { adjustmentEvent, fakePaddle, subscriptionEvent, transactionEvent, webhook } from './test/paddle.ts';
 
 const account = async (token: string): Promise<AccountResponse> => (await (await get(ACCOUNT_PATH, token)).json()) as AccountResponse;
 
@@ -19,7 +19,7 @@ async function send(event: unknown): Promise<void> {
 /** 剛扣款、按了「申請退款」的訂閱者：Paddle 建立的退款是 adjustmentId。 */
 async function refundRequested(adjustmentId = `adj_test_${crypto.randomUUID().slice(0, 8)}`) {
   const token = await signIn();
-  const accountId = await checkoutAccountId(token);
+  const accountId = await accountIdOf(token);
   const subscriptionId = `sub_test_${accountId}`;
   const transactionId = `txn_test_${accountId}`;
   await send(subscriptionEvent({ accountId }));
@@ -133,7 +133,7 @@ describe('Paddle 拒絕退款', () => {
 describe('從 Paddle 後台人工建立的全額退款', () => {
   it('核准就立即取消，扣款記成已退款', async () => {
     const token = await signIn();
-    const accountId = await checkoutAccountId(token);
+    const accountId = await accountIdOf(token);
     const subscriptionId = `sub_test_${accountId}`;
     const transactionId = `txn_test_${accountId}`;
     await send(subscriptionEvent({ accountId }));

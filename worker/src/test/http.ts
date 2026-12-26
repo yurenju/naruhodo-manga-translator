@@ -1,7 +1,7 @@
 /** Worker 測試共用：送 HTTP 給真正的 Worker，以及用 email 驗證碼登入拿 session token。 */
 import { exports } from 'cloudflare:workers';
 import { vi } from 'vitest';
-import { DEV_OUTBOX_PATH, SEND_CODE_PATH, VERIFY_CODE_PATH } from '../../../src/shared/hosted-api.ts';
+import { ACCOUNT_PATH, DEV_ACCOUNT_PATH, DEV_OUTBOX_PATH, SEND_CODE_PATH, VERIFY_CODE_PATH } from '../../../src/shared/hosted-api.ts';
 
 let ips = 0;
 
@@ -50,8 +50,29 @@ let emails = 0;
 /** 每個測試用不同的 email，狀態不會互相影響。 */
 export const freshEmail = (name = 'reader') => `${name}-${++emails}-${crypto.randomUUID().slice(0, 8)}@example.com`;
 
-/** 寄送 → 從假的寄信取出驗證碼 → 驗證，回傳 session token。 */
+/** 這個 email 的 Account 的 id，還沒有就建立（登入不再建立 Account，#411）。 */
+async function ensureAccount(email: string): Promise<string> {
+  const response = await post(DEV_ACCOUNT_PATH, { email });
+  if (response.status !== 200) throw new Error(`建立 Account 失敗：${response.status} ${await response.text()}`);
+  return ((await response.json()) as { accountId: string }).accountId;
+}
+
+/** 一個已經有 Account 的新 email。 */
+export async function freshAccount(): Promise<string> {
+  const email = freshEmail();
+  await ensureAccount(email);
+  return email;
+}
+
+/** 這個 session token 的 Account id（webhook 事件的 custom_data 要帶它）。 */
+export async function accountIdOf(token: string): Promise<string> {
+  const { email } = (await (await get(ACCOUNT_PATH, token)).json()) as { email: string };
+  return ensureAccount(email);
+}
+
+/** 登入這個 email 的 Account（還沒有就先建立）：寄送 → 從假的寄信取出驗證碼 → 驗證，回傳 session token。 */
 export async function signIn(email = freshEmail()): Promise<string> {
+  await ensureAccount(email);
   await post(SEND_CODE_PATH, { email });
   const response = await post(VERIFY_CODE_PATH, { email, code: await lastCode(email) });
   return ((await response.json()) as { token: string }).token;

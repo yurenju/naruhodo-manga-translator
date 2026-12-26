@@ -8,8 +8,8 @@ import practiceSpread from '../../practice-spread/ocr.json' with { type: 'json' 
 import { ACCOUNT_PATH, DEV_DAILY_FREE_PAGES_PATH, NOTES_PATH, TRANSLATE_PATH, type AccountResponse } from '../../src/shared/hosted-api.ts';
 import type { NotesInput, TranslateInput } from '../../src/shared/translator.ts';
 import { fakeAnthropic, reply } from './test/anthropic.ts';
-import { get, post, signIn } from './test/http.ts';
-import { checkoutAccountId, subscriptionEvent, webhook } from './test/paddle.ts';
+import { accountIdOf, get, post, signIn } from './test/http.ts';
+import { subscriptionEvent, webhook } from './test/paddle.ts';
 
 /** Practice Spread 錄下來的第一種跑法的第一頁（practice-spread.test.ts 也用這一頁）。 */
 const practicePage = Object.values(practiceSpread as Record<string, string[][]>)[0]![0]!;
@@ -85,7 +85,7 @@ describe('Daily Free Pages Cap 不擋的', () => {
   it('訂閱中的 Account：扣 Monthly Page Limit，照常翻譯', async () => {
     at('2030-01-05T12:00:00Z');
     const token = await signIn();
-    const accountId = await checkoutAccountId(token);
+    const accountId = await accountIdOf(token);
     expect((await webhook(subscriptionEvent({ accountId, eventType: 'subscription.created', startedAt: '2030-01-01T00:00:00Z', endsAt: '2031-01-01T00:00:00Z' }))).status).toBe(200);
     await usedToday(CAP);
     fakeAnthropic([ok]);

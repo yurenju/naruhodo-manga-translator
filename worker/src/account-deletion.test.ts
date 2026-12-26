@@ -9,8 +9,8 @@ import { ACCOUNT_PATH, SEND_CODE_PATH, SIGN_OUT_PATH, TRANSLATE_PATH, VERIFY_COD
 import type { TranslateInput } from '../../src/shared/translator.ts';
 import { sha256 } from './hash.ts';
 import { fakeAnthropic, reply } from './test/anthropic.ts';
-import { del, freshEmail, get, post, signIn } from './test/http.ts';
-import { checkoutAccountId, fakePaddle, subscriptionEvent, transactionEvent, webhook } from './test/paddle.ts';
+import { accountIdOf, del, freshEmail, get, post, signIn } from './test/http.ts';
+import { fakePaddle, subscriptionEvent, transactionEvent, webhook } from './test/paddle.ts';
 
 const input: TranslateInput = { seriesNotes: [], priorPages: [], items: [{ id: 'b1', kind: 'balloon', 原文: 'おはよう', orientation: 'vertical' }] };
 const ok = reply({ items: [{ id: 'b1', zh: '早安', unreadable: false, sfx: false }] });
@@ -49,7 +49,7 @@ describe('刪除帳號', () => {
 
   it('有訂閱的帳號：先對 Paddle 送出取消（扣款週期結束時才失效、不退款），再刪除', async () => {
     const token = await signIn();
-    const accountId = await checkoutAccountId(token);
+    const accountId = await accountIdOf(token);
     await webhook(subscriptionEvent({ accountId }));
     const paddle = fakePaddle([canceled]);
 
@@ -69,7 +69,7 @@ describe('刪除帳號', () => {
   ] as const) {
     it(`${status}${cancelScheduled ? '（已排定取消）' : ''}的訂閱：立即取消，不再嘗試扣款`, async () => {
       const token = await signIn();
-      const accountId = await checkoutAccountId(token);
+      const accountId = await accountIdOf(token);
       await webhook(subscriptionEvent({ accountId, status, cancelScheduled }));
       const paddle = fakePaddle([canceled]);
 
@@ -83,7 +83,7 @@ describe('刪除帳號', () => {
 
   it('已經取消的訂閱不呼叫 Paddle', async () => {
     const token = await signIn();
-    await webhook(subscriptionEvent({ accountId: await checkoutAccountId(token), status: 'canceled', eventType: 'subscription.canceled' }));
+    await webhook(subscriptionEvent({ accountId: await accountIdOf(token), status: 'canceled', eventType: 'subscription.canceled' }));
     const paddle = fakePaddle([]);
 
     expect((await del(ACCOUNT_PATH, token)).status).toBe(204);
@@ -93,7 +93,7 @@ describe('刪除帳號', () => {
 
   it('Paddle 取消失敗回 502、什麼都不刪（避免帳號刪了訂閱還在扣款），讀者可以再試一次', async () => {
     const token = await signIn();
-    const accountId = await checkoutAccountId(token);
+    const accountId = await accountIdOf(token);
     await webhook(subscriptionEvent({ accountId }));
     fakePaddle([() => Response.json({ error: { code: 'internal_error' } }, { status: 500 })]);
 
@@ -105,7 +105,7 @@ describe('刪除帳號', () => {
   it('沒訂閱、或訂閱已經排定取消的帳號不呼叫 Paddle', async () => {
     const free = await signIn();
     const canceling = await signIn();
-    await webhook(subscriptionEvent({ accountId: await checkoutAccountId(canceling), cancelScheduled: true }));
+    await webhook(subscriptionEvent({ accountId: await accountIdOf(canceling), cancelScheduled: true }));
     const paddle = fakePaddle([]);
 
     expect((await del(ACCOUNT_PATH, free)).status).toBe(204);
@@ -116,7 +116,7 @@ describe('刪除帳號', () => {
 
   it('刪除後 Paddle 送來的訂閱事件（排定取消、取消）回 200，不會重建資料', async () => {
     const token = await signIn();
-    const accountId = await checkoutAccountId(token);
+    const accountId = await accountIdOf(token);
     await webhook(subscriptionEvent({ accountId }));
     fakePaddle([canceled]);
     await del(ACCOUNT_PATH, token);
@@ -131,7 +131,7 @@ describe('刪除帳號', () => {
   it('D1 裡只剩這個 email 的 hash（Free Pages 領取紀錄）與匿名的用量紀錄，查不到 email、session、額度、訂閱、扣款', async () => {
     const email = freshEmail();
     const token = await signIn(email);
-    const accountId = await checkoutAccountId(token);
+    const accountId = await accountIdOf(token);
     expect((await webhook(subscriptionEvent({ accountId }))).status).toBe(200);
     expect((await webhook(transactionEvent({ accountId, subscriptionId: `sub_test_${accountId}` }))).status).toBe(200);
     fakeAnthropic([ok]);

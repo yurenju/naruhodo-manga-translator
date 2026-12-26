@@ -5,8 +5,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_PATH, REFUND_PATH, type AccountResponse } from '../../src/shared/hosted-api.ts';
-import { get, post, signIn } from './test/http.ts';
-import { adjustmentEvent, checkoutAccountId, fakePaddle, subscriptionEvent, transactionEvent, webhook, type SubscriptionFields, type TransactionFields } from './test/paddle.ts';
+import { accountIdOf, get, post, signIn } from './test/http.ts';
+import { adjustmentEvent, fakePaddle, subscriptionEvent, transactionEvent, webhook, type SubscriptionFields, type TransactionFields } from './test/paddle.ts';
 
 const DAY = 24 * 60 * 60_000;
 
@@ -25,7 +25,7 @@ async function send(event: unknown): Promise<void> {
 /** 登入、走一次 checkout、訂閱生效；回傳 token、Account id 與 Paddle subscription id。 */
 async function subscriber(fields: Partial<SubscriptionFields> = {}): Promise<{ token: string; accountId: string; subscriptionId: string }> {
   const token = await signIn();
-  const accountId = await checkoutAccountId(token);
+  const accountId = await accountIdOf(token);
   await send(subscriptionEvent({ accountId, ...fields }));
   return { token, accountId, subscriptionId: `sub_test_${accountId}` };
 }

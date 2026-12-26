@@ -9,10 +9,8 @@
  * 免費額度用完（#92）：Worker 回 402 → SW 的 Hosted Translator → side panel 重新向 Worker 讀額度，這串訊息與 API 契約只有這裡測得到；
  * 全站狀態的紅色那列（#185）：402 → transcript 的 quotaExhausted → content script 視窗右上角的面板 → 點了 SW 打開帳號與訂閱頁（#213）；
  * 顯示規則（哪一行文字、警告色、按鈕）在 src/ui/view.test.ts。
- * 訂閱（#94、#176、spec #254）：side panel 的「查看方案」打開帳號頁 → 帳號頁的「訂閱年繳」向 Worker 建立 checkout、請 SW 用新分頁打開 checkout 頁
- * → Paddle 的 webhook 送到 Worker → SW 查到訂閱中就關掉付款分頁、side panel 重讀額度、顯示「已訂閱（年繳）」與本月額度。
- * onboarding 第 3 步選季繳：把扣款週期帶到 Worker 的結帳 API。Worker 的 Paddle 是假的（env.test），webhook 由測試用 env.test 的 secret 簽好送出；
- * 真的 Paddle sandbox 只在 `npm run smoke:paddle`。webhook 與額度的規則在 worker/src/subscription.test.ts。
+ * Worker 不再開始新的訂閱（#411）：訂閱中的帳號由測試用 env.test 的 secret 簽好 Paddle 的 webhook 直接送給 Worker。
+ * webhook 與額度的規則在 worker/src/subscription.test.ts。
  * 已訂閱的帳號（#167）：onboarding 的第 3 步一進來就向 Worker 讀方案，訂閱中就不顯示方案選擇。
  * 帳號與訂閱頁（#213）：設定頁的「管理帳號與訂閱 ↗」打開帳號頁；刪除帳號（#95）在帳號頁 → 確認畫面 → Worker 的 DELETE /v1/account →
  * 清掉 session → 帳號頁與 side panel 都回到未登入。帳號頁顯示什麼在 src/ui/view.test.ts，刪除的規則在
@@ -20,12 +18,11 @@
  */
 import { createHmac, randomUUID } from 'node:crypto';
 import type { BrowserContext, Page } from '@playwright/test';
-import { createHostedAccountClient } from '../src/shared/hosted-account-client.ts';
 import { DEV_FREE_PAGES_PATH, FREE_PAGES, PADDLE_WEBHOOK_PATH } from '../src/shared/hosted-api.ts';
 import { PRACTICE_URL } from '../src/ui/links.ts';
-import { activateOnMockSite, expect, openSettings, retranslateVisible, selectTranslationMode, statusLines, test } from './fixtures.ts';
+import { activateOnMockSite, expect, openSettings, retranslateVisible, selectTranslationMode, test } from './fixtures.ts';
 import { VERTICAL_VIEW_HEIGHT } from './mock-site/vertical-scroll.ts';
-import { finishOnboarding, lastCode, onboardingPage, signInFromPanel, signInWithEmail } from './sign-in.ts';
+import { ensureAccount, finishOnboarding, onboardingPage, signInFromPanel, signInWithEmail } from './sign-in.ts';
 import { WORKER_URL } from './worker.ts';
 
 test.use({ viewport: null, fakeTranslator: true, requireApiKey: true });
@@ -86,27 +83,10 @@ test.describe('全新安裝', () => {
     await expect(transcript.getByText('早安！今天好早喔')).toBeVisible();
   });
 
-  // unit 測不到的（spec #254）：onboarding 第 3 步選的扣款週期一路帶到 Worker 的結帳 API（假 Paddle 的 transaction id 帶著它）、
-  // SW 用新分頁打開付款頁，onboarding 換成付款中。選項與按鈕文字在 src/onboarding/plan-choice.test.ts。
-  // extensionId 沒用到值，但要有它才會等外掛裝好、SW 打開 onboarding 分頁（只拿 context 的話等不到）。
-  // oxlint-disable-next-line no-unused-vars -- 要解構出 extensionId 才會啟用這個 fixture（見上一行）
-  test('onboarding 第 3 步選季繳：主按鈕是「訂閱季繳，前往付款」，打開季繳的付款頁，付款中顯示「你選的是 季繳」', async ({ context, extensionId: _ }, testInfo) => {
-    const onboarding = await onboardingPage(context);
-    await onboarding.getByRole('button', { name: '開始設定' }).click();
-    await signInWithEmail(onboarding, freshEmail(testInfo.workerIndex));
-    await onboarding.getByRole('radio', { name: /季繳・每 3 個月扣款 US\$15/ }).check();
-
-    const checkout = await openCheckout(onboarding, context, '訂閱季繳，前往付款');
-
-    await expect.poll(() => checkout.url()).toMatch(/^http:\/\/localhost:4321\/zh-tw\/checkout\?_ptxn=txn_fake_quarterly_/);
-    await expect(onboarding.getByRole('heading', { name: '在付款分頁完成付款' })).toBeVisible();
-    await expect(onboarding.getByText('你選的是 季繳・每 3 個月扣款 US$15・平均每月 US$5。', { exact: false })).toBeVisible();
-  });
-
   // unit 測不到的（#167）：onboarding 的第 3 步真的向 Worker 讀方案。設定完成後再打開「登入」是重新登入，不再經過選擇方案
   test('已訂閱的帳號：onboarding 登入後直接顯示「已訂閱」，不出現方案選擇；設定完成後重開登入是「已登入」', async ({ context, extensionId }, testInfo) => {
     const email = freshEmail(testInfo.workerIndex);
-    await subscribeWithoutExtension(email);
+    await subscribe(email);
 
     const onboarding = await onboardingPage(context);
     await onboarding.getByRole('button', { name: '開始設定' }).click();
@@ -125,15 +105,11 @@ test.describe('全新安裝', () => {
   });
 });
 
-/** 不經過外掛，直接向本機 Worker 登入、建立 checkout、送 webhook：這個 email 的 Account 已經訂閱中。 */
-async function subscribeWithoutExtension(email: string): Promise<void> {
-  const client = createHostedAccountClient({ apiUrl: WORKER_URL, fetch: (url, init) => fetch(url, init) });
-  expect((await client.sendCode(email)).ok).toBe(true);
-  const verified = await client.verifyCode(email, await lastCode(email));
-  if (!verified.ok) throw new Error(`登入失敗：${verified.message}`);
-  const checkout = await client.checkout(verified.token, 'zh-tw', 'yearly');
-  if (!checkout.ok) throw new Error(`checkout 失敗：${checkout.message}`);
-  await sendSubscriptionCreated(accountIdFromCheckout(checkout.url));
+/** 這個 email 的 Account 已經訂閱中（像停止新訂閱之前就付過款），回傳 Account id。登入前先做，外掛一登入就讀到訂閱中。 */
+async function subscribe(email: string, customerId?: string): Promise<string> {
+  const accountId = await ensureAccount(email);
+  await sendSubscriptionCreated(accountId, customerId);
+  return accountId;
 }
 
 /** wrangler.jsonc 的 env.test 的 PADDLE_WEBHOOK_SECRET（假值）。 */
@@ -142,11 +118,8 @@ const TEST_WEBHOOK_SECRET = 'pdl_ntfset_browser_test';
 /** worker/src/paddle.ts 的假 Paddle 拒絕替這個 customer 建立 portal session（像 API key 少了 customer_portal_session.write）。 */
 const PORTAL_FORBIDDEN_CUSTOMER = 'ctm_fake_portal_forbidden';
 
-/** 假 Paddle 的 transaction id 是 txn_fake_<Billing Period>_<Account id>，放在 checkout 頁網址的 _ptxn。 */
-const accountIdFromCheckout = (url: string) => new URL(url).searchParams.get('_ptxn')!.replace(/^txn_fake_(quarterly|yearly)_/, '');
-
 /**
- * 像 Paddle 一樣簽好、送一個 subscription.created 給本機 Worker；custom_data 的 Account id 是 Worker 建立 transaction 時放的。
+ * 像 Paddle 一樣簽好、送一個 subscription.created 給本機 Worker；custom_data 放 Account id。
  * 平行的測試共用同一個 Worker，而 Worker 用 event_id 去重：event_id 要每次都不同，同一毫秒送出的另一個 webhook 才不會被當成重送略過。
  */
 async function sendSubscriptionCreated(accountId: string, customerId = `ctm_browser_${accountId}`): Promise<void> {
@@ -212,72 +185,6 @@ async function signInOnPanel(panel: Page, context: BrowserContext, email: string
   await panel.getByRole('button', { name: '返回' }).click();
 }
 
-/** 仿 canvas 網站（預設網址）一開始畫面上看得到的 Page 數。 */
-const VISIBLE_PAGES = 2;
-
-/**
- * 等登入後畫面上的頁都翻完、扣完頁：每頁都「已翻譯」，而且額度已經重讀成扣完的數字。
- * 之後才能訂閱，不然還在翻的頁會在訂閱生效後才扣，扣到每月額度（3,000 變 2,998）。
- */
-async function waitForVisiblePagesCharged(panel: Page): Promise<void> {
-  await expect(statusLines(panel).filter({ hasText: /^已翻譯・/ })).toHaveCount(VISIBLE_PAGES);
-  await expect(panel.getByRole('status', { name: '剩餘額度' })).toHaveText(new RegExp(`^免費額度剩 ${FREE_PAGES - VISIBLE_PAGES} 頁`));
-}
-
-// unit 測不到的（#176、spec #254）：side panel 的「查看方案」帶著漫畫分頁打開帳號頁、帳號頁 → SW 的 payment:open、SW 真的向 Worker 查方案、
-// 用真的 chrome.tabs 關掉付款分頁，再透過 chrome.storage.session 讓 side panel 顯示「已訂閱（年繳）」。
-// 什麼時候關、切回哪個分頁的規則在 src/background/payment-return.test.ts，文字在 src/ui/view.test.ts。
-test('訂閱：side panel 的「查看方案」打開帳號頁，選年繳用新分頁打開 checkout 頁；webhook 送到 Worker 後，SW 關掉付款分頁，side panel 顯示已訂閱（年繳）與本月額度', async ({
-  context,
-  sw,
-  extensionId,
-  mockSite,
-}, testInfo) => {
-  const { panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-  await signInOnPanel(panel, context, freshEmail(testInfo.workerIndex));
-  const remaining = panel.getByRole('status', { name: '剩餘額度' });
-  // 登入後畫面上的頁會直接翻（扣頁），等全部扣完再訂閱
-  await waitForVisiblePagesCharged(panel);
-
-  const account = await openPlansFromPanel(panel, context);
-  await expect.poll(() => account.url()).toBe(`chrome-extension://${extensionId}/settings.html?from=${tabId}#account`);
-  const checkout = await openCheckout(account, context, '訂閱年繳');
-  await expect.poll(() => checkout.url()).toMatch(/^http:\/\/localhost:4321\/zh-tw\/checkout\?_ptxn=txn_fake_yearly_/);
-  const accountId = accountIdFromCheckout(checkout.url());
-
-  // 讀者付完款不必自己切回來：SW 每 3 秒查一次，查到訂閱中就關掉付款分頁、通知 side panel 重讀額度
-  const closed = checkout.waitForEvent('close');
-  await sendSubscriptionCreated(accountId);
-  await closed;
-
-  await expect(panel.getByRole('group', { name: '已訂閱' })).toHaveText(/✓ 已訂閱（年繳），每月可翻 3,000 頁。/);
-  await expect(remaining).toHaveText(/^本月剩 3,000 頁・\d+ 月 \d+ 日重置$/);
-  await panel.getByRole('group', { name: '已訂閱' }).getByRole('button', { name: '知道了' }).click();
-  await expect(panel.getByRole('group', { name: '已訂閱' })).toHaveCount(0);
-  await openSettings(panel);
-  const settings = panel.getByRole('region', { name: '設定' });
-  await expect(settings.getByText('訂閱中', { exact: true })).toBeVisible();
-  await expect(settings.getByRole('button', { name: '管理帳號與訂閱 ↗' })).toBeVisible();
-});
-
-/** side panel 剩餘額度那一行的「查看方案」打開帳號與訂閱頁。 */
-async function openPlansFromPanel(panel: Page, context: BrowserContext): Promise<Page> {
-  const opened = context.waitForEvent('page');
-  await panel.getByRole('status', { name: '剩餘額度' }).getByRole('button', { name: '查看方案' }).click();
-  return opened;
-}
-
-/**
- * 在 page（帳號頁或 onboarding）按 button 打開付款分頁。本機的產品網站沒有啟動，只看網址：Worker 自己組的 checkout 頁，
- * transaction id（假 Paddle 帶扣款週期與 Account id）。網站回空白頁：連不上的話網址會變成 chrome-error://（Linux 上立刻就變），就看不到原本的網址。
- */
-async function openCheckout(page: Page, context: BrowserContext, button: string): Promise<Page> {
-  await context.route('http://localhost:4321/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
-  const opened = context.waitForEvent('page');
-  await page.getByRole('button', { name: button }).click();
-  return opened;
-}
-
 /** 設定頁的「管理帳號與訂閱 ↗」打開帳號與訂閱頁（#213）。 */
 async function openAccountFromSettings(panel: Page, context: BrowserContext): Promise<Page> {
   await openSettings(panel);
@@ -325,38 +232,6 @@ test('直式捲動的長 Page 捲動兩次只扣一頁：扣掉最後一頁之�
   expect(await sw.evaluate(() => globalThis.__translateCalls ?? 0)).toBe(0);
 });
 
-/**
- * 「查看方案」→ 帳號頁的「訂閱年繳」拿到 Account id、送 webhook，回到 side panel 時已經是訂閱中；回傳 Account id。
- * 畫面上還有頁在翻的話先 waitForVisiblePagesCharged。
- */
-async function subscribeOnPanel(panel: Page, context: BrowserContext, customerId?: string): Promise<string> {
-  const checkout = await openCheckout(await openPlansFromPanel(panel, context), context, '訂閱年繳');
-  await expect.poll(() => checkout.url()).toMatch(/_ptxn=txn_fake_/);
-  const closed = checkout.waitForEvent('close');
-  const accountId = accountIdFromCheckout(checkout.url());
-  await sendSubscriptionCreated(accountId, customerId);
-  await closed;
-  await expect(panel.getByRole('status', { name: '剩餘額度' })).toHaveText(/^本月剩 3,000 頁/);
-  return accountId;
-}
-
-// unit 測不到的：帳號頁按下的扣款週期一路帶到 Worker 的結帳 API（假 Paddle 的 transaction id 帶著它）、SW 用新分頁打開付款頁，
-// 帳號頁從 SW 記的付款狀態換成付款中（#257）。各種付款狀態顯示什麼在 src/ui/view.test.ts，price 的選擇在 worker/src/subscription.test.ts。
-test('帳號頁選年繳：打開年繳的付款頁，帳號頁顯示「你選的是 年繳」並收起訂閱區塊', async ({ context, sw, extensionId, mockSite }, testInfo) => {
-  const { panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-  await signInOnPanel(panel, context, freshEmail(testInfo.workerIndex));
-  const account = await openAccountFromSettings(panel, context);
-  await context.route('http://localhost:4321/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
-
-  const opened = context.waitForEvent('page');
-  await account.getByRole('region', { name: '訂閱' }).getByRole('button', { name: '訂閱年繳' }).click();
-  const checkout = await opened;
-
-  await expect.poll(() => checkout.url()).toMatch(/^http:\/\/localhost:4321\/zh-tw\/checkout\?_ptxn=txn_fake_yearly_/);
-  await expect(account.getByRole('status', { name: '在付款分頁完成付款' })).toContainText('你選的是 年繳・每年扣款 US$48・平均每月 US$4・省 20%。');
-  await expect(account.getByRole('region', { name: '訂閱' })).toHaveCount(0);
-});
-
 // unit 測不到的（#260）：Worker 記下 transaction.completed 的扣款、GET /v1/account 的 refund 一路到帳號頁的退款區塊，
 // 原生 <dialog> 的確認對話框、退款 API 經過假 Paddle 成功後帳號頁重讀成「退款處理中」。哪些情況顯示退款區塊在 src/ui/view.test.ts，
 // 退款 API 的規則在 worker/src/refund-request.test.ts。
@@ -367,16 +242,16 @@ test('申請退款：訂閱並扣款後，帳號頁按「申請退款」並確�
   mockSite,
 }, testInfo) => {
   const { panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-  await signInOnPanel(panel, context, freshEmail(testInfo.workerIndex));
-  await waitForVisiblePagesCharged(panel);
-  await sendTransactionCompleted(await subscribeOnPanel(panel, context));
+  const email = freshEmail(testInfo.workerIndex);
+  await sendTransactionCompleted(await subscribe(email));
+  await signInOnPanel(panel, context, email);
   const account = await openAccountFromSettings(panel, context);
   const plan = account.getByRole('region', { name: '目前方案' });
   await expect(plan.getByRole('group', { name: '退款' })).toContainText('扣款後 14 天內可以申請全額退款');
 
   await plan.getByRole('button', { name: '申請退款' }).click();
   const dialog = account.getByRole('dialog', { name: '退款 US$48，並結束訂閱？' });
-  await expect(dialog).toContainText(`訂閱前剩下的 ${FREE_PAGES - VISIBLE_PAGES} 頁免費額度會恢復可用。`);
+  await expect(dialog).toContainText(`訂閱前剩下的 ${FREE_PAGES} 頁免費額度會恢復可用。`);
   await dialog.getByRole('button', { name: '確定退款' }).click();
 
   await expect(plan.getByRole('status', { name: '退款處理中' })).toBeVisible();
@@ -386,7 +261,7 @@ test('申請退款：訂閱並扣款後，帳號頁按「申請退款」並確�
 });
 
 // unit 測不到的：Worker 的 502 經過 hosted-account-client 回到帳號頁，畫面真的出現錯誤、沒有打開新分頁（#156）。
-// 「訂閱」失敗走同一個 usePaymentAction 與 PaymentUnavailable，只留「管理訂閱」這一條代表路徑。
+// 
 test('管理訂閱：設定頁的「管理帳號與訂閱 ↗」打開帳號頁；Paddle 拒絕建立 customer portal 時，帳號頁顯示付款服務暫時無法使用，不打開新分頁', async ({
   context,
   sw,
@@ -394,9 +269,9 @@ test('管理訂閱：設定頁的「管理帳號與訂閱 ↗」打開帳號頁�
   mockSite,
 }, testInfo) => {
   const { panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-  await signInOnPanel(panel, context, freshEmail(testInfo.workerIndex));
-  await waitForVisiblePagesCharged(panel);
-  await subscribeOnPanel(panel, context, PORTAL_FORBIDDEN_CUSTOMER);
+  const email = freshEmail(testInfo.workerIndex);
+  await subscribe(email, PORTAL_FORBIDDEN_CUSTOMER);
+  await signInOnPanel(panel, context, email);
   const account = await openAccountFromSettings(panel, context);
   await expect.poll(() => account.url()).toBe(`chrome-extension://${extensionId}/settings.html#account`);
   await expect(account.getByRole('region', { name: '目前方案' })).toContainText('下次續訂');

@@ -4,8 +4,7 @@
  */
 import { exports } from 'cloudflare:workers';
 import { vi } from 'vitest';
-import { CHECKOUT_PATH, PADDLE_WEBHOOK_PATH } from '../../../src/shared/hosted-api.ts';
-import { post } from './http.ts';
+import { PADDLE_WEBHOOK_PATH } from '../../../src/shared/hosted-api.ts';
 
 export const PADDLE_TEST_SECRET = 'pdl_ntfset_worker_test';
 
@@ -181,19 +180,4 @@ export function fakePaddle(responses: (() => Response)[]) {
     return next();
   });
   return { calls };
-}
-
-export const transactionCreated = (id = `txn_test_${crypto.randomUUID().slice(0, 8)}`) => () =>
-  Response.json({ data: { id, status: 'ready', checkout: { url: 'https://approved.example/pay?_ptxn=' + id } } }, { status: 201 });
-
-/**
- * 走一次建立 checkout，回傳 Worker 放進 transaction custom_data 的 Account id（webhook 事件要帶它）。
- * 之後要再呼叫 fetch 的測試自己 vi.restoreAllMocks()。
- */
-export async function checkoutAccountId(token: string): Promise<string> {
-  const paddle = fakePaddle([transactionCreated()]);
-  const response = await post(CHECKOUT_PATH, { locale: 'zh-tw', billingPeriod: 'yearly' }, { token });
-  if (response.status !== 200) throw new Error(`checkout 失敗：${response.status} ${await response.text()}`);
-  vi.restoreAllMocks();
-  return (paddle.calls[0]!.body as { custom_data: { account_id: string } }).custom_data.account_id;
 }

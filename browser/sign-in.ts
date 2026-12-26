@@ -3,7 +3,7 @@
  * browser test 與 smoke 共用；每個測試傳不同的 email，Worker 的狀態不會互相影響。
  */
 import type { BrowserContext, Page } from '@playwright/test';
-import { DEV_OUTBOX_PATH } from '../src/shared/hosted-api.ts';
+import { DEV_ACCOUNT_PATH, DEV_OUTBOX_PATH } from '../src/shared/hosted-api.ts';
 import { expect } from './fixtures.ts';
 import { WORKER_URL } from './worker.ts';
 
@@ -13,8 +13,20 @@ export async function lastCode(email: string): Promise<string> {
   return ((await response.json()) as { code: string }).code;
 }
 
+/** 這個 email 的 Account 的 id，還沒有就建立（登入不再建立 Account，#411）。 */
+export async function ensureAccount(email: string): Promise<string> {
+  const response = await fetch(`${WORKER_URL}${DEV_ACCOUNT_PATH}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { accountId: string }).accountId;
+}
+
 /** 在停在「同意並登入」的 onboarding 頁寄送驗證碼、輸入、按「登入」。 */
 async function enterCode(onboarding: Page, email: string): Promise<void> {
+  await ensureAccount(email);
   await onboarding.getByRole('region', { name: '同意並登入' }).getByLabel('Email').fill(email);
   await onboarding.getByRole('button', { name: '同意並寄送驗證碼' }).click();
   const verify = onboarding.getByRole('region', { name: '輸入驗證碼' });
