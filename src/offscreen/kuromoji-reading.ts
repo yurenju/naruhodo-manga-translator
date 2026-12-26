@@ -51,18 +51,40 @@ function okuriganaOmitted(
   return { reading, pronunciation };
 }
 
+/** 「他」固定讀 た 的說法，寫的是「他」後面接的字。 */
+const TA_IDIOM = /^(の追随|に類[をのがす]|に例を見|を圧|を排|を凌駕|を(寄|よ)せ(付|つ)け|を(顧|かえり)み)/;
+
+/**
+ * 單獨當名詞的「他」（他に、他の人、他は）讀 ほか：IPADIC 給 タ，只有前面有修飾語（この他に）時才給 ホカ。
+ * 複合詞讀 た：他人、自他在字典裡是一個詞，他部署的「他」是接頭詞；他店、他局的「他」也標成名詞，靠後面的接尾詞認出來。
+ */
+function isHoka(tokens: readonly kuromoji.IpadicFeatures[], i: number): boolean {
+  const token = tokens[i]!;
+  if (token.surface_form !== '他' || token.pos !== '名詞' || token.reading !== 'タ') return false;
+  const next = tokens[i + 1];
+  if (next?.pos === '名詞' && next.pos_detail_1 === '接尾') return false;
+  // 自己と他、自と他：跟「自」相對的他
+  if (tokens[i - 1]?.surface_form === 'と' && /^自己?$/.test(tokens[i - 2]?.surface_form ?? '')) return false;
+  const after = tokens.slice(i + 1).map((t) => t.surface_form).join('');
+  return !TA_IDIOM.test(after);
+}
+
 /**
  * kuromoji 的詞，整理成我們用的樣子。IPADIC 把踊り字「々」切成沒有讀音的記號（只々 → 只／々）：
  * 併進前一個詞，讀音重複一次（ただただ），ルビ與羅馬拼音才不會漏掉。
  */
 function words(t: kuromoji.Tokenizer<kuromoji.IpadicFeatures>, tokens: kuromoji.IpadicFeatures[]): RomajiToken[] {
   const out: RomajiToken[] = [];
-  for (const token of tokens) {
+  for (const [i, token] of tokens.entries()) {
     const prev = out.at(-1);
     if (token.surface_form === '々' && prev?.reading) {
       prev.surface += '々';
       prev.reading += prev.reading;
       if (prev.pronunciation) prev.pronunciation += prev.pronunciation;
+      continue;
+    }
+    if (isHoka(tokens, i)) {
+      out.push({ surface: token.surface_form, pos: token.pos, posDetail1: token.pos_detail_1, reading: 'ホカ', pronunciation: 'ホカ' });
       continue;
     }
     const guessed = token.word_type === 'UNKNOWN' && !known(token.reading) ? okuriganaOmitted(t, token.surface_form) : undefined;

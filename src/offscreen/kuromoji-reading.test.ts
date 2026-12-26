@@ -55,6 +55,36 @@ describe('ルビ照 kuromoji 的詞對齊', () => {
   });
 });
 
+describe('單獨的「他」（Discussion #396）', () => {
+  it('讀 ほか，ルビ與羅馬拼音都是', () => {
+    const r = read('他にも5人あの島に残ってる!?');
+    expect(r.讀音).toContain('ほかにも');
+    expect(r.羅馬拼音).toMatch(/^hoka ni mo /);
+    expect(ruby('他にも5人あの島に残ってる!?')).toMatch(/^他\(ほか\)にも/);
+    expect(ruby('他の店を探そう')).toBe('他(ほか)の店(みせ)を探(さが)そう');
+    expect(ruby('他は全部売れた')).toMatch(/^他\(ほか\)は/);
+  });
+
+  it('固定讀 た 的說法照舊', () => {
+    expect(ruby('他の追随を許さない')).toMatch(/^他\(た\)の/);
+    expect(ruby('他に類を見ない')).toMatch(/^他\(た\)に/);
+    expect(ruby('他を圧倒する')).toMatch(/^他\(た\)を/);
+    expect(ruby('他を寄せ付けない')).toMatch(/^他\(た\)を/);
+    expect(ruby('他をよせつけない')).toMatch(/^他\(た\)を/);
+    expect(read('自己と他の境目').讀音).toContain('じことたの');
+    expect(ruby('他に類似の品はない')).toMatch(/^他\(ほか\)に/);
+  });
+
+  it('複合詞裡的「他」不受影響', () => {
+    expect(ruby('他人と他国')).toBe('他人(たにん)と他国(たこく)');
+    expect(ruby('自他の区別')).toBe('自他(じた)の区別(くべつ)');
+    expect(read('他部署の人').讀音).toBe('たぶしょのひと');
+    expect(read('他店より安い').讀音).toBe('たてんよりやすい');
+    expect(read('他局の番組').讀音).toBe('たきょくのばんぐみ');
+    expect(ruby('その他')).toBe('その他(た)');
+  });
+});
+
 describe('羅馬拼音', () => {
   it('獨立成一個詞的長音「ー」拉長前一個母音', () => {
     expect(read('えーおいしー').羅馬拼音).toBe('ē oishī');
