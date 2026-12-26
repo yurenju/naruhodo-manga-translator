@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process';
 import { posix, win32 } from 'node:path';
 import { evalInExtensionsPage, isListening, poll, withExtensionPage, type Cdp } from './debug-cdp.ts';
+import { INSTALLED_CHROMIUM } from './installed-chromium.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -19,8 +20,6 @@ export function dataDir({ platform, env, home }: { platform: NodeJS.Platform; en
   return path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'naruhodo');
 }
 
-/** 雲端環境（Claude Code on the web）預先裝好的 Chromium，版本不跟 repo 的 Playwright 走。 */
-const INSTALLED_CHROMIUM = '/opt/pw-browsers/chromium';
 /** 雲端環境附的啟動工具：Chromium 以 root 執行時會拒絕啟動，經過它就能開，而且 sandbox 還在。 */
 const KEEP_SANDBOX_ON = '/opt/pw-browsers/keep-sandbox-on';
 

@@ -36,18 +36,8 @@ test('從「選項」打開設定頁：左側導覽切換分類、重新整理�
 
   // 已經開著：不多開一個分頁
   const pages = context.pages().length;
-  // 暫時的診斷輸出，找到 CI 失敗的原因後移除
-  const dump = async (label: string) =>
-    console.log('DIAG', label, JSON.stringify(await sw.evaluate(async () => ({ tabs: await chrome.tabs.query({}), windows: await chrome.windows.getAll() }))), JSON.stringify(context.pages().map((p) => p.url())), context.browser()?.version());
-  await dump('before');
   await sw.evaluate(() => chrome.runtime.openOptionsPage());
-  for (const ms of [0, 300, 1500]) {
-    await new Promise((r) => setTimeout(r, ms));
-    await dump(`after ${ms}`);
-  }
-  // 列出網址而不是只數個數，失敗時看得出那個分頁變成什麼
-  const settingsUrl = `chrome-extension://${extensionId}/settings.html`;
-  await expect.poll(() => sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.url ?? '（讀不到網址）'))).toEqual(expect.arrayContaining([expect.stringContaining(settingsUrl)]));
+  await expect.poll(() => sw.evaluate(async () => (await chrome.tabs.query({ url: chrome.runtime.getURL('settings.html*') })).length)).toBe(1);
   expect(context.pages()).toHaveLength(pages);
 
   // 設定頁改了，側邊欄 ⚙ 立刻跟著變；反過來也一樣

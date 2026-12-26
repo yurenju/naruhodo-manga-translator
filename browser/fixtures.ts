@@ -1,7 +1,8 @@
 /**
  * 用 launchPersistentContext＋--load-extension 載入 dist/e2e（spec #27 第 12 節）。
- * 用 Playwright 內建的 Chromium（channel: 'chromium'），新版一般 Chrome 已不接受 --load-extension。
+ * 用 Playwright 內建的 Chromium（channel: 'chromium'；雲端環境用預先裝好的那個），新版一般 Chrome 已不接受 --load-extension。
  */
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, test as base, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test';
 import type { Message, PagesResponse, PipelineConfig, TestConfig } from '../src/shared/messages.ts';
 import type { NotesEntry } from '../src/shared/translator.ts';
+import { chromiumOverride } from '../scripts/installed-chromium.ts';
 import { startMockSite, type MockSite } from './mock-site/server.ts';
 
 const EXTENSION_DIR = fileURLToPath(new URL('../dist/e2e', import.meta.url));
@@ -41,6 +43,8 @@ export async function launchWithExtension(
   await seedLocalState(userDataDir);
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
+    // 雲端環境沒有 repo 那一版的 Chromium，用它預先裝好的
+    executablePath: chromiumOverride(chromium.executablePath(), existsSync),
     // headless 預設 --hide-scrollbars：捲軸不占寬度。量「捲軸出現把版面擠窄」的測試要真的捲軸
     ...(scrollbars ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}),
     args: [
