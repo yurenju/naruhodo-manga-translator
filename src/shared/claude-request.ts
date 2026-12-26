@@ -310,19 +310,25 @@ export function suspectLines(input: TranslateInput['items'], items: readonly Tra
 
 const PROBLEM: Record<Suspicion, string> = {
   empty: 'zh 是空字串。請翻譯這一段；只有原文是無法判斷的亂碼時才把 unreadable 設為 true。',
-  kana: 'zh 裡還有假名。請把假名的部分翻成中文，名字音譯成中文字；只有現實中真的存在、沒有官方中文寫法的名稱可以保留原文。',
+  kana: '上次的 zh 沒有把日文全部翻成中文。請把整句的意思重新翻成繁體中文，不要留下假名；名字音譯成中文字；只有現實中真的存在、沒有官方中文寫法的名稱可以保留原文。',
   latin: 'zh 裡有原文沒有的英文字母。請改寫成中文；只有現實中真的存在的名稱照官方寫法。',
 };
 
 /**
  * 補翻的 request body：跟 ① 一模一樣（system 與前面的 user 內容逐字相同，吃得到 prompt cache），最後多一段說哪幾項有問題、
  * 只要重翻這幾項。整頁的原文都還在，模型看得到前後文。
+ * 留著假名的那幾項不附上一次的 zh，problem 也要說重翻整句：附了 zh、或只說把假名的部分翻成中文時，模型常把整句日文照抄回來（Discussion #366）。
  */
 export function retranslateRequest(input: TranslateInput, items: readonly TranslatedItem[], suspects: readonly SuspectLine[]): MessagesRequest {
   const request = translateRequest(input);
   const ja = new Map(input.items.map((i) => [i.id, i.原文]));
   const zh = new Map(items.map((i) => [i.id, i.譯文]));
-  const again = suspects.map(({ id, reasons }) => ({ id, ja: ja.get(id) ?? '', zh: zh.get(id) ?? '', problem: reasons.map((r) => PROBLEM[r]).join('') }));
+  const again = suspects.map(({ id, reasons }) => ({
+    id,
+    ja: ja.get(id) ?? '',
+    ...(reasons.includes('kana') ? {} : { zh: zh.get(id) ?? '' }),
+    problem: reasons.map((r) => PROBLEM[r]).join(''),
+  }));
   const text = `上一次回答裡，下面這幾項的 zh 有問題（problem 說明哪裡不對）。請只重新翻譯這幾項：items 只回傳這幾個 id，其他項不要回傳；names 照常先填。\n${JSON.stringify(again)}`;
   const [message] = request.messages;
   return { ...request, messages: [{ role: 'user', content: [...message!.content, { type: 'text', text }] }] };

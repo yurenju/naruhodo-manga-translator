@@ -309,9 +309,22 @@ describe('譯文檢查與補翻（Discussion #296、#297、#309）', () => {
     const [instruction, list] = content.at(-1)!.text.split('\n');
     expect(instruction).toMatch(/只重新翻譯這幾項.*其他項不要回傳/);
     expect(JSON.parse(list!)).toEqual([
-      { id: 'b2', ja: 'ミナトさんからだ', zh: '是ミナト姐打來的。', problem: expect.stringMatching(/假名/) },
+      { id: 'b2', ja: 'ミナトさんからだ', problem: expect.stringMatching(/整句.*假名/) },
       { id: 'b3', ja: 'リアルに思い出せない', zh: '我 real 的想不起來', problem: expect.stringMatching(/英文字母/) },
       { id: 'b4', ja: 'いるんか？', zh: '', problem: expect.stringMatching(/空字串/) },
+    ]);
+  });
+
+  it('譯文留著假名的那一項：補翻的 request 不附上一次的 zh，同時多出英文也一樣（Discussion #366：附了模型會整句照抄日文）', () => {
+    const items = [line('b1', '魔獣避けの障壁が崩されたぞーッ!!'), line('b2', 'マジでレア')];
+    const first = [got('b1', '魔獣避けの障壁が崩されたぞーッ!!'), got('b2', 'マジ rare')];
+
+    const body = retranslateRequest({ ...page, items }, first, suspectLines(items, first));
+
+    const list = JSON.parse(body.messages[0]!.content.at(-1)!.text.split('\n')[1]!) as unknown[];
+    expect(list).toEqual([
+      { id: 'b1', ja: '魔獣避けの障壁が崩されたぞーッ!!', problem: expect.stringMatching(/整句/) },
+      { id: 'b2', ja: 'マジでレア', problem: expect.stringMatching(/整句.*英文字母/) },
     ]);
   });
 
