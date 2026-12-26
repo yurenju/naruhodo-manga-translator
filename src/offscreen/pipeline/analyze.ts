@@ -4,6 +4,7 @@
  */
 import type { BalloonText, LooseText, Orientation, PageText, RatioRect, Reading } from '../../shared/page-text.ts';
 import { area, intersection, union, type PixelBox } from './boxes.ts';
+import { applyDigitCells, digitRuns, findDigitCells, type DigitFix } from './digit-cells.ts';
 import { fixNames, type Candidate, type SegmentNameFix } from './name-fix.ts';
 import { readingOrder, type GrayImage } from './reading-order.ts';
 
@@ -250,9 +251,30 @@ export interface AnalyzeOptions {
   notesNames?: readonly string[];
   /** 每修一處呼叫一次（id 是這段在結果裡的 id），給 trace 記。 */
   onNameFix?: (fix: SegmentNameFix) => void;
+  /** 縱中橫的多位數單獨再讀後換掉的，每一處呼叫一次（#422），給 trace 記。 */
+  onDigitFix?: (fix: DigitFix) => void;
 }
 
-export async function analyzePage(engine: Engine, image: PageImage, reading: (ja: string) => Reading, { accept, notesNames = [], onNameFix }: AnalyzeOptions = {}): Promise<PageText> {
+/**
+ * 直排的段裡縱中橫的多位數單獨裁出來再讀一次，讀到的換回原文（#422）。原文沒有像數字的字、或找不到那種格子的頁不多跑 OCR。
+ */
+async function rereadDigits(engine: Engine, image: PageImage, gray: GrayImage, units: readonly Unit[], recognized: readonly Recognized[], onDigitFix?: AnalyzeOptions['onDigitFix']): Promise<Recognized[]> {
+  const cells = units.map(({ textBbox }, i) => (orientation(textBbox) === 'vertical' && digitRuns(recognized[i]?.text ?? '').length > 0 ? findDigitCells(gray, textBbox) : []));
+  const boxes = cells.flatMap((found) => found.map((cell) => cell.box));
+  if (boxes.length === 0) return [...recognized];
+  const readings = await engine.recognize(image, boxes);
+  let next = 0;
+  return recognized.map((ocr, i) => {
+    const found = cells[i]!;
+    const { ocr: fixed, fixes } = applyDigitCells(ocr, found, readings.slice(next, (next += found.length)));
+    for (const fix of fixes) onDigitFix?.(fix);
+    return fixed;
+  });
+}
+
+const orientation = (b: PixelBox): Orientation => (b[3] >= b[2] ? 'vertical' : 'horizontal');
+
+export async function analyzePage(engine: Engine, image: PageImage, reading: (ja: string) => Reading, { accept, notesNames = [], onNameFix, onDigitFix }: AnalyzeOptions = {}): Promise<PageText> {
   const { width, height } = image;
   const ratio = ([x, y, w, h]: PixelBox): RatioRect => ({ x: x / width, y: y / height, w: w / width, h: h / height });
   const detections = nms((await engine.detect(image)).filter((d) => d.score >= SCORE_THRESHOLD));
@@ -261,11 +283,11 @@ export async function analyzePage(engine: Engine, image: PageImage, reading: (ja
   const units = all.filter((u) => accept?.(ratio(u.bbox), u.kind) ?? true);
   // accept 不收的段字還在圖上，裁切一樣要避開
   const textBoxes = all.map((u) => u.textBbox);
-  const recognized = await engine.recognize(
+  const whole = await engine.recognize(
     image,
     units.map((u) => trimToNeighbours(ocrBox(u.textBbox, width, height), u.textBbox, textBoxes, gray)),
   );
-  const orientation = (b: PixelBox): Orientation => (b[3] >= b[2] ? 'vertical' : 'horizontal');
+  const recognized = await rereadDigits(engine, image, gray, units, whole, onDigitFix);
 
   const result: PageText = { balloons: [], looseText: [] };
   let order = 0;

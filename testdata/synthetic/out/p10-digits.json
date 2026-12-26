@@ -1,0 +1,361 @@
+{
+  "id": "p10-digits",
+  "description": "直排裡縱中橫的多位數：三到四位數擠進一格、同一段有兩個數字、跟單獨的一位數混排、夾著全是直線的字",
+  "image": "p10-digits.png",
+  "width": 880,
+  "height": 1280,
+  "readingDirection": "rtl",
+  "pages": [
+    {
+      "index": 0,
+      "bbox": [
+        0,
+        0,
+        880,
+        1280
+      ]
+    }
+  ],
+  "panels": [
+    {
+      "id": "A",
+      "page": 0,
+      "order": 1,
+      "bbox": [
+        40,
+        40,
+        800,
+        580
+      ],
+      "polygon": [
+        [
+          40,
+          40
+        ],
+        [
+          840,
+          40
+        ],
+        [
+          840,
+          620
+        ],
+        [
+          40,
+          620
+        ]
+      ]
+    },
+    {
+      "id": "B",
+      "page": 0,
+      "order": 2,
+      "bbox": [
+        40,
+        640,
+        800,
+        600
+      ],
+      "polygon": [
+        [
+          40,
+          640
+        ],
+        [
+          840,
+          640
+        ],
+        [
+          840,
+          1240
+        ],
+        [
+          40,
+          1240
+        ]
+      ]
+    }
+  ],
+  "texts": [
+    {
+      "id": "t1",
+      "kind": "balloon",
+      "shape": "ellipse",
+      "panel": "A",
+      "page": 0,
+      "order": 1,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        605,
+        55,
+        210,
+        270
+      ],
+      "textBbox": [
+        639,
+        112,
+        142,
+        156
+      ],
+      "ja": "5000円ってどれくらいかわからないけど…",
+      "jaLines": [
+        "5000円って",
+        "どれくらいか",
+        "わからない",
+        "けど…"
+      ],
+      "ruby": [],
+      "reading": "ごせんえんってどれくらいかわからないけど…",
+      "zh": "不知道五千圓有多少……"
+    },
+    {
+      "id": "t2",
+      "kind": "balloon",
+      "shape": "ellipse",
+      "panel": "A",
+      "page": 0,
+      "order": 2,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        345,
+        55,
+        190,
+        270
+      ],
+      "textBbox": [
+        386,
+        125,
+        107,
+        130
+      ],
+      "ja": "切符の値段は3000円だよ！",
+      "jaLines": [
+        "切符の",
+        "値段は",
+        "3000円だよ！"
+      ],
+      "ruby": [],
+      "reading": "きっぷのねだんはさんぜんえんだよ！",
+      "zh": "車票要三千圓喔！"
+    },
+    {
+      "id": "t3",
+      "kind": "balloon",
+      "shape": "ellipse",
+      "panel": "A",
+      "page": 0,
+      "order": 3,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        85,
+        55,
+        190,
+        270
+      ],
+      "textBbox": [
+        118,
+        130,
+        125,
+        120
+      ],
+      "ja": "全部で1000個あるんだ",
+      "jaLines": [
+        "全部で",
+        "1000個",
+        "あるんだ"
+      ],
+      "ruby": [],
+      "reading": "ぜんぶでせんこあるんだ",
+      "zh": "總共有一千個"
+    },
+    {
+      "id": "t4",
+      "kind": "balloon",
+      "shape": "ellipse",
+      "panel": "A",
+      "page": 0,
+      "order": 4,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        595,
+        340,
+        210,
+        260
+      ],
+      "textBbox": [
+        646,
+        418,
+        107,
+        104
+      ],
+      "ja": "8600円から2500円に下がった",
+      "jaLines": [
+        "8600円から",
+        "2500円に",
+        "下がった"
+      ],
+      "ruby": [],
+      "reading": "はっせんろっぴゃくえんからにせんごひゃくえんにさがった",
+      "zh": "從八千六百圓降到兩千五百圓"
+    },
+    {
+      "id": "t5",
+      "kind": "balloon",
+      "shape": "ellipse",
+      "panel": "A",
+      "page": 0,
+      "order": 5,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        350,
+        340,
+        180,
+        260
+      ],
+      "textBbox": [
+        391,
+        422,
+        100,
+        96
+      ],
+      "ja": "川の水が12月に凍った",
+      "jaLines": [
+        "川の水が",
+        "12月に",
+        "凍った"
+      ],
+      "ruby": [],
+      "reading": "かわのみずがじゅうにがつにこおった",
+      "zh": "河水在十二月結冰了"
+    },
+    {
+      "id": "t6",
+      "kind": "balloon",
+      "shape": "ellipse",
+      "panel": "A",
+      "page": 0,
+      "order": 6,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        85,
+        340,
+        190,
+        260
+      ],
+      "textBbox": [
+        131,
+        410,
+        100,
+        120
+      ],
+      "ja": "あと365日で卒業なんだね",
+      "jaLines": [
+        "あと365日で",
+        "卒業",
+        "なんだね"
+      ],
+      "ruby": [],
+      "reading": "あとさんびゃくろくじゅうごにちでそつぎょうなんだね",
+      "zh": "再三百六十五天就畢業了呢"
+    },
+    {
+      "id": "t7",
+      "kind": "narration",
+      "shape": "rect",
+      "panel": "B",
+      "page": 0,
+      "order": 7,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        615,
+        670,
+        170,
+        260
+      ],
+      "textBbox": [
+        643,
+        744,
+        116,
+        112
+      ],
+      "ja": "会場には4200人が集まった",
+      "jaLines": [
+        "会場には",
+        "4200人が",
+        "集まった"
+      ],
+      "ruby": [],
+      "reading": "かいじょうにはよんせんにひゃくにんがあつまった",
+      "zh": "會場聚集了四千兩百人"
+    },
+    {
+      "id": "t8",
+      "kind": "balloon",
+      "shape": "ellipse",
+      "panel": "B",
+      "page": 0,
+      "order": 8,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        340,
+        670,
+        200,
+        260
+      ],
+      "textBbox": [
+        386,
+        709,
+        107,
+        182
+      ],
+      "ja": "５０００円ってどれくらいなの？",
+      "jaLines": [
+        "５０００円って",
+        "どれくらい",
+        "なの？"
+      ],
+      "ruby": [],
+      "reading": "ごせんえんってどれくらいなの？",
+      "zh": "五千圓是多少？"
+    },
+    {
+      "id": "t9",
+      "kind": "balloon",
+      "shape": "ellipse",
+      "panel": "B",
+      "page": 0,
+      "order": 9,
+      "orientation": "vertical",
+      "rotate": 0,
+      "bbox": [
+        85,
+        670,
+        190,
+        260
+      ],
+      "textBbox": [
+        126,
+        748,
+        107,
+        104
+      ],
+      "ja": "一人9700円ですか!?",
+      "jaLines": [
+        "一人",
+        "9700円",
+        "ですか!?"
+      ],
+      "ruby": [],
+      "reading": "ひとりきゅうせんななひゃくえんですか!?",
+      "zh": "一個人九千七百圓嗎!?"
+    }
+  ]
+}
