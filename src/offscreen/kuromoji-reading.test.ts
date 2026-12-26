@@ -70,12 +70,17 @@ describe('單獨的「他」（Discussion #396）', () => {
     expect(ruby('他に類を見ない')).toMatch(/^他\(た\)に/);
     expect(ruby('他を圧倒する')).toMatch(/^他\(た\)を/);
     expect(ruby('他を寄せ付けない')).toMatch(/^他\(た\)を/);
+    expect(ruby('他をよせつけない')).toMatch(/^他\(た\)を/);
+    expect(read('自己と他の境目').讀音).toContain('じことたの');
+    expect(ruby('他に類似の品はない')).toMatch(/^他\(ほか\)に/);
   });
 
   it('複合詞裡的「他」不受影響', () => {
     expect(ruby('他人と他国')).toBe('他人(たにん)と他国(たこく)');
     expect(ruby('自他の区別')).toBe('自他(じた)の区別(くべつ)');
     expect(read('他部署の人').讀音).toBe('たぶしょのひと');
+    expect(read('他店より安い').讀音).toBe('たてんよりやすい');
+    expect(read('他局の番組').讀音).toBe('たきょくのばんぐみ');
     expect(ruby('その他')).toBe('その他(た)');
   });
 });
