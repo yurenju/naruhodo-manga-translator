@@ -68,4 +68,4 @@ When something fails:
 
 - Sites that need a login, `activeTab` behaviour, Chrome's real side panel, and performance measurements ([real-site-debugging.md](real-site-debugging.md)).
 - Querying production ([prod-access.md](prod-access.md)): the read-only token can read every D1 database in the Cloudflare account, and in a cloud environment it would bypass the proxy of [ADR 0011](../adr/0011-local-cloudflare-access-is-read-only-through-a-proxy.md).
-- Commenting on Discussions and closing them.
+- Closing Discussions. Commenting works from the cloud through a workflow ([issue-tracker.md](issue-tracker.md#replying-from-the-cloud)).

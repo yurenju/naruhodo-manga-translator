@@ -61,15 +61,29 @@ Issues and PRs share one number space. An issue read this way has a `pull_reques
 
 ## Discussions as a request surface
 
-**Discussions as a request surface: yes.** Issues and PRs are open to collaborators only, so users report problems, ask questions and suggest features in [Discussions](https://github.com/yurenju/naruhodo-manga-translator/discussions). There are two categories: General, and Translation Report (slug `translation-report`; keep slugs ASCII or the form template is not applied), where readers paste the Problem Report the side panel copied for them into the form's first field, pick a kind (wrong translation, misread original, other) and say what is wrong (required). Problems that do not start from a Line (text not detected, boxes in the wrong place, layout) go to General, with a screenshot cropped to the problem. `gh` has no `discussion` command. Read with `gh api` (REST), which works everywhere; commenting and closing need `gh api graphql`, which Claude Code's cloud environment refuses, so those are done on a developer's machine.
+**Discussions as a request surface: yes.** Issues and PRs are open to collaborators only, so users report problems, ask questions and suggest features in [Discussions](https://github.com/yurenju/naruhodo-manga-translator/discussions). There are two categories: General, and Translation Report (slug `translation-report`; keep slugs ASCII or the form template is not applied), where readers paste the Problem Report the side panel copied for them into the form's first field, pick a kind (wrong translation, misread original, other) and say what is wrong (required). Problems that do not start from a Line (text not detected, boxes in the wrong place, layout) go to General, with a screenshot cropped to the problem. `gh` has no `discussion` command. Read with `gh api` (REST), which works everywhere; commenting and closing need `gh api graphql`, which Claude Code's cloud environment refuses. From there, comment through a workflow ([Replying from the cloud](#replying-from-the-cloud)); closing is done on a developer's machine.
 
 A Problem Report names the Line the reader flagged and carries its original, the translation they saw and the Notes Entries in it ([ADR 0018](../adr/0018-problem-report-quotes-the-reported-line.md)); the rest is numbers. Reports from before that (no `formatVersion`) hold only numbers and the form no longer asks where; ask the reader to update the extension and report the Line again. To find their Page, open `pageUrl` in the debug Chrome, scroll to `scroll.y` and activate; when the site turns pages instead of scrolling, `npm run debug:find -- <pageHash>` turns them until the hash matches ([real-site-debugging.md](real-site-debugging.md#finding-the-page-a-problem-report-is-about)). `pageHash` is a perceptual hash compared with `findSamePage` (`src/shared/page-hash.ts`), so a different window size gives a hash a few bits off, rarely an exact match.
 
 - **List recent Discussions**: `gh api "repos/yurenju/naruhodo-manga-translator/discussions?per_page=100" --jq 'sort_by(.updated_at) | reverse | .[:20][] | "#\(.number) \(.state) \(.updated_at) \(.user.login) \(.comments) comments: \(.title)"'`
 - **Read one**: `gh api repos/yurenju/naruhodo-manga-translator/discussions/<number> --jq '{title, state, author: .user.login, body, html_url}'`, then its comments: `gh api "repos/yurenju/naruhodo-manga-translator/discussions/<number>/comments?per_page=100" --jq '.[] | {author: .user.login, reply_to: .parent_id, body}'`
-- **Fixing a Translation Report**: `/fix-translation-report <number>` (`.claude/skills/fix-translation-report/`) reads the report, re-translates the Line with `npm run report:replay`, adds a rewritten case to the translation regression suite, fixes it and opens a PR. It stops without a PR, handing the maintainer a draft, when the report has no text (an old report: a draft asking the reader to report the Line again), when the translation is not a bug (a draft explaining it to the reader), when the original was misread (a reply draft and a `needs-triage` issue draft for the recognition problem), or when no rewritten sentence reproduces the error (what it tried). It never comments on or closes the Discussion; replying stays as below. On the maintainer's machine each `report:replay` and smoke run asks for 1Password approval, so run it while the maintainer is there; in a cloud environment ([cloud-setup.md](cloud-setup.md)) nothing asks.
+- **Fixing a Translation Report**: `/fix-translation-report <number>` (`.claude/skills/fix-translation-report/`) reads the report, re-translates the Line with `npm run report:replay`, adds a rewritten case to the translation regression suite, fixes it and opens a PR. It stops without a PR, handing the maintainer a draft, when the report has no text (an old report: a draft asking the reader to report the Line again), when the translation is not a bug (a draft explaining it to the reader), when the original was misread (a reply draft and a `needs-triage` issue draft for the recognition problem), or when no rewritten sentence reproduces the error (what it tried). When its PR is merged, it tells the reader that the next version fixes it ([Replying](#replying-from-the-cloud)); it never closes the Discussion. On the maintainer's machine each `report:replay` and smoke run asks for 1Password approval, so run it while the maintainer is there; in a cloud environment ([cloud-setup.md](cloud-setup.md)) nothing asks.
 - **Turning one into an issue**: the maintainer decides. Create the issue with `needs-triage`, link the Discussion at the top, and quote what the user wrote as a quote ([public-repo.md](public-repo.md) says what may be quoted). Then reply in the Discussion with the issue link, after the maintainer approves the reply.
-- **Replying**: read only. Every comment in a Discussion speaks for the maintainer in public, so show the draft and post it (`addDiscussionComment` mutation) only after the maintainer says yes.
+- **Replying**: every comment in a Discussion speaks for the project in public, so show the draft and post it only after the maintainer says yes. One exception, decided by the maintainer: when the PR that fixes a Translation Report is merged, post "fixed, coming in the next version" without asking, then give the maintainer the link. Write it as in step 1 of [Marking a Discussion handled](#marking-a-discussion-handled-reply-then-close).
+
+### Replying from the cloud
+
+The `Reply to Discussion` workflow (`.github/workflows/discussion-reply.yml`) posts the text it is given as `github-actions`, with the run's own token. Start it with REST, then read the comment back: starting it returns nothing about the result.
+
+```bash
+R=repos/yurenju/naruhodo-manga-translator
+jq -n --arg number <number> --rawfile body reply.md '{ref: "main", inputs: {number: $number, body: $body}}' |
+  gh api $R/actions/workflows/discussion-reply.yml/dispatches --input -
+gh api "$R/actions/workflows/discussion-reply.yml/runs?per_page=1" --jq '.workflow_runs[] | "\(.status) \(.conclusion) \(.html_url)"'
+gh api "$R/discussions/<number>/comments?per_page=100" --jq '.[] | "\(.user.login) \(.html_url)"'
+```
+
+Before starting it again, check that the first comment is not there: every run posts a new one.
 
 ### Marking a Discussion handled: reply, then close
 
@@ -81,7 +95,7 @@ A handled Discussion gets one reply and is then closed, so the list of open Disc
    - `DUPLICATE`: the same report as an earlier Discussion; the reply links it.
    - `OUTDATED`: no longer applies (the feature changed, or it cannot be reproduced on the current version).
    - Tracked in an issue but not fixed yet: reply with the issue link and leave it open, unless the maintainer wants it closed.
-3. **After the maintainer says yes**, post and close. Both mutations take the Discussion's node id, not its number:
+3. **After the maintainer says yes**, post (unless the reply after the merge already did) and close. Both mutations take the Discussion's node id, not its number:
 
 ```bash
 id=$(gh api graphql -F n=<number> -f query='query($n:Int!){repository(owner:"yurenju",name:"naruhodo-manga-translator"){discussion(number:$n){id}}}' --jq .data.repository.discussion.id)
