@@ -53,7 +53,8 @@ if [ -d naruhodo-manga-translator ]; then (cd naruhodo-manga-translator && /opt/
 - **Check the setup** with one translation (under $0.001): `npm run report:replay -- <Discussion number> --times 1`, using a Translation Report that has the Line's text. It prints a translation, with no approval.
 - **No Terminal panel**: run `npm run debug:chrome -- --headless` as a background command and wait for `錄製中 →` in its output. It needs no other flags; it finds the preinstalled Chromium and starts it with its sandbox on.
 - **GitHub**: only `gh api` with REST works; GraphQL, `gh issue` and `gh pr` are refused ([issue-tracker.md](issue-tracker.md)).
-- **Browser tests**: `npm run test:browser`, `npm run e2e` and the browser half of `npm run smoke` do not run here (Playwright's own Chromium revision is not installed). Push and read the `browser` job of the PR's CI. `npm run smoke:regressions` works.
+- **Playwright**: `npm run e2e` (about 3 minutes), `npm run smoke` and single browser tests run here, because `@playwright/test` is pinned to the version whose Chromium the environment preinstalls (`/opt/pw-browsers`; browser downloads are not in the allowed domains). Do not raise the version unless a newer one has something we need. If a test says the executable does not exist, the environment's Chromium has moved on: compare `ls /opt/pw-browsers` with the `chromium` revision in `node_modules/playwright-core/browsers.json`, and pin the version that matches.
+- **All browser tests**: still CI's job ([testing.md](testing.md#running-browser-tests-ci-first)). `npm run ci:browser` uses `gh` commands that are refused here, so push and read the `browser` job of the PR's CI instead.
 - **Files**: the machine is reclaimed, so push commits. In a thread of a Claude project, `/mnt/project-files/` outlives the thread; `/check-site` keeps its list and reports there.
 
 When something fails:

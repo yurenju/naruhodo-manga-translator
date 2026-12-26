@@ -36,6 +36,8 @@ npm run test:browser -- browser/page-turn.spec.ts -g "翻頁"
 
 Done means the CI `browser` job is green: before reporting a PR done (or marking an integration branch's draft PR ready), check CI. A failure there in a spec you did not touch is yours to fix. build-spec's tickets follow the same rule.
 
+`@playwright/test` is pinned to an exact version, the one whose Chromium a Claude Code cloud environment preinstalls, so the same tests run there, on CI and on the developer's machine ([cloud-setup.md](cloud-setup.md#in-a-session-agent)). After the pinned version changes, run `npx playwright install chromium` once on the developer's machine.
+
 ## Claude calls through the AI Gateway (smoke, local Worker, debug Chrome)
 
 Every Claude call made on a developer's machine goes through the Cloudflare AI Gateway; only production (the released extension's Own API Key and the production Worker) talks to `api.anthropic.com` directly ([ADR 0019](../adr/0019-local-claude-calls-go-through-ai-gateway.md)). That covers the debug build (`debug:chrome`), the e2e build when the browser smoke calls the real API, the local Worker (`worker:dev`, `env.dev`), `report:replay`, the smoke tests and the translation regression suite. A tool that would call Claude without the gateway settings stops with an error that points here; it never falls back to `api.anthropic.com`. The one exception is building: `build:e2e` without the settings builds an extension that talks to `api.anthropic.com`, because CI's browser tests use the same build and never call the real API.
