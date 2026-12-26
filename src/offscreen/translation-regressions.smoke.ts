@@ -9,7 +9,7 @@
  * - `source` 寫來源的 Discussion 編號。
  *
  * `npm run smoke` 才會跑，gateway 設定由 op run 從 1Password 放進環境變數；沒有時跳過並印出「已跳過」（不能算通過）。
- * 每筆案例 10 次 ①，每次約 $0.0001。
+ * 每筆案例 10 次 ①（有 firstAnswer 的是 10 次補翻），每次約 $0.0001。
  */
 import { describe, expect, it } from 'vitest';
 import { gatewayProblem } from '../testing/test-api-key.ts';
@@ -33,7 +33,7 @@ const CASES: RegressionCase[] = [
     line: { 原文: '魔獣避けの障壁が崩されたぞーッ!!', kind: 'balloon', orientation: 'vertical' },
     notes: [],
     firstAnswer: { id: 'P2-L1', 譯文: '魔獣避けの障壁が崩されたぞーッ!!' },
-    check: { kind: 'keywords', mustInclude: ['魔'], mustExclude: ['け', 'の', 'が', 'ぞ'] },
+    check: { kind: 'keywords', mustInclude: ['魔'], mustExclude: ['け', 'の', 'が', 'さ', 'れ', 'た', 'ぞ', 'ッ'] },
   },
 ];
 
@@ -71,7 +71,10 @@ describe.skipIf(missing !== undefined)('翻譯回歸測試集（smoke）', () =>
           const output = firstAnswer
             ? translatorAfter(firstAnswer).translatePage({ ...input, items: input.items.map((i) => ({ ...i, id: firstAnswer.id })) })
             : translator!.translatePage(input);
-          const item = (await value(output)).items[0];
+          const { items, recheck } = await value(output);
+          // 補翻失敗時 translatePage 會回第一次的譯文：說清楚是呼叫失敗，不要當成補翻沒翻好
+          if (firstAnswer && !recheck?.replaced) throw new Error('補翻沒有拿到能用的回答（HTTP 錯誤或回答不完整）');
+          const item = items[0];
           return { 譯文: item?.譯文 ?? '', unreadable: item?.unreadable ?? false };
         },
         judge,
