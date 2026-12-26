@@ -17,6 +17,8 @@ export interface PageStatusSyncDeps {
   accessProblem(): Promise<PageStatusInput['access']>;
   /** 現在是不是用內建翻譯、已登入（Strip 才會照句數計頁，#282）；只在 tab 正在讀 Strip 時才問。 */
   stripBilled(): Promise<boolean>;
+  /** 要不要提醒內建翻譯即將停止（一天一次，跨分頁一起算）；回 true 就算提醒過了。 */
+  claimReminder(): Promise<boolean>;
   /** 用自備金鑰（沒有額度）；只在要說「套用快取」時才問。 */
   usesOwnKey(): Promise<boolean>;
   /** 這個 tab 開始／不再是照句數計頁的 Strip：圖示的 hover 提示多／少一行。 */
@@ -39,6 +41,8 @@ interface TabStatus {
   batch: Set<string>;
   /** 上次算的時候有頁在排隊或處理中。 */
   busy: boolean;
+  /** 停止通知：claimed＝這個 tab 拿到今天那一次、還沒送出；shown＝送出了，跟著這一批直到下一批開始。 */
+  reminder?: 'claimed' | 'shown';
   /** 上次送出的內容與 badge；undefined＝還沒送過（或 content script 換新的了）。 */
   sent?: string;
   badge?: ActionBadge;
@@ -84,18 +88,32 @@ export function createPageStatusSync(deps: PageStatusSyncDeps) {
     const usesOwnKey = tab.pages.some((page) => tab.batch.has(page.pageHash) && fromCache(page)) && (await deps.usesOwnKey());
     // 期間停止了
     if (tabs.get(tabId) !== tab) return;
-    const { panel, badge, processing } = pageStatus({
-      pages: tab.pages,
-      model,
-      inLocalPipeline: new Set(tab.local.values()),
-      translating: new Set(tab.translating.values()),
-      access,
-      lowQuota,
-      strip,
-      batch: tab.batch,
-      usesOwnKey,
-    });
-    if (processing.length > 0 && !tab.busy) tab.batch = new Set();
+    const compute = () =>
+      pageStatus({
+        pages: tab.pages,
+        model,
+        inLocalPipeline: new Set(tab.local.values()),
+        translating: new Set(tab.translating.values()),
+        access,
+        lowQuota,
+        strip,
+        batch: tab.batch,
+        usesOwnKey,
+        reminder: tab.reminder !== undefined,
+      });
+    let status = compute();
+    if (status.panel && status.panel.header.kind !== 'working' && !tab.reminder) {
+      if (await deps.claimReminder()) tab.reminder = 'claimed';
+      // 等的期間可能停止了、或頁的狀態變了：重算
+      if (tabs.get(tabId) !== tab) return;
+      status = compute();
+    }
+    const { panel, badge, processing } = status;
+    if (panel?.reminder) tab.reminder = 'shown';
+    if (processing.length > 0 && !tab.busy) {
+      tab.batch = new Set();
+      if (tab.reminder === 'shown') tab.reminder = undefined;
+    }
     for (const pageHash of processing) tab.batch.add(pageHash);
     tab.busy = processing.length > 0;
     // 摘要收起了（這一批的頁不在畫面上、或出了問題）：忘掉這一批，翻回來時不再說一次

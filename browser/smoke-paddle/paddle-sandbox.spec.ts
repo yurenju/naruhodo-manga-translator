@@ -17,10 +17,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BrowserContext, FrameLocator, Page } from '@playwright/test';
+import type { FrameLocator, Page } from '@playwright/test';
 import { parseEnvFile } from '../../scripts/env-file.ts';
-import { activateOnMockSite, expect, openSettings, selectTranslationMode, test } from '../fixtures.ts';
-import { signInFromPanel } from '../sign-in.ts';
+import { activateOnMockSite, expect, test } from '../fixtures.ts';
+import { signInOnPanel } from '../sign-in.ts';
 import { startWorker, WORKER_PORT } from '../worker.ts';
 
 const ENV_FILE = join(homedir(), '.config', 'naruhodo', 'paddle-sandbox.env');
@@ -149,15 +149,6 @@ async function subscriptionOf(transactionId: string): Promise<string> {
   return subscriptionId!;
 }
 
-/** 登入一個新帳號（先用免費額度）。登入後畫面上的頁會送去翻譯，env.dev 沒有 Anthropic 的 key，翻譯會失敗；這條不看翻譯。 */
-async function signIn(panel: Page, context: BrowserContext, email: string): Promise<void> {
-  await openSettings(panel);
-  const settings = panel.getByRole('region', { name: '設定' });
-  await selectTranslationMode(panel, '內建翻譯');
-  await signInFromPanel(context, () => settings.getByRole('button', { name: '登入' }).click(), email);
-  await panel.getByRole('button', { name: '返回' }).click();
-}
-
 /** Playwright 不會送 focus 事件：頁面在重新取得焦點時重讀額度，由測試代送。 */
 const refocus = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
 
@@ -185,7 +176,7 @@ async function subscribe(
   const { context } = fixtures;
   const { panel } = await activateOnMockSite(fixtures);
   const email = `smoke-paddle-${Date.now()}@example.com`;
-  await signIn(panel, context, email);
+  await signInOnPanel(panel, context, email);
   const remaining = panel.getByRole('status', { name: '剩餘額度' });
   await expect(remaining).toHaveText(/免費額度剩 \d+ 頁/);
 

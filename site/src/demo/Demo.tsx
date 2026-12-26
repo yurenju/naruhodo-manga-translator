@@ -142,7 +142,7 @@ export function Demo({ copy }: { copy: DemoCopy }) {
         running={view.running}
         pages={view.pages}
         modelStatus={{ state: 'idle' }}
-        access={{ mode: 'hosted', signedIn: true }}
+        access={{ mode: 'ownKey', hasKey: true }}
         consent="agreed"
         pageMode={pageMode}
         hovered={hovered}
@@ -157,9 +157,6 @@ export function Demo({ copy }: { copy: DemoCopy }) {
         onStop={() => setPhase('closed')}
         onLineHover={(line) => overlay.current?.highlight(line)}
         onAcceptConsent={noop}
-        onUseOwnKey={noop}
-        onSignIn={noop}
-        quota={{ plan: 'free', remaining: view.remaining }}
         renderSettings={() => <DemoSettings settings={displaySettings} onChange={setDisplaySettings} />}
       />,
       mount,

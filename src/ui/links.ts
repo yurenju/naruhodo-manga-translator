@@ -19,6 +19,9 @@ export const CONTACT_EMAIL = 'dev@sadcoder.com';
 /** 網站上的試翻頁（#169）：onboarding 第 3 步用新分頁打開。外掛介面只有中文，所以固定中文版。 */
 export const PRACTICE_URL = 'https://naruhodo.page/zh-tw/try/';
 
+/** 停止免費試用與訂閱的公告（site/src/pages/[locale]/announcement.astro）。 */
+export const ANNOUNCEMENT_URL = 'https://naruhodo.page/zh-tw/announcement/';
+
 /** Claude Console：登入、買額度、建立 API key（ui/key-setup.tsx 的三步）。 */
 export const CONSOLE_URL = 'https://platform.claude.com/';
 export const CONSOLE_BILLING_URL = 'https://platform.claude.com/spending/billing';

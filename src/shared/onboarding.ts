@@ -31,7 +31,7 @@ export function parseProgress(value: unknown): OnboardingProgress {
 
 export type { RequestedStep };
 
-const REQUESTED: readonly RequestedStep[] = ['signIn', 'consent', 'plan', 'ownKey'];
+const REQUESTED: readonly RequestedStep[] = ['signIn', 'consent', 'ownKey'];
 
 /** 開 onboarding 當下的帳號狀態：signedIn＝有內建翻譯的 token，consented＝同意了目前版本的內建翻譯說明。 */
 export interface StartState {

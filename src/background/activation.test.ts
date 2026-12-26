@@ -343,20 +343,20 @@ describe('已啟動時點圖示：側邊欄關著就打開，開著才停止（A
 
   it('啟動當下卡住（例如沒登入）：照常啟動，同時打開 onboarding 並帶入能解決問題的那一步', async () => {
     const chrome = fakeChrome({ 1: EPISODE });
-    chrome.settings.blocked = 'signIn';
+    chrome.settings.blocked = 'consent';
     const activation = createActivation(chrome.deps);
 
     await activation.toggle(1);
 
     expect(await activation.isActive(1)).toBe(true);
-    expect(chrome.calls.onboardings).toEqual([[1, 'signIn']]);
+    expect(chrome.calls.onboardings).toEqual([[1, 'consent']]);
   });
 
   it('能翻譯就不開 onboarding；停止也不開', async () => {
     const chrome = fakeChrome({ 1: EPISODE });
     const activation = createActivation(chrome.deps);
     await activation.toggle(1);
-    chrome.settings.blocked = 'plan';
+    chrome.settings.blocked = 'ownKey';
 
     await activation.toggle(1);
 
@@ -365,7 +365,7 @@ describe('已啟動時點圖示：側邊欄關著就打開，開著才停止（A
 
   it('e2e 測試入口不開 onboarding（只有點圖示的當下才算）', async () => {
     const chrome = fakeChrome({ 1: EPISODE });
-    chrome.settings.blocked = 'signIn';
+    chrome.settings.blocked = 'consent';
     const activation = createActivation(chrome.deps);
 
     await activation.activate(1);

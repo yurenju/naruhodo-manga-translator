@@ -4,7 +4,7 @@
  */
 import type { BrowserContext, Page } from '@playwright/test';
 import { DEV_ACCOUNT_PATH, DEV_OUTBOX_PATH } from '../src/shared/hosted-api.ts';
-import { expect } from './fixtures.ts';
+import { expect, openSettings } from './fixtures.ts';
 import { WORKER_URL } from './worker.ts';
 
 /** 假的寄信實作最後寄給這個 email 的驗證碼。 */
@@ -73,4 +73,18 @@ export async function signInFromPanel(context: BrowserContext, open: () => Promi
   await expect(onboarding.getByRole('list', { name: '步驟' })).toBeHidden();
   await enterCode(onboarding, email);
   await clickAndClose(onboarding, '回到漫畫');
+}
+
+/**
+ * 內建翻譯的現有讀者登入一個免費帳號，回到 side panel 原本的畫面。已啟動的分頁登入後會直接翻還沒翻譯的頁（扣頁）；
+ * 要在翻譯前先調好額度的測試，在 activateOnMockSite 的 beforeActivate 裡登入。
+ */
+export async function signInOnPanel(panel: Page, context: BrowserContext, email: string): Promise<void> {
+  // 沒登入的自備金鑰讀者看不到「內建翻譯」（#410）：現有讀者的模式是更新前就存好的
+  await panel.evaluate(() => chrome.storage.local.set({ translationMode: 'hosted' }));
+  await openSettings(panel);
+  const settings = panel.getByRole('region', { name: '設定' });
+  await signInFromPanel(context, () => settings.getByRole('button', { name: '登入' }).click(), email);
+  await expect(settings.getByText(email)).toBeVisible();
+  await panel.getByRole('button', { name: '返回' }).click();
 }

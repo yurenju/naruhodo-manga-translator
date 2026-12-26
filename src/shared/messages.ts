@@ -215,6 +215,8 @@ export interface TestConfig {
   freshInstall?: boolean;
   /** 換掉全站狀態面板的時間（src/content/status-timing.ts）：browser test 只測接線，時間規則在 unit test（#347）。 */
   statusTiming?: Partial<StatusTiming>;
+  /** 判斷停止日期用的時間（ms，shared/hosted-clock.ts）：測試不依賴今天的日期。 */
+  hostedNow?: number;
 }
 
 /** e2e build 才有：offscreen 用 FakeTranslator 取代 Claude。 */

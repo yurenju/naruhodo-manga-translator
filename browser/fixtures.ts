@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, test as base, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test';
+import { HOSTED_LAST_DAY } from '../src/shared/hosted-stop.ts';
 import type { Message, PagesResponse, PipelineConfig, TestConfig } from '../src/shared/messages.ts';
 import type { NotesEntry } from '../src/shared/translator.ts';
 import { chromiumOverride } from '../scripts/installed-chromium.ts';
@@ -82,7 +83,7 @@ export async function configuredServiceWorker(
   context: BrowserContext,
   site: MockSite,
   fakeTranslator = false,
-  translatorOptions: Pick<TestConfig, 'requireApiKey' | 'unreadableTexts' | 'fakeNotes' | 'freshInstall' | 'statusTiming'> = {},
+  translatorOptions: Pick<TestConfig, 'requireApiKey' | 'unreadableTexts' | 'fakeNotes' | 'freshInstall' | 'statusTiming' | 'hostedNow'> = {},
   fakeOcr = false,
   fakeOcrDelayMs = 0,
   fakeOcrSlowPages?: string[],
@@ -92,6 +93,11 @@ export async function configuredServiceWorker(
   await sw.evaluate((config) => globalThis.__configureForTest!(config), config);
   return sw;
 }
+
+/** 內建翻譯停止之前與之後（shared/hosted-stop.ts 的最後一天的前五天、隔天）。 */
+const stopDay = (offset: number) => new Date(HOSTED_LAST_DAY.year, HOSTED_LAST_DAY.month - 1, HOSTED_LAST_DAY.day + offset, 12).getTime();
+export const BEFORE_STOP = stopDay(-5);
+export const AFTER_STOP = stopDay(1);
 
 /** playwright.config.ts／playwright.e2e.config.ts 的 use 設定的選項。 */
 export interface TestOptions {
@@ -124,6 +130,8 @@ export const test = base.extend<{
   freshInstall: boolean;
   /** 換掉全站狀態面板的時間（TestConfig.statusTiming）；預設不換。 */
   statusTiming: TestConfig['statusTiming'];
+  /** 判斷停止日期用的時間（shared/hosted-clock.ts）；預設在停止日期之前，測試不依賴今天的日期。 */
+  hostedNow: number;
   context: BrowserContext;
   sw: Worker;
   extensionId: string;
@@ -131,8 +139,10 @@ export const test = base.extend<{
 }>({
   realDeviceScaleFactor: [undefined, { option: true }],
   scrollbars: [false, { option: true }],
-  context: async ({ realDeviceScaleFactor, scrollbars }, use) => {
+  hostedNow: [BEFORE_STOP, { option: true }],
+  context: async ({ realDeviceScaleFactor, scrollbars, hostedNow }, use) => {
     const context = await launchWithExtension('', realDeviceScaleFactor, undefined, scrollbars);
+    await context.addInitScript((now) => (globalThis.__hostedNow = now), hostedNow);
     await use(context);
     await context.close();
   },
@@ -145,13 +155,13 @@ export const test = base.extend<{
   fakeNotes: [[], { option: true }],
   freshInstall: [false, { option: true }],
   statusTiming: [undefined, { option: true }],
-  sw: async ({ context, mockSite, fakeOcr, fakeOcrDelayMs, fakeOcrSlowPages, fakeTranslator, requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming }, use) => {
+  sw: async ({ context, mockSite, fakeOcr, fakeOcrDelayMs, fakeOcrSlowPages, fakeTranslator, requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming, hostedNow }, use) => {
     await use(
       await configuredServiceWorker(
         context,
         mockSite,
         fakeTranslator,
-        { requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming },
+        { requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming, hostedNow },
         fakeOcr,
         fakeOcrDelayMs,
         fakeOcrSlowPages,

@@ -5,7 +5,7 @@
  * unit 測不到的：side panel 與 SW 真的用 HTTP 打到 Worker、兩邊對 API 契約（路徑、token、輸入與回應格式）的理解一致。
  * 兩條路的譯文都來自同一份 ground truth，所以用 __translateCalls（只有走 offscreen 時才加）分辨走了哪一條。
  * 免費額度用完（#92）：Worker 回 402 → SW 的 Hosted Translator → side panel 重新向 Worker 讀額度，這串訊息與 API 契約只有這裡測得到；
- * 全站狀態的紅色那列（#185）：402 → transcript 的 quotaExhausted → content script 視窗右上角的面板 → 點了 SW 打開帳號與訂閱頁（#213）；
+ * 全站狀態的紅色那列（#185）：402 → transcript 的 quotaExhausted → content script 視窗右上角的面板 → 點了 SW 打開設定 API Key（#412）；
  * 顯示規則（哪一行文字、警告色、按鈕）在 src/ui/view.test.ts。
  * Worker 不再開始新的訂閱（#411）：訂閱中的帳號由測試用 env.test 的 secret 簽好 Paddle 的 webhook 直接送給 Worker。
  * webhook 與額度的規則在 worker/src/subscription.test.ts。
@@ -18,7 +18,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { DEV_FREE_PAGES_PATH, FREE_PAGES, PADDLE_WEBHOOK_PATH } from '../src/shared/hosted-api.ts';
 import { activateOnMockSite, expect, openSettings, retranslateVisible, selectTranslationMode, test } from './fixtures.ts';
 import { VERTICAL_VIEW_HEIGHT } from './mock-site/vertical-scroll.ts';
-import { ensureAccount, signInFromPanel } from './sign-in.ts';
+import { ensureAccount, signInOnPanel } from './sign-in.ts';
 import { WORKER_URL } from './worker.ts';
 
 test.use({ viewport: null, fakeTranslator: true, requireApiKey: true });
@@ -126,20 +126,6 @@ async function sendWebhook(event: unknown): Promise<void> {
   expect(response.status).toBe(200);
 }
 
-/**
- * 登入一個免費帳號，回到 side panel 原本的畫面。已啟動的分頁登入後會直接翻還沒翻譯的頁（扣頁）；
- * 要在翻譯前先調好額度的測試，在 activateOnMockSite 的 beforeActivate 裡登入。
- */
-async function signInOnPanel(panel: Page, context: BrowserContext, email: string): Promise<void> {
-  await openSettings(panel);
-  const settings = panel.getByRole('region', { name: '設定' });
-  await selectTranslationMode(panel, '內建翻譯');
-  // 設定頁的「登入」打開 onboarding 的登入畫面
-  await signInFromPanel(context, () => settings.getByRole('button', { name: '登入' }).click(), email);
-  await expect(settings.getByText(email)).toBeVisible();
-  await panel.getByRole('button', { name: '返回' }).click();
-}
-
 /** 設定頁的「管理帳號與訂閱 ↗」打開帳號與訂閱頁（#213）。 */
 async function openAccountFromSettings(panel: Page, context: BrowserContext): Promise<Page> {
   await openSettings(panel);
@@ -237,7 +223,7 @@ test('管理訂閱：設定頁的「管理帳號與訂閱 ↗」打開帳號頁�
   expect(context.pages()).toHaveLength(pagesBefore);
 });
 
-test('免費額度用完：Worker 回額度不足後，side panel 顯示用完的狀態，逐字稿仍有原文與讀音；全站狀態的「查看方案」打開帳號與訂閱頁', async ({
+test('免費額度用完：Worker 回額度不足後，side panel 顯示用完的狀態，逐字稿仍有原文與讀音；全站狀態的「設定」打開設定 API Key', async ({
   context,
   sw,
   extensionId,
@@ -259,11 +245,8 @@ test('免費額度用完：Worker 回額度不足後，side panel 顯示用完�
 
   const exhausted = panel.getByRole('group', { name: '額度已用完' });
   await expect(exhausted).toBeVisible();
-  await expect(exhausted.getByRole('button', { name: '使用自備金鑰' })).toBeVisible();
   await expect(remaining).toHaveText('免費額度已用完');
-  await expect(exhausted).toContainText('年繳 US$48・平均每月 US$4・省 20%');
-  await expect(exhausted).toContainText('季繳 US$15・每 3 個月扣款');
-  await expect(panel.getByRole('contentinfo').getByRole('button', { name: '查看方案' })).toBeVisible();
+  await expect(exhausted).not.toContainText('訂閱');
   await expect(panel.getByRole('button', { name: '翻譯此頁' })).toHaveCount(0);
   // 不是「翻譯失敗」：原文、kuromoji 推測的讀音與「未翻譯」
   const transcript = firstTranscript(panel);
@@ -271,18 +254,16 @@ test('免費額度用完：Worker 回額度不足後，side panel 顯示用完�
   await expect(transcript.locator('rt').first()).toBeVisible();
   await expect(transcript.getByText('未翻譯').first()).toBeVisible();
 
-  // 沒開側邊欄的讀者看的是視窗右上角的全站狀態（#185）：紅色那列的「查看方案」打開帳號與訂閱頁（#213），說明用完了、可以訂閱
+  // 沒開側邊欄的讀者看的是視窗右上角的全站狀態（#185）：紅色那列帶去設定自己的 API key（#412）
   const status = page.locator('[data-naruhodo-status]');
-  await expect(status.getByText('免費額度用完了')).toBeVisible();
+  const problem = status.locator('.row.bad');
+  await expect(problem).toContainText('免費額度用完了');
   const opened = context.waitForEvent('page');
-  await status.getByRole('button', { name: '查看方案' }).click();
-  const account = await opened;
-  await expect.poll(() => account.url()).toBe(`chrome-extension://${extensionId}/settings.html?from=${tabId}#account`);
-  await expect(account.getByRole('status').filter({ hasText: '免費額度已用完' })).toBeVisible();
-  await expect(account.getByRole('region', { name: '訂閱' }).getByRole('button', { name: '訂閱年繳' })).toBeVisible();
+  await problem.getByRole('button', { name: '設定' }).click();
+  await expect.poll(async () => (await opened).url()).toBe(`chrome-extension://${extensionId}/onboarding.html?step=ownKey&from=${tabId}`);
 });
 
-test('刪除帳號：帳號頁的「刪除帳號」換到確認畫面 → 確定刪除 → 帳號頁是未登入，side panel 顯示「尚未登入」', async ({
+test('刪除帳號：帳號頁的「刪除帳號」換到確認畫面 → 確定刪除 → 帳號頁與側邊欄的設定都是未登入', async ({
   context,
   sw,
   extensionId,
@@ -300,8 +281,7 @@ test('刪除帳號：帳號頁的「刪除帳號」換到確認畫面 → 確定
 
   // Worker 刪除成功 → 外掛清掉 session → 帳號頁是未登入，廣播之後 side panel 也是
   await expect(account.getByRole('button', { name: '登入' })).toBeVisible();
-  await panel.getByRole('button', { name: '返回' }).click();
-  await expect(panel.getByRole('group', { name: '尚未登入' })).toBeVisible();
+  await expect(panel.getByRole('region', { name: '設定' }).getByText('尚未登入。')).toBeVisible();
 });
 
 // unit 測不到的：還登入著、同意的是舊版說明時，紅標籤帶著漫畫分頁打開 onboarding 的補同意畫面；side panel 說明卡寫進的同意

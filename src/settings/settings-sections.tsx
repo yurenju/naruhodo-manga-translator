@@ -5,6 +5,8 @@
  * 這裡會讀寫 store、送 chrome 訊息，所以放在外掛這一側，不在純畫面的 src/ui/。兩邊都聽同一份 storage（watch*），一邊改了另一邊立刻跟著變；
  * API key 在 IndexedDB，改了用 apiKey:changed 通知其他頁面。樣式在 src/ui/settings.css，以 .naru-settings 為範圍。
  */
+import { useHostedStopped } from '../shared/hosted-clock.ts';
+import { HOSTED_LAST_DAY_TEXT } from '../shared/hosted-stop.ts';
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { BackupFile } from '../background/backup.ts';
@@ -275,24 +277,28 @@ export interface TranslationSettingsProps {
 
 /** 翻譯與帳號：翻譯方式是明確的二選一（不會自動切換；切到自備金鑰不會登出）。 */
 function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAccount }: TranslationSettingsProps & { place: SettingsPlace }) {
+  const stopped = useHostedStopped();
   const account = <HostedAccount place={place} session={session} quota={quota} onSignIn={onSignIn} onOpenAccount={onOpenAccount} />;
   return (
     <>
       <Sub place={place}>翻譯方式</Sub>
       <div role="radiogroup" aria-label="翻譯方式" class="mode-cards">
-        <RadioCard
-          name="translation-mode"
-          title="內建翻譯"
-          description="用 email 帳號，Naruhodo 代為翻譯，有頁數限制"
-          checked={mode === 'hosted'}
-          onSelect={() => detach(saveTranslationMode('hosted'), '切換到內建翻譯')}
-        >
-          {account}
-        </RadioCard>
+        {/* 只給現有的讀者（#410）：用自己的 key、也沒有登入的看不到內建翻譯；要管理舊帳號的從右鍵選單的「帳號與訂閱」登入 */}
+        {(mode === 'hosted' || session) && (
+          <RadioCard
+            name="translation-mode"
+            title="內建翻譯"
+            description={stopped ? '已停止，僅支援自備 API Key' : `用 email 帳號，Naruhodo 代為翻譯。${HOSTED_LAST_DAY_TEXT}停止`}
+            checked={mode === 'hosted'}
+            onSelect={() => detach(saveTranslationMode('hosted'), '切換到內建翻譯')}
+          >
+            {account}
+          </RadioCard>
+        )}
         <RadioCard
           name="translation-mode"
           title="自備金鑰"
-          description="用你自己的 Anthropic API key，費用直接付給 Anthropic，沒有頁數限制"
+          description="用你自己的 Claude API key 翻譯，需要先在 Anthropic 儲值"
           checked={mode === 'ownKey'}
           onSelect={() => detach(saveTranslationMode('ownKey'), '切換到自備金鑰')}
         >
@@ -304,7 +310,7 @@ function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAcco
         <>
           {place === 'page' ? <h2 class="naru-settings__sub">帳號</h2> : <h3 class="naru-settings__sub">帳號</h3>}
           <div class="naru-radio-card">{account}</div>
-          <p class="hint">目前用自備金鑰翻譯，不會用到這個帳號的頁數；切回內建翻譯就能接著用。</p>
+          <p class="hint">目前用自備金鑰翻譯，不會用到這個帳號的頁數。</p>
         </>
       )}
     </>

@@ -16,6 +16,7 @@ import { PANEL_PORT } from '../shared/messages.ts';
 import { accountUrl } from '../shared/account-page.ts';
 import type { SeriesOption } from '../shared/series.ts';
 import { useHostedQuota, useHostedSession, useTranslationMode } from '../shared/hosted-account-hooks.ts';
+import { useHostedStopped } from '../shared/hosted-clock.ts';
 import type { BillingPeriod } from '../shared/hosted-api.ts';
 import { onboardingUrl, watchOnboarding, type OnboardingProgress } from '../shared/onboarding.ts';
 import { dismissSubscribedNotice, watchSubscribedNotice } from '../shared/payment-return.ts';
@@ -26,7 +27,6 @@ import {
   watchTranscriptDisplay,
   type TranscriptDisplay,
 } from '../shared/transcript-display.ts';
-import { saveTranslationMode } from '../shared/translation-mode.ts';
 import { Button } from '../ui/components.tsx';
 import { problemReport, rememberContext, type ProblemReportContext } from '../shared/problem-report.ts';
 import { PROBLEM_REPORT_URL } from '../ui/links.ts';
@@ -437,7 +437,9 @@ function App({ tabId }: { tabId: number | undefined }) {
   const translationMode = useTranslationMode();
   const readAloud = useReadAloud(translationMode !== undefined && consent?.[translationMode] === 'agreed');
   const session = useHostedSession();
-  const quota = useHostedQuota(session);
+  const stopped = useHostedStopped();
+  // 停止之後不再呼叫後端（#412）
+  const quota = useHostedQuota(stopped ? null : session);
   const onboarding = useOnboarding();
   const subscribedNotice = useSubscribedNotice();
   const stripNoticeSeen = useStripNoticeSeen();
@@ -514,7 +516,7 @@ function App({ tabId }: { tabId: number | undefined }) {
       seriesDeleted={!running && seriesDeleted}
       pages={pages}
       modelStatus={modelStatus}
-      access={translationMode === 'hosted' ? { mode: 'hosted', signedIn: session !== null } : { mode: 'ownKey', hasKey }}
+      access={translationMode === 'hosted' ? { mode: 'hosted', signedIn: session !== null, stopped } : { mode: 'ownKey', hasKey }}
       consent={consent?.[translationMode]}
       pageMode={pageMode}
       hovered={hovered}
@@ -533,15 +535,11 @@ function App({ tabId }: { tabId: number | undefined }) {
       }}
       // 自備金鑰沒同意、或內建翻譯還登入著但說明改版時出現；同意後已啟動的分頁由 SW 直接開始翻譯
       onAcceptConsent={() => detach(grantDataConsent(translationMode), '記下資料使用同意')}
-      onUseOwnKey={() => detach(saveTranslationMode('ownKey'), '切換到自備金鑰')}
-      onSignIn={() => openOnboarding('signIn')}
       setupComplete={onboarding === 'done'}
       onFinishSetup={() => openOnboarding()}
       onSetUpKey={() => openOnboarding('ownKey')}
       quota={translationMode === 'hosted' ? quota : undefined}
       strip={strip}
-      // 跟 Page 上的紅色標籤一樣帶著漫畫分頁打開帳號頁：付完款按「回到漫畫」接著翻
-      onViewPlans={() => detach(chrome.tabs.create({ url: accountUrl(tabId) }), '打開帳號頁看方案')}
       subscribedNotice={subscribedNotice}
       onDismissSubscribedNotice={() => detach(dismissSubscribedNotice(), '關掉訂閱完成的通知')}
       reportProblem={

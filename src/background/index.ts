@@ -30,9 +30,11 @@ import type {
 } from '../shared/messages.ts';
 import { acceptSuggestion, deleteEntry, editEntry, ignoreSuggestion, pendingSuggestions, restoreExcluded, type SeriesNotes, type TranslatorVersion } from '../shared/series-notes.ts';
 import { createHostedAccountClient } from '../shared/hosted-account-client.ts';
-import { accountUrl, blockedPageUrl } from '../shared/account-page.ts';
+import { accountUrl } from '../shared/account-page.ts';
+import { hostedNow, hostedStoppedNow } from '../shared/hosted-clock.ts';
+import { claimHostedStopReminder } from './hosted-stop-reminder.ts';
 import { loadKeySkipped, onboardingUrl, saveOnboarding } from '../shared/onboarding.ts';
-import { hostedBlockedStep } from '../shared/onboarding-step.ts';
+import { hostedProblem } from '../shared/onboarding-step.ts';
 import type { ActionBadge, StatusAction } from '../shared/page-status.ts';
 import { quotaIndicator } from '../shared/quota-indicator.ts';
 import { createActionTitleSync, iconClick } from '../shared/action-title.ts';
@@ -245,7 +247,8 @@ async function getTranslator(): Promise<Translator | undefined> {
   const mode = await loadTranslationMode();
   // 同意依模式各自記：自備金鑰的同意不代表同意把文字送到 Naruhodo 的服務，反之亦然
   if (!(await hasDataConsent(mode))) return undefined;
-  if (mode === 'hosted') return hostedTranslator();
+  // 過了停止日期（#412）：不再呼叫後端，也不自動改用以前存過的 key
+  if (mode === 'hosted') return hostedStoppedNow() ? undefined : hostedTranslator();
   return (await apiKeys.has()) ? offscreenTranslator : undefined;
 }
 
@@ -413,7 +416,7 @@ const actionTitles = createActionTitleSync((title, tabId) => {
 
 /** 內建翻譯、已登入時的剩餘額度；自備金鑰或沒登入（包含 token 已失效）是 none。 */
 async function lookupQuota(): Promise<QuotaLookup> {
-  if ((await loadTranslationMode()) !== 'hosted') return { kind: 'none' };
+  if ((await loadTranslationMode()) !== 'hosted' || hostedStoppedNow()) return { kind: 'none' };
   const token = await hostedSessionToken();
   if (!token) return { kind: 'none' };
   const result = await hostedAccount.account(token);
@@ -453,10 +456,12 @@ const pageStatus = createPageStatusSync({
   async accessProblem() {
     if (await getTranslator()) return undefined;
     if ((await loadTranslationMode()) === 'ownKey') return 'ownKey';
-    return hostedBlockedStep({ signedIn: (await hostedSessionToken()) !== undefined, consented: await hasDataConsent('hosted') }) ?? 'signIn';
+    const signedIn = (await hostedSessionToken()) !== undefined;
+    return hostedProblem({ stopped: hostedStoppedNow(), signedIn, consented: await hasDataConsent('hosted') }) ?? 'ownKey';
   },
   // 自備金鑰沒有頁數可計；沒登入時還翻不了
-  stripBilled: async () => (await loadTranslationMode()) === 'hosted' && (await hostedSessionToken()) !== undefined,
+  stripBilled: async () => (await loadTranslationMode()) === 'hosted' && !hostedStoppedNow() && (await hostedSessionToken()) !== undefined,
+  claimReminder: async () => (await loadTranslationMode()) === 'hosted' && !hostedStoppedNow() && claimHostedStopReminder(hostedNow()),
   usesOwnKey: async () => (await loadTranslationMode()) === 'ownKey',
   setStrip(tabId, strip) {
     if (strip) stripTabs.add(tabId);
@@ -535,6 +540,7 @@ if (__E2E__) {
     fakeTranslator = config.fakeTranslator ? { unreadableTexts: config.unreadableTexts ?? [], notes: config.fakeNotes ?? [] } : undefined;
     requireApiKey = config.requireApiKey ?? false;
     statusTimingForTest = config.statusTiming;
+    globalThis.__hostedNow = config.hostedNow;
     if (config.freshInstall) detach(installed.then(handleInstalled), '處理安裝（e2e 的 freshInstall）');
   };
 }
@@ -736,24 +742,26 @@ async function refreshActionTitle(tabId: number): Promise<void> {
 }
 
 /**
- * 點圖示的當下卡在哪（#185）：沒登入是「同意並登入」，還登入著但沒同意是補同意，額度 0 是帳號頁（#213），
- * 自備金鑰沒同意或沒有 key 是「設定 API Key」（選過先不設定的不算卡住）。
+ * 點圖示的當下卡在哪（#185）：內建翻譯還登入著但沒同意是補同意；沒登入、額度 0、過了停止日期（#412），
+ * 自備金鑰沒同意或沒有 key 都是「設定 API Key」（選過先不設定的不算卡住）。
  * 讀不到額度（離線、Worker 出錯）就當作沒卡住，翻譯時再說。
  */
 async function blockedStep(): Promise<BlockedStep | undefined> {
   if (__E2E__ && fakeTranslator && !requireApiKey) return undefined;
   const mode = await loadTranslationMode();
   const consented = await hasDataConsent(mode);
+  // 選了「先不設定，只看原文和讀音」「之後再說」的讀者：每次點圖示都打開設定會很煩，側邊欄與全站狀態還是有入口
+  const needsKey = async (): Promise<BlockedStep | undefined> => ((await loadKeySkipped()) ? undefined : 'ownKey');
   if (mode === 'ownKey') {
     if (await apiKeys.has()) return consented ? undefined : 'ownKey';
-    // 選了「先不設定，只看原文和讀音」的讀者：每次點圖示都打開設定會很煩，側邊欄與全站狀態還是有入口
-    return (await loadKeySkipped()) ? undefined : 'ownKey';
+    return needsKey();
   }
   const token = await hostedSessionToken();
-  const step = hostedBlockedStep({ signedIn: token !== undefined, consented });
-  if (step || !token) return step;
+  const problem = hostedProblem({ stopped: hostedStoppedNow(), signedIn: token !== undefined, consented });
+  if (problem === 'consent') return problem;
+  if (problem || !token) return needsKey();
   const result = await hostedAccount.account(token);
-  return result.ok && result.account.quota.remaining === 0 ? 'plan' : undefined;
+  return result.ok && result.account.quota.remaining === 0 ? needsKey() : undefined;
 }
 
 const activation = createActivation({
@@ -792,7 +800,7 @@ const activation = createActivation({
   blockedStep,
   async openBlockedPage(tabId, step) {
     trace('activate:blocked', { tabId, step });
-    await chrome.tabs.create({ url: blockedPageUrl(step, tabId) });
+    await chrome.tabs.create({ url: onboardingUrl(step, tabId) });
   },
   async injectContentScript(tabId) {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
@@ -972,11 +980,11 @@ async function returnToManga(tabId: number): Promise<void> {
   accessChanged();
 }
 
-/** 全站狀態裡紅色那一列的按鈕被點了（#185）：看方案打開帳號頁（#213），登入、設定 key 打開 onboarding 的那一步；重試只重翻這一頁。 */
+/** 全站狀態裡紅色那一列的按鈕被點了（#185）：補同意、設定 key 打開 onboarding 的那一步；重試只重翻這一頁。 */
 async function statusAction(tabId: number, action: StatusAction, pageHash: string): Promise<void> {
   trace('content:statusAction', { tabId, action, pageHash });
   if (action !== 'retry') {
-    await chrome.tabs.create({ url: blockedPageUrl(action, tabId) });
+    await chrome.tabs.create({ url: onboardingUrl(action, tabId) });
     return;
   }
   const page = transcriber.get(tabId).find((p) => p.pageHash === pageHash);

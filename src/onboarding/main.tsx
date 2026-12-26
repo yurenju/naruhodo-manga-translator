@@ -11,16 +11,18 @@ import { useEffect, useState } from 'preact/hooks';
 import { grantDataConsent, loadConsentState, type ConsentState } from '../shared/data-consent.ts';
 import { createHostedAccountClient } from '../shared/hosted-account-client.ts';
 import { HOSTED_API_URL, loadHostedSession, saveHostedSession, type HostedSession } from '../shared/hosted-session.ts';
+import { useHostedStopped } from '../shared/hosted-clock.ts';
+import { hostedStopText } from '../shared/hosted-stop.ts';
 import type { Message, ModelStatus, ModelStatusResponse } from '../shared/messages.ts';
 import { downloadNotice, downloadPill } from '../shared/model-download.ts';
 import { loadOnboarding, onboardingRequest, saveKeySkipped, saveOnboarding, startStep, type OnboardingProgress, type OnboardingStep, type RequestedStep } from '../shared/onboarding.ts';
 import { ownKeySetupDeps, setUpOwnKey } from '../shared/own-key-setup.ts';
 import { savePageMode } from '../shared/page-mode.ts';
-import { saveTranslationMode } from '../shared/translation-mode.ts';
+import { loadTranslationMode, saveTranslationMode, type TranslationMode } from '../shared/translation-mode.ts';
 import { Button, Callout } from '../ui/components.tsx';
 import { ConsentDisclosure, PolicyLinks } from '../ui/data-flow.tsx';
 import { KeySetup } from '../ui/key-setup.tsx';
-import { PRACTICE_URL } from '../ui/links.ts';
+import { ANNOUNCEMENT_URL, PRACTICE_URL } from '../ui/links.ts';
 import { SignIn } from '../ui/sign-in.tsx';
 import { detach, installErrorBoundary, reportUnexpected } from '../shared/errors.ts';
 
@@ -203,12 +205,15 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
   const [modelStatus, setModelStatus] = useState<ModelStatus>({ state: 'idle' });
   const [downloadBytes, setDownloadBytes] = useState<number | undefined>(undefined);
   const [downloadStarted, setDownloadStarted] = useState(false);
+  const stopped = useHostedStopped();
+  const [mode, setMode] = useState<TranslationMode>('ownKey');
   const [keySuffix, setKeySuffix] = useState<string | undefined>(undefined);
   const [consent, setConsent] = useState<ConsentState>('none');
 
   useEffect(() => {
     detach(
-      Promise.all([loadOnboarding(), loadHostedSession(), loadConsentState('hosted'), ownKeySetupDeps.keys.get()]).then(([stored, saved, consentState, key]) => {
+      Promise.all([loadOnboarding(), loadHostedSession(), loadConsentState('hosted'), ownKeySetupDeps.keys.get(), loadTranslationMode()]).then(([stored, saved, consentState, key, currentMode]) => {
+        setMode(currentMode);
         setProgress(stored);
         setSession(saved ?? null);
         setConsent(consentState);
@@ -216,7 +221,7 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
         // 已登入但沒同意（同意的版本更新了）：只補同意，不重收驗證碼
         setStep(startStep(stored, { signedIn: Boolean(saved), consented: consentState === 'agreed' }, requested));
       }),
-      '讀 onboarding 進度、登入、同意與 API key，決定從哪一步開始',
+      '讀 onboarding 進度、登入、同意、API key 與翻譯模式，決定從哪一步開始',
     );
   }, []);
 
@@ -277,7 +282,16 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
     setStep('skipped');
   }
 
+  /** 內建翻譯的讀者「之後再說」：模式不動，停止日期之前照常翻譯；點圖示時不再自動打開這一頁，通知還在。 */
+  async function later() {
+    await saveKeySkipped(true);
+    if (from === undefined) window.close();
+    else returnToManga(from);
+  }
+
   if (step === undefined) return null;
+  /** 內建翻譯的讀者從通知來（#412）。照打開時的模式：存好 key 之後模式就變了。 */
+  const switching = requested === 'ownKey' && mode === 'hosted';
   return (
     <div class="ob">
       <header class="ob-brand">
@@ -326,13 +340,33 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
         )}
         {step === 'ownKey' && (
           <>
-            <h2 class="ob-h2">設定 API Key</h2>
-            <p>還沒有的話，照這三步申請，大約五分鐘。</p>
+            {switching ? (
+              <>
+                <h2 class="ob-h2">改用自備 API Key</h2>
+                <p>
+                  {hostedStopText(stopped).setup}
+                  <a href={ANNOUNCEMENT_URL} target="_blank" rel="noreferrer">
+                    為什麼停止？
+                  </a>
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 class="ob-h2">設定 API Key</h2>
+                <p>還沒有的話，照這三步申請，大約五分鐘。</p>
+              </>
+            )}
             <KeySetup savedSuffix={keySuffix} onSubmit={saveKey} />
             <p class="ob-back">
-              <Button variant="link" onClick={() => detach(skipKey(), '先不設定 API key')}>
-                先不設定，只看原文和讀音
-              </Button>
+              {switching ? (
+                <Button variant="link" onClick={() => detach(later(), '之後再設定 API key')}>
+                  之後再說
+                </Button>
+              ) : (
+                <Button variant="link" onClick={() => detach(skipKey(), '先不設定 API key')}>
+                  先不設定，只看原文和讀音
+                </Button>
+              )}
             </p>
           </>
         )}
