@@ -411,3 +411,50 @@ describe('analyzePage：用 Series Notes 的名字修形近字（#228）', () =>
     expect(fixes.map((f) => (f as { to: string }).to)).toEqual(['井', '木']);
   });
 });
+
+describe('analyzePage：縱中橫的多位數單獨再讀一次（#422）', () => {
+  /** 直排的一段：最上面是並排的四個瘦筆畫（縱中橫的四位數），下面是兩個字。 */
+  const digits: PixelBox[] = [0, 1, 2, 3].map((i) => [110 + i * 8, 110, 6, 24]);
+  const page = () => inkPage(400, 600, [...digits, [110, 150, 30, 26], [110, 190, 30, 26]]);
+  /** 整段的框讀到 whole，數字那一格（矮的框）讀到 cell。 */
+  const engineOf = (box: PixelBox, whole: string, cell: string) => {
+    const calls: PixelBox[][] = [];
+    const engine: Engine = {
+      detect: async () => [det('text_free', box)],
+      recognize: async (_image, boxes) => {
+        calls.push(boxes);
+        return boxes.map(([, , , h]) => (h < 40 ? cell : whole)).map((text) => ({ text, confidences: [...text].map(() => 0.9) }));
+      },
+    };
+    return { engine, calls };
+  };
+  const reading = (ja: string) => ({ 讀音: `讀音:${ja}`, 讀音分詞: [], 羅馬拼音: '', 羅馬拼音分詞: [] });
+
+  it('整段讀少一位：換成單獨讀到的數字，讀音用換過的原文，並回報換了什麼', async () => {
+    const { engine } = engineOf([105, 105, 45, 115], '300個', '5000');
+    const fixes: unknown[] = [];
+    const { looseText } = await analyzePage(engine, page(), reading, { onDigitFix: (fix) => fixes.push(fix) });
+    expect(looseText).toMatchObject([{ 原文: '5000個', 讀音: '讀音:5000個' }]);
+    expect(fixes).toEqual([{ id: 'l1', from: '300', to: '5000' }]);
+  });
+
+  it('黑底白字：單獨讀的那一格先反轉成白底黑字', async () => {
+    const white = page();
+    const dark: PageImage = { ...white, gray: () => ({ ...white.gray(), gray: white.gray().gray.map((v) => 255 - v) }), crop224: () => new Uint8Array(224 * 224).fill(10) };
+    const { engine } = engineOf([105, 105, 45, 115], '300個', '5000');
+    const seen: number[] = [];
+    const recognize: Engine['recognize'] = (image, boxes) => {
+      seen.push(...boxes.map((box) => image.crop224(box)[0]!));
+      return engine.recognize(image, boxes);
+    };
+    await analyzePage({ ...engine, recognize }, dark, reading);
+    expect(seen[0]).toBe(10);
+    expect(seen.slice(1)).toContain(245);
+  });
+
+  it('原文沒有多位數：不多跑 OCR', async () => {
+    const { engine, calls } = engineOf([105, 105, 45, 115], '全部で', '5000');
+    await analyzePage(engine, page(), reading);
+    expect(calls).toHaveLength(1);
+  });
+});

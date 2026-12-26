@@ -48,3 +48,19 @@ test('合成頁上 Balloon 召回率、原文正確率、閱讀順序正確率�
   expect(summary.ja).toBeGreaterThanOrEqual(BASELINE.ja);
   expect(summary.orderPairwise).toBeGreaterThanOrEqual(BASELINE.orderPairwise);
 });
+
+/**
+ * 標 @e2e 的理由：要讀錯的是真模型（整段讀時 5000 會變成 500 或 300），FakeEngine 重播的字不會因為裁切不同而改變。
+ * 找數字格和換回原文的規則在 unit（pipeline/digit-cells.test.ts）。
+ */
+test('直排裡縱中橫的多位數不會少讀一位（#422）', { tag: '@e2e' }, async ({ context, extensionId, mockSite, fakeOcr }) => {
+  test.skip(fakeOcr, '需要真的模型，只在 e2e 跑');
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/test-pipeline.html`);
+  const dataUrl = `data:image/png;base64,${(await readFile(new URL('p10-digits.png', SYNTHETIC))).toString('base64')}`;
+  const { text } = await page.evaluate(([url, config]) => globalThis.__analyzeImage(url, config), [dataUrl, E2E_PIPELINE(mockSite)] as const);
+
+  const numbers = (ja: string) => ja.normalize('NFKC').match(/\d+/g) ?? [];
+  const read = [...text.balloons, ...text.looseText].sort((a, b) => a.order - b.order).flatMap((t) => numbers(t.原文));
+  expect(read).toEqual(readGroundTruth('p10-digits').texts.flatMap((t) => numbers(t.ja)));
+});

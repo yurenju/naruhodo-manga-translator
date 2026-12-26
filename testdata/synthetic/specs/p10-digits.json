@@ -1,0 +1,35 @@
+{
+  "id": "p10-digits",
+  "description": "直排裡縱中橫的多位數：三到四位數擠進一格、同一段有兩個數字、跟單獨的一位數混排、夾著全是直線的字",
+  "width": 880,
+  "height": 1280,
+  "panels": [
+    { "id": "A", "order": 1, "points": [[40, 40], [840, 40], [840, 620], [40, 620]], "art": [] },
+    { "id": "B", "order": 2, "points": [[40, 640], [840, 640], [840, 1240], [40, 1240]],
+      "art": [{ "type": "tone", "x": 40, "y": 640, "w": 800, "h": 600 }] }
+  ],
+  "texts": [
+    { "id": "t1", "order": 1, "kind": "balloon", "shape": "ellipse", "panel": "A", "cx": 710, "cy": 190, "w": 210, "h": 270, "fontSize": 26,
+      "ja": "[5000]円って\nどれくらいか\nわからない\nけど…", "reading": "ごせんえんってどれくらいかわからないけど…", "zh": "不知道五千圓有多少……" },
+    { "id": "t2", "order": 2, "kind": "balloon", "shape": "ellipse", "panel": "A", "cx": 440, "cy": 190, "w": 190, "h": 270, "fontSize": 26, "weight": 400,
+      "ja": "切符の\n値段は\n[3000]円だよ！", "reading": "きっぷのねだんはさんぜんえんだよ！", "zh": "車票要三千圓喔！" },
+    { "id": "t3", "order": 3, "kind": "balloon", "shape": "ellipse", "panel": "A", "cx": 180, "cy": 190, "w": 190, "h": 270, "fontSize": 30,
+      "ja": "全部で\n[1000]個\nあるんだ", "reading": "ぜんぶでせんこあるんだ", "zh": "總共有一千個" },
+    { "id": "t4", "order": 4, "kind": "balloon", "shape": "ellipse", "panel": "A", "cx": 700, "cy": 470, "w": 210, "h": 260, "fontSize": 26,
+      "ja": "[8600]円から\n[2500]円に\n下がった", "reading": "はっせんろっぴゃくえんからにせんごひゃくえんにさがった", "zh": "從八千六百圓降到兩千五百圓" },
+    { "id": "t5", "order": 5, "kind": "balloon", "shape": "ellipse", "panel": "A", "cx": 440, "cy": 470, "w": 180, "h": 260, "fontSize": 24,
+      "ja": "川の水が\n[12]月に\n凍った", "reading": "かわのみずがじゅうにがつにこおった", "zh": "河水在十二月結冰了" },
+    { "id": "t6", "order": 6, "kind": "balloon", "shape": "ellipse", "panel": "A", "cx": 180, "cy": 470, "w": 190, "h": 260, "fontSize": 24,
+      "ja": "あと[365]日で\n卒業\nなんだね", "reading": "あとさんびゃくろくじゅうごにちでそつぎょうなんだね", "zh": "再三百六十五天就畢業了呢" },
+    { "id": "t7", "order": 7, "kind": "narration", "shape": "rect", "panel": "B", "cx": 700, "cy": 800, "w": 170, "h": 260, "fontSize": 28,
+      "ja": "会場には\n[4200]人が\n集まった", "reading": "かいじょうにはよんせんにひゃくにんがあつまった", "zh": "會場聚集了四千兩百人" },
+    { "id": "t8", "order": 8, "kind": "balloon", "shape": "ellipse", "panel": "B", "cx": 440, "cy": 800, "w": 200, "h": 260, "fontSize": 26,
+      "ja": "５０００円って\nどれくらい\nなの？", "reading": "ごせんえんってどれくらいなの？", "zh": "五千圓是多少？" },
+    { "id": "t9", "order": 9, "kind": "balloon", "shape": "ellipse", "panel": "B", "cx": 180, "cy": 800, "w": 190, "h": 260, "fontSize": 26,
+      "ja": "一人\n[9700]円\nですか[!?]", "reading": "ひとりきゅうせんななひゃくえんですか!?", "zh": "一個人九千七百圓嗎!?" },
+    { "id": "t10", "order": 10, "kind": "balloon", "shape": "ellipse", "panel": "B", "cx": 640, "cy": 1080, "w": 330, "h": 200, "fontSize": 26,
+      "ja": "もう\n[3000]円\nしか\n残って\nない\nのに", "reading": "もうさんぜんえんしかのこってないのに", "zh": "明明只剩三千圓了" },
+    { "id": "t11", "order": 11, "kind": "balloon", "shape": "inverted", "panel": "B", "cx": 220, "cy": 1080, "w": 190, "h": 260, "fontSize": 28,
+      "ja": "あと一歩で\n[5000]人\nだった", "reading": "あといっぽでごせんにんだった", "zh": "差一步就五千人了" }
+  ]
+}
