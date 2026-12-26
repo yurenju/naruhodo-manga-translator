@@ -17,6 +17,7 @@
  * 選項：--headless、--fresh、--chrome <path>（例如 Playwright 的 Chromium）、--profile <dir>、--port <n>、--load-extension（只有 Chromium 認得）
  * --profile 用短路徑：Chrome 在 profile 底下的 IndexedDB 路徑很深，超過 Windows 260 字元時外掛的 IndexedDB 會開不起來（LOCK: File not found）。
  */
+import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +28,7 @@ import { detach } from '../src/shared/errors.ts';
 import { anthropicEndpoint, gatewayProblem, KEY_HELD_BY_GATEWAY } from '../src/testing/test-api-key.ts';
 import { build } from './build.ts';
 import { connectCdp, EXTENSION_NAME, extensionId, isListening, type Cdp } from './debug-cdp.ts';
-import { browserPlan, dataDir, launchBrowser, provision, reloadExtension } from './debug-provision.ts';
+import { browserPlan, dataDir, launchBrowser, launchCommand, provision, reloadExtension } from './debug-provision.ts';
 import { extractImages, sessionName, sessionsToPrune } from './debug-session.ts';
 import { readyOrRerunUnderOp } from './with-op.ts';
 
@@ -203,9 +204,10 @@ async function main(): Promise<void> {
   }
 
   if (!(await isListening(port))) {
+    const launch = launchCommand(plan, { exists: existsSync, isRoot: process.getuid?.() === 0 });
     if (plan.wipeProfile) await rm(plan.profile, { recursive: true, force: true });
-    await launchBrowser(plan, port);
-    console.log(`已開啟瀏覽器（${plan.executable}，profile：${plan.profile}）。`);
+    await launchBrowser(launch, port);
+    console.log(`已開啟瀏覽器（${launch.browser}，profile：${plan.profile}）。`);
   } else if (plan.wipeProfile) throw new Error(`port ${port} 已經有瀏覽器開著，--fresh 不能清它的 profile；先關掉它`);
   // 新開的也要重新載入：Chrome 重開時 unpacked 外掛的 SW 沿用之前註冊的舊腳本（連 manifest 版號變了都一樣），
   // 頁面（side panel、offscreen）卻讀磁碟上的新檔，新舊程式混著跑（#220、#163）。只有重新載入會換掉 SW。

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserPlan, dataDir } from './debug-provision.ts';
+import { browserPlan, dataDir, launchCommand } from './debug-provision.ts';
 
 describe('dataDir：debug Chrome 的外掛、profile 與錄製放哪', () => {
   it('Windows 照舊用 %LOCALAPPDATA%\\naruhodo', () => {
@@ -66,5 +66,41 @@ describe('browserPlan：開哪個瀏覽器、用哪個 profile、帶哪些參數
     expect(plan.executable).toBe('C:\\pw\\chrome.exe');
     expect(plan.profile).toBe('C:\\p');
     expect(plan.args).toContain('--load-extension=C:\\d\\extension');
+  });
+});
+
+describe('launchCommand：實際執行哪個檔案', () => {
+  const INSTALLED = '/opt/pw-browsers/chromium';
+  const KEEPER = '/opt/pw-browsers/keep-sandbox-on';
+  const headless = browserPlan({ platform: 'linux', headless: true, fresh: false, dataDir: '/d', extensionDir: '/d/extension', port: 9222, windowsChrome: '', playwrightChromium: '/pw/chrome' });
+  const having = (...paths: string[]) => (path: string) => paths.includes(path);
+
+  it('repo 的 Playwright 版本裝好了、不是 root：直接開它', () => {
+    expect(launchCommand(headless, { exists: having('/pw/chrome', INSTALLED, KEEPER), isRoot: false })).toEqual({ browser: '/pw/chrome', command: '/pw/chrome', args: headless.args });
+  });
+
+  it('那一版沒裝：改用環境裡裝好的 Chromium', () => {
+    expect(launchCommand(headless, { exists: having(INSTALLED), isRoot: false })).toMatchObject({ browser: INSTALLED, command: INSTALLED });
+  });
+
+  it('都沒有：錯誤說明怎麼安裝', () => {
+    expect(() => launchCommand(headless, { exists: having(), isRoot: false })).toThrow('npx playwright install --with-deps chromium');
+  });
+
+  it('root：經過 keep-sandbox-on 開，Chromium 的路徑是它的第一個參數', () => {
+    expect(launchCommand(headless, { exists: having(INSTALLED, KEEPER), isRoot: true })).toEqual({ browser: INSTALLED, command: KEEPER, args: [INSTALLED, ...headless.args] });
+  });
+
+  it('root 又沒有 keep-sandbox-on：報錯，不自己加 --no-sandbox', () => {
+    expect(() => launchCommand(headless, { exists: having('/pw/chrome'), isRoot: true })).toThrow(/root.*--no-sandbox/s);
+  });
+
+  it('Windows 有畫面、或用 --chrome 指定：照原樣開，不檢查也不換', () => {
+    const options = { platform: 'win32' as const, headless: false, fresh: false, dataDir: 'C:\\d', extensionDir: 'C:\\d\\extension', port: 9222, windowsChrome: 'C:\\chrome.exe', playwrightChromium: 'C:\\pw.exe' };
+    const classic = browserPlan(options);
+    const chosen = browserPlan({ ...options, platform: 'linux', headless: true, chrome: '/my/wrapper' });
+
+    expect(launchCommand(classic, { exists: having(), isRoot: false })).toEqual({ browser: 'C:\\chrome.exe', command: 'C:\\chrome.exe', args: classic.args });
+    expect(launchCommand(chosen, { exists: having(KEEPER), isRoot: true })).toMatchObject({ command: '/my/wrapper' });
   });
 });

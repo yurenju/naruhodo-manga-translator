@@ -83,24 +83,36 @@ export async function poll(check: () => Promise<boolean>, intervalMs = 200, wait
 }
 
 /**
- * 在背景開一個 chrome://extensions 分頁，找到這個外掛後執行 body（裡面可以用 extension，回傳值要能 JSON 化）。
+ * 在背景開一個分頁，載好 url 之後執行 body，結束就關掉。剛開的分頁先是 about:blank，載入 url 時 context 會換掉：
+ * 這時正在執行的程式會丟出 Execution context was destroyed（機器忙的時候才碰得到，#401），所以先等到載完。
+ */
+async function withBackgroundPage<T>(cdp: Cdp, url: string, body: (evaluate: (expression: string) => Promise<any>) => Promise<T>): Promise<T> {
+  const { targetId } = await cdp.send('Target.createTarget', { url, background: true });
+  try {
+    const evaluate = await attachPage(cdp, targetId);
+    const loaded = `location.href.startsWith(${JSON.stringify(url)}) && document.readyState === 'complete'`;
+    if (!(await poll(async () => (await evaluate(loaded)) === true))) throw new Error(`${url} 沒有載入`);
+    return await body(evaluate);
+  } finally {
+    await ignoreFailure(cdp.send('Target.closeTarget', { targetId }), '分頁可能已經被關掉了');
+  }
+}
+
+/**
+ * 在 chrome://extensions 找到這個外掛後執行 body（裡面可以用 extension，回傳值要能 JSON 化）。
  * 不靠外掛自己的 SW：SW 閒置時會被停掉、不在 target 清單裡。外掛還沒載入（第一次使用）時回傳 null。
  */
 export async function evalInExtensionsPage(cdp: Cdp, body: string, errorPrefix: string): Promise<unknown> {
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'chrome://extensions', background: true });
-  try {
-    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    const expression = `(async () => {
+  const expression = `(async () => {
       for (let i = 0; i < 50 && !chrome.developerPrivate; i++) await new Promise((r) => setTimeout(r, 100));
       const extension = (await chrome.developerPrivate.getExtensionsInfo()).find((e) => e.name === ${JSON.stringify(EXTENSION_NAME)});
       if (!extension) return null;
       ${body}
     })()`;
-    const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
-    if (exceptionDetails) throw new Error(`${errorPrefix}：${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
-    return result.value;
-  } finally {
-    await ignoreFailure(cdp.send('Target.closeTarget', { targetId }), '分頁可能已經被關掉了');
+  try {
+    return await withBackgroundPage(cdp, 'chrome://extensions', (evaluate) => evaluate(expression));
+  } catch (error) {
+    throw new Error(`${errorPrefix}：${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -114,15 +126,6 @@ export async function extensionId(cdp: Cdp): Promise<string | undefined> {
  * 用一個背景分頁當外掛 context（沒有 tabId 的 side panel 只會顯示提示），拿 chrome.tabs、chrome.windows、chrome.runtime。
  * 它送出的訊息也會叫醒閒置的 SW；trace 裡因此會多一個沒有 tabId 的 sidepanel.html，body 結束就關掉。
  */
-export async function withExtensionPage<T>(cdp: Cdp, origin: string, body: (evaluate: (expression: string) => Promise<any>) => Promise<T>): Promise<T> {
-  const { targetId } = await cdp.send('Target.createTarget', { url: `${origin}/sidepanel.html`, background: true });
-  try {
-    const evaluate = await attachPage(cdp, targetId);
-    // 剛開的分頁先是 about:blank，載入外掛頁面時 context 會換掉；載完才執行，否則會遇到 Execution context was destroyed
-    const loaded = `location.origin === ${JSON.stringify(origin)} && document.readyState === 'complete'`;
-    if (!(await poll(async () => (await evaluate(loaded)) === true))) throw new Error('外掛頁面沒有載入');
-    return await body(evaluate);
-  } finally {
-    await ignoreFailure(cdp.send('Target.closeTarget', { targetId }), '分頁可能已經被關掉了');
-  }
+export function withExtensionPage<T>(cdp: Cdp, origin: string, body: (evaluate: (expression: string) => Promise<any>) => Promise<T>): Promise<T> {
+  return withBackgroundPage(cdp, `${origin}/sidepanel.html`, body);
 }
