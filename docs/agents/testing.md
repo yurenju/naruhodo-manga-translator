@@ -115,6 +115,8 @@ Re-record when the models, detection or OCR change: `npm run site:build && npm r
 
 FakeEngine is near-instant. A test that relies on OCR being slow (the side panel layout before the transcript arrives) sets `test.use({ fakeOcrDelayMs })`, and `fakeOcrSlowPages` when only some synthetic pages need to be slow, so the rest of the test does not spend its time budget waiting; rules about OCR being slower than page turns, such as queue scheduling, are unit tests. Don't add a delay just to make a flaky test pass: instant OCR has already exposed a real product race on the mock e-book reader (ADR 0007).
 
+Browser tests run on a fixed day before Hosted Translation ends (`BEFORE_STOP` in `browser/fixtures.ts`), so they do not change result when the real date passes `HOSTED_LAST_DAY` (`src/shared/hosted-stop.ts`). A test about the time after it sets `test.use({ hostedNow: AFTER_STOP })`.
+
 ## Flaky tests
 
 Locally a browser test is retried once; on CI never (`playwright.config.ts`). FakeEngine is deterministic, so a test that fails then passes on CI points at a real race in the extension or the test: fix it, or mark it `test.fixme(...)` with the reason and open an issue; do not add CI retries. Locally most failures are load from another worktree, so the retry saves a rerun; a test that passed only on the local retry goes in the PR description, since it may be a race CI will catch. e2e retries once, because real OCR speed depends on machine load.

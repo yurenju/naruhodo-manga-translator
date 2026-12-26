@@ -13,6 +13,9 @@ export function isHostedStopped(now: number, lastDay: { year: number; month: num
 /** 外掛介面用的日期：「1 月 20 日」。 */
 export const HOSTED_LAST_DAY_TEXT = `${HOSTED_LAST_DAY.month} 月 ${HOSTED_LAST_DAY.day} 日`;
 
+/** 網站英文版與法律文件用的日期：「January 20, 2027」。 */
+export const HOSTED_LAST_DAY_TEXT_EN = new Date(HOSTED_LAST_DAY.year, HOSTED_LAST_DAY.month - 1, HOSTED_LAST_DAY.day).toLocaleDateString('en-US', { dateStyle: 'long' });
+
 /** 狀態面板的提醒一天一次：這一天（當地時間）的記號，存在 chrome.storage。 */
 export function reminderDay(now: number): string {
   const d = new Date(now);

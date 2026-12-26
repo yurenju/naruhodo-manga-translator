@@ -1,0 +1,27 @@
+---
+/**
+ * 停止免費試用與訂閱的公告（#413）。外掛側邊欄的「查看說明」與設定頁的「為什麼停止？」連到中文版（src/ui/links.ts 的 ANNOUNCEMENT_URL），
+ * 結帳頁的舊網址也轉到這裡（astro.config.ts 的 redirects）。日期跟外掛共用同一個常數（src/shared/hosted-stop.ts）。
+ */
+import Base from '../../layouts/Base.astro';
+import { copy } from '../../copy.ts';
+import { DISCUSSIONS_URL, announcementHref } from '../../links.ts';
+import { type Locale, LOCALES, byLocale } from '../../locale.ts';
+
+export function getStaticPaths() {
+  return LOCALES.map((locale) => ({ params: { locale } }));
+}
+
+const locale = Astro.params.locale as Locale;
+const t = copy[locale].announcement;
+---
+<Base locale={locale} title={`${copy[locale].brand} — ${t.title}`} alternates={byLocale(announcementHref)}>
+  <div class="wrap narrow">
+    <article class="legal-page announcement">
+      <h1>{t.title}</h1>
+      {t.body.map((text) => <p>{text}</p>)}
+      <ul>{t.points.map((text) => <li>{text}</li>)}</ul>
+      {t.after.map((text) => <p>{text.split('{link}').map((part, i) => <>{i > 0 && <a href={DISCUSSIONS_URL}>{t.discussions}</a>}{part}</>)}</p>)}
+    </article>
+  </div>
+</Base>

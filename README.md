@@ -4,7 +4,7 @@
 
 已在每頁一個 canvas 的漫畫網站與電子書閱讀器上驗證，外掛不針對特定網站寫規則，理論上一般網頁上的漫畫圖片也能用。
 
-官網（功能介紹、價格、試翻一頁）：[naruhodo.page](https://naruhodo.page/zh-tw/)
+官網（功能介紹、試翻一頁、公告）：[naruhodo.page](https://naruhodo.page/zh-tw/)
 
 ![漫畫頁上的對話框原地換成中文譯文，右側 side panel 依閱讀順序列出原文、讀音與譯文](docs/images/overview.webp)
 
@@ -30,12 +30,9 @@
 
 文字偵測與 OCR 都在你的電腦上跑（[onnxruntime-web](https://onnxruntime.ai/)，有 WebGPU 就用 WebGPU，沒有就退回 wasm），只有辨識出來的**文字**會送去用 Claude 做讀音與翻譯，圖片與網址都不會送出。每頁大約幾秒鐘。
 
-翻譯有兩種用法，在設定的「翻譯與帳號」→「翻譯方式」隨時切換：
+翻譯需要你自己的 [Claude API key](https://platform.claude.com/)，要先在 Anthropic 儲值，最低 US$5，大約可以翻 9,000 頁。Naruhodo 會用這組 key 翻譯，文字直接從你的瀏覽器送到 Anthropic。送出與保存的資料見 [隱私權政策](PRIVACY.md)。
 
-- **內建翻譯**（預設）：用 email 註冊帳號就能翻譯，新帳號有 100 頁免費額度（大約四話，不會過期），不用輸入付款資料。重看已經翻過的頁面、翻譯失敗都不扣頁數。用完之後可以訂閱：年繳 US$48（平均每月 US$4）或季繳 US$15（每 3 個月扣款），內容一樣，每月 3,000 頁，扣款後 14 天內可全額退款（見 [退款政策](REFUND.md)），由 Paddle 處理付款。文字經過 Naruhodo 的服務交給 Anthropic 翻譯，服務不保存這些文字。
-- **自備金鑰**：輸入你自己的 [Claude API key](https://console.anthropic.com/)，文字直接從你的瀏覽器送到 Anthropic，費用由你的 Anthropic 帳戶支付（用 Claude Haiku 每頁不到一美分），不用註冊帳號。
-
-兩種方式送出與保存的資料見 [隱私權政策](PRIVACY.md)。
+以前用 email 登入的內建翻譯（免費試用與訂閱）即將停止，不再接受新帳號。日期、原因和要怎麼改用自己的 key，請看[公告](https://naruhodo.page/zh-tw/announcement/)。
 
 外掛只在你點圖示的那個分頁上作用（`activeTab` 權限），不會在背景讀取其他網站。
 
@@ -44,7 +41,7 @@
 ### 需要的東西
 
 - Chrome 142 以上
-- 一個收得到信的 email（內建翻譯），或一組 [Claude API key](https://console.anthropic.com/)（自備金鑰）。兩個都沒有也能用，但只會顯示原文與讀音，不會翻譯
+- 一組 [Claude API key](https://platform.claude.com/)，並先在 Anthropic 儲值。還沒有 key 也能用，但只會顯示原文與讀音，不會翻譯
 
 ### 1. 從 Chrome Web Store 安裝
 
@@ -52,14 +49,17 @@
 
 之後有新版本，Chrome 會自動更新，不用自己下載。各版本的更新內容見 [Releases](https://github.com/yurenju/naruhodo-manga-translator/releases)。
 
-### 2. 設定翻譯方式
+### 2. 設定 API key
 
-第一次安裝時會自動打開設定頁：
+第一次安裝時會自動打開設定頁，照著步驟做：
 
-- **內建翻譯**：按「開始設定」，輸入 email、按「同意並寄送驗證碼」，再輸入信裡的 6 位數驗證碼，就有 100 頁免費額度。之後可以在同一頁或設定的「翻譯與帳號」裡訂閱。
-- **自備金鑰**：按設定頁下方的「使用自備金鑰」，貼上 Claude API key。key 只存在這台電腦的外掛裡，不會交給網頁，也不會出現在匯出檔。建議在 Anthropic Console 為這個外掛建立專用的 key，並替它的 workspace 設定花費上限。
+1. 登入 Claude Console，用 Google 帳號或 email 註冊都可以。
+2. 在 Billing 頁儲值，最低 US$5。
+3. 建立 API key，把 `sk-ant-` 開頭的整串字複製下來，貼到設定頁，按「同意並儲存」。
 
-之後要換方式、登出、刪除帳號或改 key，都在設定的「翻譯與帳號」。設定有兩個入口：side panel 右上角的 ⚙，或在工具列圖示上按右鍵 →「選項」打開完整的設定頁；兩邊內容一樣，分成「翻譯與帳號」「閱讀與顯示」「資料與回饋」三類。
+key 只存在這台電腦的外掛裡，不會交給網頁，也不會出現在匯出檔。建議為這個外掛建立專用的 key，並替它的 workspace 設定花費上限。想先看看的話，也可以按「先不設定，只看原文和讀音」，之後再從側邊欄設定。
+
+之後要改 key，或是要登出、刪除以前的帳號，都在設定的「翻譯與帳號」。設定有兩個入口：side panel 右上角的 ⚙，或在工具列圖示上按右鍵 →「選項」打開完整的設定頁；兩邊內容一樣，分成「翻譯與帳號」「閱讀與顯示」「資料與回饋」三類。
 
 ### 從手動安裝的版本換到商店版
 
@@ -68,7 +68,7 @@
 1. 在舊版 side panel 的 ⚙ →「設定」→「資料」（新版叫「資料與回饋」）按「匯出 JSON」，備份作品、筆記與翻譯快取。
 2. 到 `chrome://extensions` 移除舊版（移除會一併刪掉它的資料，所以一定要先匯出）。
 3. 從 [Chrome Web Store](https://chromewebstore.google.com/detail/gadioeddhiophjhefjnfkcfiennghbol) 安裝，在設定的「資料與回饋」按「匯入 JSON」，選剛剛匯出的檔案。
-4. 重新設定翻譯方式：內建翻譯用同一個 email 登入，額度與訂閱都跟著帳號；自備金鑰要重新貼一次 key（匯出檔不含 key）。
+4. 重新貼一次 API key（匯出檔不含 key）。
 
 ### 手動安裝（不透過商店）
 
@@ -135,7 +135,7 @@ npm run build
 | `npm run worker:dev` | 本機跑內建翻譯的 Worker（經 AI Gateway 呼叫 Claude、Paddle 用 sandbox；gateway token 從 1Password 拿，ADR 0019、0020） |
 | `npm run smoke` | 用真的 Claude 跑翻譯的 smoke test（gateway token 從 1Password 拿） |
 | `npm run report:replay -- <Discussion 編號>` | 把回報的那一句重翻 N 次，看問題出現得多頻繁 |
-| `npm run site:dev` | 產品網站（`site/`，Astro）的開發伺服器，`http://localhost:4321`；checkout 頁需要 `site/.env.local` 的 `PUBLIC_PADDLE_CLIENT_TOKEN`、`PUBLIC_PADDLE_ENVIRONMENT`（從 Paddle sandbox 設定的 `PADDLE_CLIENT_TOKEN`、`PADDLE_ENVIRONMENT` 複製） |
+| `npm run site:dev` | 產品網站（`site/`，Astro）的開發伺服器，`http://localhost:4321` |
 | `npm run site:build` | 產品網站的靜態檔，輸出到 `site/dist/` |
 | `bash scripts/paddle-sandbox-wizard.sh` | 一步一步設定 Paddle sandbox（API key、price、webhook），值存在 repo 外的 `~/.config/naruhodo/paddle-sandbox.env` |
 | `bash scripts/production-wizard.sh` | 一步一步開通 production（CI 用的 Cloudflare token、D1、由 CI 第一次部署、Anthropic、Resend、Paddle live），live 的 key 經剪貼簿貼到 Cloudflare 後台的 Worker secrets（ADR 0008、0011） |

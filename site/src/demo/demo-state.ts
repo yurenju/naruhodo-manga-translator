@@ -7,10 +7,6 @@
 import { CLAUDE_MODEL } from '../../../src/shared/claude-request.ts';
 import type { PageView } from '../../../src/shared/messages.ts';
 import type { PageText } from '../../../src/shared/page-text.ts';
-import { FREE_PAGES } from '../../../src/shared/hosted-api.ts';
-
-/** 展示從新帳號的 Free Pages 開始；翻完一個 Page 少一頁（跨頁是兩頁）。 */
-export { FREE_PAGES };
 
 /** closed＝沒啟動（或停止了）、side panel 關著。 */
 export type DemoPhase = 'closed' | 'recognizing' | 'translating' | 'done';
@@ -45,8 +41,6 @@ export interface DemoView {
   running: boolean;
   /** 給 SidePanel 的 pages。 */
   pages: PageView[];
-  /** side panel 底部的剩餘免費頁數。 */
-  remaining: number;
   /** 翻譯中：頁面上每一句有光帶掃過（外掛的翻譯中外圈，#285）。 */
   washing: boolean;
   /** 頁面上畫譯文（與 hover tooltip）。 */
@@ -71,8 +65,8 @@ function transcript(phase: DemoPhase, text: PageText): PageView['transcript'] {
 }
 
 export function demoView(phase: DemoPhase, demoPages: readonly DemoViewPage[]): DemoView {
-  // 停止時外掛清掉這個 tab 的 Page 與覆蓋層；展示裡的額度在下一次啟動時重新從滿的開始
-  if (phase === 'closed') return { panelOpen: false, running: false, pages: [], remaining: FREE_PAGES, washing: false, overlay: false };
+  // 停止時外掛清掉這個 tab 的 Page 與覆蓋層
+  if (phase === 'closed') return { panelOpen: false, running: false, pages: [], washing: false, overlay: false };
   const pages = demoPages.map(
     ({ pageHash, text }): PageView => ({
       anchorId: 'demo',
@@ -83,5 +77,5 @@ export function demoView(phase: DemoPhase, demoPages: readonly DemoViewPage[]): 
     }),
   );
   const done = phase === 'done';
-  return { panelOpen: true, running: true, pages, remaining: done ? FREE_PAGES - pages.length : FREE_PAGES, washing: phase === 'translating', overlay: done };
+  return { panelOpen: true, running: true, pages, washing: phase === 'translating', overlay: done };
 }

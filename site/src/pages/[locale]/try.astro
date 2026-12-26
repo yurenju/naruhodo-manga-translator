@@ -1,7 +1,7 @@
 ---
 /**
- * 試翻頁（#169）。剛裝好外掛的讀者從 onboarding 第 4 步來，用真的工具列圖示翻一次 Practice Spread；
- * Worker 認出它的文字就不扣頁。不偵測外掛裝了沒、圖示釘選了沒。
+ * 試翻頁（#169）。剛裝好外掛的讀者從 onboarding 第 4 步來，用真的工具列圖示翻一次 Practice Spread。
+ * 不偵測外掛裝了沒、圖示釘選了沒。
  * 外掛只翻整張都在畫面裡的圖，所以 Practice Spread 一打開就要整張看得到：寬螢幕步驟在左欄、漫畫在右邊，
  * 高度不超過頁首以下的畫面；窄螢幕步驟在上、漫畫在下，漫畫不比一個畫面高，捲一次就整張都在。
  * `?shot`：藏起頁首、頁尾與引導文字，只留置中、填滿視窗高度的 Practice Spread（用正式版外掛重拍 Web Store 截圖）。
@@ -24,7 +24,7 @@ const t = copy[locale].try;
   <section class="try">
     <div class="guide">
       <h1>{t.title}</h1>
-      <p class="lead">{t.lead}<strong>{t.free}</strong></p>
+      <p class="lead">{t.lead}</p>
       <ol class="steps">
         {t.steps.map((step) => (
           <li class="card">
