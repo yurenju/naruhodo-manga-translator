@@ -435,15 +435,26 @@ describe('analyzePage：縱中橫的多位數單獨再讀一次（#422）', () =
     const fixes: unknown[] = [];
     const { looseText } = await analyzePage(engine, page(), reading, { onDigitFix: (fix) => fixes.push(fix) });
     expect(looseText).toMatchObject([{ 原文: '5000個', 讀音: '讀音:5000個' }]);
-    expect(fixes).toEqual([{ from: '300', to: '5000' }]);
+    expect(fixes).toEqual([{ id: 'l1', from: '300', to: '5000' }]);
   });
 
-  it('原文沒有多位數、或是橫排：不多跑 OCR', async () => {
-    const noDigits = engineOf([105, 105, 45, 115], '全部で', '5000');
-    await analyzePage(noDigits.engine, page(), reading);
-    expect(noDigits.calls).toHaveLength(1);
-    const horizontal = engineOf([105, 105, 200, 50], '300個', '5000');
-    await analyzePage(horizontal.engine, page(), reading);
-    expect(horizontal.calls).toHaveLength(1);
+  it('黑底白字：單獨讀的那一格先反轉成白底黑字', async () => {
+    const white = page();
+    const dark: PageImage = { ...white, gray: () => ({ ...white.gray(), gray: white.gray().gray.map((v) => 255 - v) }), crop224: () => new Uint8Array(224 * 224).fill(10) };
+    const { engine } = engineOf([105, 105, 45, 115], '300個', '5000');
+    const seen: number[] = [];
+    const recognize: Engine['recognize'] = (image, boxes) => {
+      seen.push(...boxes.map((box) => image.crop224(box)[0]!));
+      return engine.recognize(image, boxes);
+    };
+    await analyzePage({ ...engine, recognize }, dark, reading);
+    expect(seen[0]).toBe(10);
+    expect(seen.slice(1)).toContain(245);
+  });
+
+  it('原文沒有多位數：不多跑 OCR', async () => {
+    const { engine, calls } = engineOf([105, 105, 45, 115], '全部で', '5000');
+    await analyzePage(engine, page(), reading);
+    expect(calls).toHaveLength(1);
   });
 });

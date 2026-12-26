@@ -8,7 +8,7 @@ import type { Recognized } from './analyze.ts';
 import type { GrayImage } from './reading-order.ts';
 
 /**
- * 比它暗的像素算字。細筆畫（明體、縮小的頁）在低門檻下會斷開，粗筆畫在高門檻下會黏在一起，
+ * 比它暗的像素算字（黑底白字先反轉）。細筆畫（明體、縮小的頁）在低門檻下會斷開，粗筆畫在高門檻下會黏在一起，
  * 所以每個門檻都試，疊在一起的留最寬的（窄的是斷掉的半格）。
  */
 const INK_THRESHOLDS = [128, 176, 80];
@@ -34,17 +34,20 @@ const CELL_PADDING = 0.08;
 export interface DigitCell {
   box: PixelBox;
   pieces: number;
+  /** 黑底白字：單獨讀之前要反轉，不然小格的白字常讀成「...」。 */
+  inverted: boolean;
 }
 
 /** region 裡相連的墨水（8 方向），回傳每一塊的外框（Page 像素）。 */
-function inkComponents({ gray, width, height }: GrayImage, [rx, ry, rw, rh]: PixelBox, ink: number): PixelBox[] {
+function inkComponents({ gray, width, height }: GrayImage, [rx, ry, rw, rh]: PixelBox, ink: number, inverted: boolean): PixelBox[] {
   const left = Math.max(0, Math.floor(rx));
   const top = Math.max(0, Math.floor(ry));
   const w = Math.min(width, Math.ceil(rx + rw)) - left;
   const h = Math.min(height, Math.ceil(ry + rh)) - top;
   if (w <= 0 || h <= 0) return [];
+  const value = (v: number) => (inverted ? 255 - v : v);
   const pending = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (gray[(top + y) * width + left + x]! < ink) pending[y * w + x] = 1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (value(gray[(top + y) * width + left + x]!) < ink) pending[y * w + x] = 1;
   const boxes: PixelBox[] = [];
   const stack: number[] = [];
   for (let start = 0; start < pending.length; start++) {
@@ -74,6 +77,19 @@ function inkComponents({ gray, width, height }: GrayImage, [rx, ry, rw, rh]: Pix
   return boxes;
 }
 
+/** 黑底白字：文字框裡暗的像素過半。 */
+function isInverted({ gray, width, height }: GrayImage, [rx, ry, rw, rh]: PixelBox): boolean {
+  let dark = 0;
+  let total = 0;
+  for (let y = Math.max(0, Math.floor(ry)); y < Math.min(height, Math.ceil(ry + rh)); y++) {
+    for (let x = Math.max(0, Math.floor(rx)); x < Math.min(width, Math.ceil(rx + rw)); x++) {
+      total++;
+      if (gray[y * width + x]! < 128) dark++;
+    }
+  }
+  return dark * 2 > total;
+}
+
 /** 並排、一樣高、大約一個字寬的幾個瘦筆畫，每一組是一格。 */
 function digitRows(components: readonly PixelBox[]): PixelBox[][] {
   const glyphs = components.filter(([, , w, h]) => h >= MIN_HEIGHT && w <= h * MAX_PIECE_ASPECT).sort((a, b) => a[0] - b[0]);
@@ -97,9 +113,13 @@ function digitRows(components: readonly PixelBox[]): PixelBox[][] {
   return rows;
 }
 
-/** 直排的段（textBbox）裡看起來像縱中橫多位數的格子，照閱讀順序（右欄先、上面先）。可能誤認別的字，要再看單獨讀的結果。 */
+/**
+ * 一段（textBbox）裡看起來像縱中橫多位數的格子，照閱讀順序（右欄先、上面先）。可能誤認別的字，要再看單獨讀的結果。
+ * 不看段是直排還是橫排：欄多而短的直排段比高還寬，會被當成橫排。橫排的四位數比一個字寬得多，不會被當成一格。
+ */
 export function findDigitCells(page: GrayImage, textBbox: PixelBox): DigitCell[] {
-  const rows = INK_THRESHOLDS.flatMap((ink) => digitRows(inkComponents(page, textBbox, ink)))
+  const inverted = isInverted(page, textBbox);
+  const rows = INK_THRESHOLDS.flatMap((ink) => digitRows(inkComponents(page, textBbox, ink, inverted)))
     .map((row) => ({ box: union(row), pieces: row.length }))
     .sort((a, b) => b.box[2] - a.box[2] || b.pieces - a.pieces);
   const cells: DigitCell[] = [];
@@ -111,7 +131,7 @@ export function findDigitCells(page: GrayImage, textBbox: PixelBox): DigitCell[]
     const same = cells.find((c) => intersection(c.box, box) > 0);
     // 同一格在別的門檻下分得比較開：位數至少那麼多，單獨讀少一位時才擋得下
     if (same) same.pieces = Math.max(same.pieces, pieces);
-    else cells.push({ box, pieces });
+    else cells.push({ box, pieces, inverted });
   }
   return cells.sort((a, b) => (sameColumn(a.box, b.box) ? a.box[1] - b.box[1] : b.box[0] - a.box[0]));
 }
@@ -135,14 +155,36 @@ export interface DigitFix {
   to: string;
 }
 
+/** 換過的一處，加上那段在 PageText 裡的 id（trace 用）。 */
+export type SegmentDigitFix = DigitFix & { id: string };
+
 /** 單獨讀的結果可不可以採用：全是數字、位數合理（不比看得出的筆畫少）、每一位都有把握。 */
 function usable({ text, confidences }: Recognized, { pieces }: DigitCell): boolean {
   return /^\d+$/.test(text) && text.length >= Math.max(MIN_DIGITS, pieces) && text.length <= MAX_DIGITS && confidences.every((c) => c >= MIN_CELL_CONFIDENCE);
 }
 
+/** 讀歪成英文字母的一串，信心低於這個值才當成數字；真的英文字（店名、縮寫）整段讀時很有把握。 */
+const GARBLED_CONFIDENCE = 0.6;
+/** 讀錯的數字跟單獨讀到的至少有這麼多位照順序一樣（5000 → 300 剩兩個 0）。 */
+const MIN_SHARED_DIGITS = 2;
+
+/** 兩個字串最長的共同子序列有多長。 */
+function sharedLength(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, () => 0);
+  for (const x of a) {
+    const next = [0];
+    for (let j = 1; j <= b.length; j++) next.push(x === b[j - 1] ? row[j - 1]! + 1 : Math.max(row[j]!, next[j - 1]!));
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+/** 原文裡的這一串像不像是 number 讀錯的：避免把旁邊另一個數字或英文字換掉。 */
+const couldBe = (run: string, confidence: number, number: string): boolean => (/^\d+$/.test(run) ? sharedLength(run, number) >= MIN_SHARED_DIGITS : confidence < GARBLED_CONFIDENCE);
+
 /**
  * 把單獨讀到的數字（readings 跟 cells 一一對應）換回整段的原文。哪個數字換哪一串只靠順序，所以可以採用的格數要跟原文裡
- * 可能是數字的串數一樣；對不上就整段不換，寧可照舊也不換錯地方。單獨讀反而比較短的不換；一樣長時，單獨讀比較有把握才換。
+ * 可能是數字的串數一樣、每一串也要像是那個數字讀錯的；對不上就整段不換，寧可照舊也不換錯地方。單獨讀反而比較短的不換；一樣長時，單獨讀比較有把握才換。
  */
 export function applyDigitCells(whole: Recognized, cells: readonly DigitCell[], readings: readonly Recognized[]): { ocr: Recognized; fixes: DigitFix[] } {
   const numbers = readings.filter((reading, i) => usable(reading, cells[i]!));
@@ -158,7 +200,9 @@ export function applyDigitCells(whole: Recognized, cells: readonly DigitCell[], 
     const number = numbers[i]!;
     if (from === number.text || number.text.length < from.length) continue;
     const at = Array.from(whole.text.slice(0, runs[i]!.index)).length;
-    if (number.text.length === from.length && Math.min(...number.confidences) <= Math.min(...whole.confidences.slice(at, at + from.length))) continue;
+    const wholeConfidence = Math.min(...whole.confidences.slice(at, at + from.length));
+    if (!couldBe(from, wholeConfidence, number.text)) return { ocr: whole, fixes: [] };
+    if (number.text.length === from.length && Math.min(...number.confidences) <= wholeConfidence) continue;
     text.splice(at, from.length, ...number.text);
     confidences.splice(at, from.length, ...number.confidences);
     candidates?.splice(at, from.length, ...[...number.text].map(() => undefined));

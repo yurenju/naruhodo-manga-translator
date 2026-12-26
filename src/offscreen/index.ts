@@ -40,7 +40,7 @@ import { eraseBalloon, eraseLooseText, meanLuminance, type EraseImage } from './
 import { createLocalPipeline } from './local-pipeline.ts';
 import { detectExecutionProvider } from './models/model-files.ts';
 import { pageRgba } from './page-image.ts';
-import type { DigitFix } from './pipeline/digit-cells.ts';
+import type { SegmentDigitFix } from './pipeline/digit-cells.ts';
 import type { SegmentNameFix } from './pipeline/name-fix.ts';
 import { cropImage, splitSpread } from './spread.ts';
 import { detach, err, ignoreFailure, installErrorBoundary, toFailure } from '../shared/errors.ts';
@@ -231,7 +231,7 @@ async function analyze({ screenshot, frameMark, viewport, candidate, subRect, co
     const startedAt = performance.now();
     // OCR 原本讀到的字只出現在 trace（#228）。長 Page 的 id 是這一截的編號，併進整個 Page 時會重編
     const nameFixes: SegmentNameFix[] = [];
-    const digitFixes: DigitFix[] = [];
+    const digitFixes: SegmentDigitFix[] = [];
     const analyzed = await pipeline.analyze(bitmap, rect, { accept, notesNames, onNameFix: (fix) => nameFixes.push(fix), onDigitFix: (fix) => digitFixes.push(fix) });
     if (nameFixes.length > 0) trace('ocr:nameFix', { anchorId: candidate.anchorId, subRect, fixes: nameFixes });
     if (digitFixes.length > 0) trace('ocr:digitFix', { anchorId: candidate.anchorId, subRect, fixes: digitFixes });

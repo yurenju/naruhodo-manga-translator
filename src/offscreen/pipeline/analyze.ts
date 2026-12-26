@@ -4,7 +4,7 @@
  */
 import type { BalloonText, LooseText, Orientation, PageText, RatioRect, Reading } from '../../shared/page-text.ts';
 import { area, intersection, union, type PixelBox } from './boxes.ts';
-import { applyDigitCells, digitRuns, findDigitCells, type DigitFix } from './digit-cells.ts';
+import { applyDigitCells, digitRuns, findDigitCells, type DigitFix, type SegmentDigitFix } from './digit-cells.ts';
 import { fixNames, type Candidate, type SegmentNameFix } from './name-fix.ts';
 import { readingOrder, type GrayImage } from './reading-order.ts';
 
@@ -252,27 +252,22 @@ export interface AnalyzeOptions {
   /** 每修一處呼叫一次（id 是這段在結果裡的 id），給 trace 記。 */
   onNameFix?: (fix: SegmentNameFix) => void;
   /** 縱中橫的多位數單獨再讀後換掉的，每一處呼叫一次（#422），給 trace 記。 */
-  onDigitFix?: (fix: DigitFix) => void;
+  onDigitFix?: (fix: SegmentDigitFix) => void;
 }
 
-/**
- * 直排的段裡縱中橫的多位數單獨裁出來再讀一次，讀到的換回原文（#422）。原文沒有像數字的字、或找不到那種格子的頁不多跑 OCR。
- */
-async function rereadDigits(engine: Engine, image: PageImage, gray: GrayImage, units: readonly Unit[], recognized: readonly Recognized[], onDigitFix?: AnalyzeOptions['onDigitFix']): Promise<Recognized[]> {
-  const cells = units.map(({ textBbox }, i) => (orientation(textBbox) === 'vertical' && digitRuns(recognized[i]?.text ?? '').length > 0 ? findDigitCells(gray, textBbox) : []));
+/** 縱中橫的多位數單獨裁出來再讀一次，讀到的換回原文（#422）。原文沒有多位數、或找不到那種格子的頁不多跑 OCR。 */
+async function rereadDigits(engine: Engine, image: PageImage, gray: GrayImage, units: readonly Unit[], recognized: readonly Recognized[]): Promise<{ ocr: Recognized; fixes: DigitFix[] }[]> {
+  const cells = units.map(({ textBbox }, i) => (digitRuns(recognized[i]?.text ?? '').length > 0 ? findDigitCells(gray, textBbox) : []));
   const boxes = cells.flatMap((found) => found.map((cell) => cell.box));
-  if (boxes.length === 0) return [...recognized];
-  const readings = await engine.recognize(image, boxes);
+  const inverted = new Set(cells.flatMap((found) => found.flatMap((cell) => (cell.inverted ? [cell.box] : []))));
+  const blackOnWhite: PageImage = { ...image, crop224: (box) => (inverted.has(box) ? image.crop224(box).map((v) => 255 - v) : image.crop224(box)) };
+  const readings = boxes.length > 0 ? await engine.recognize(inverted.size > 0 ? blackOnWhite : image, boxes) : [];
   let next = 0;
   return recognized.map((ocr, i) => {
     const found = cells[i]!;
-    const { ocr: fixed, fixes } = applyDigitCells(ocr, found, readings.slice(next, (next += found.length)));
-    for (const fix of fixes) onDigitFix?.(fix);
-    return fixed;
+    return applyDigitCells(ocr, found, readings.slice(next, (next += found.length)));
   });
 }
-
-const orientation = (b: PixelBox): Orientation => (b[3] >= b[2] ? 'vertical' : 'horizontal');
 
 export async function analyzePage(engine: Engine, image: PageImage, reading: (ja: string) => Reading, { accept, notesNames = [], onNameFix, onDigitFix }: AnalyzeOptions = {}): Promise<PageText> {
   const { width, height } = image;
@@ -287,12 +282,13 @@ export async function analyzePage(engine: Engine, image: PageImage, reading: (ja
     image,
     units.map((u) => trimToNeighbours(ocrBox(u.textBbox, width, height), u.textBbox, textBoxes, gray)),
   );
-  const recognized = await rereadDigits(engine, image, gray, units, whole, onDigitFix);
+  const recognized = await rereadDigits(engine, image, gray, units, whole);
+  const orientation = (b: PixelBox): Orientation => (b[3] >= b[2] ? 'vertical' : 'horizontal');
 
   const result: PageText = { balloons: [], looseText: [] };
   let order = 0;
   units.forEach((unit, i) => {
-    const raw = recognized[i] ?? { text: '', confidences: [] };
+    const raw = recognized[i]?.ocr ?? { text: '', confidences: [] };
     // 修名字在算信心、unreadable 與讀音之前：之後全部用修過的原文
     const fixed = fixNames(raw.text, raw.candidates ?? [], notesNames);
     if (!hasText(fixed.text)) return;
@@ -318,6 +314,7 @@ export async function analyzePage(engine: Engine, image: PageImage, reading: (ja
     } as const;
     const id = unit.kind === 'balloon' ? `b${result.balloons.length + 1}` : `l${result.looseText.length + 1}`;
     for (const fix of fixes) onNameFix?.({ id, ...fix });
+    for (const fix of recognized[i]?.fixes ?? []) onDigitFix?.({ id, ...fix });
     if (unit.kind === 'balloon') {
       result.balloons.push({
         id,

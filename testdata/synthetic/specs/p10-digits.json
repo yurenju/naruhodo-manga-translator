@@ -26,6 +26,10 @@
     { "id": "t8", "order": 8, "kind": "balloon", "shape": "ellipse", "panel": "B", "cx": 440, "cy": 800, "w": 200, "h": 260, "fontSize": 26,
       "ja": "５０００円って\nどれくらい\nなの？", "reading": "ごせんえんってどれくらいなの？", "zh": "五千圓是多少？" },
     { "id": "t9", "order": 9, "kind": "balloon", "shape": "ellipse", "panel": "B", "cx": 180, "cy": 800, "w": 190, "h": 260, "fontSize": 26,
-      "ja": "一人\n[9700]円\nですか[!?]", "reading": "ひとりきゅうせんななひゃくえんですか!?", "zh": "一個人九千七百圓嗎!?" }
+      "ja": "一人\n[9700]円\nですか[!?]", "reading": "ひとりきゅうせんななひゃくえんですか!?", "zh": "一個人九千七百圓嗎!?" },
+    { "id": "t10", "order": 10, "kind": "balloon", "shape": "ellipse", "panel": "B", "cx": 640, "cy": 1080, "w": 330, "h": 200, "fontSize": 26,
+      "ja": "もう\n[3000]円\nしか\n残って\nない\nのに", "reading": "もうさんぜんえんしかのこってないのに", "zh": "明明只剩三千圓了" },
+    { "id": "t11", "order": 11, "kind": "balloon", "shape": "inverted", "panel": "B", "cx": 220, "cy": 1080, "w": 190, "h": 260, "fontSize": 28,
+      "ja": "あと一歩で\n[5000]人\nだった", "reading": "あといっぽでごせんにんだった", "zh": "差一步就五千人了" }
   ]
 }

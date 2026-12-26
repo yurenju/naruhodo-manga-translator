@@ -26,13 +26,18 @@ describe('findDigitCells：從像素找縱中橫的多位數（#422）', () => {
     expect(cells[0]!.box[0]).toBeGreaterThan(cells[1]!.box[0]);
   });
 
+  it('比高還寬的直排段、黑底白字的段也找得到', () => {
+    expect(cellsOf('もう').map((c) => c.pieces)).toContain(4);
+    expect(cellsOf('あと一歩')).toContainEqual(expect.objectContaining({ pieces: 4, inverted: true }));
+  });
+
   it('一字一格的數字不是縱中橫，不會有三塊以上並排的格子', () => {
     expect(cellsOf('５０００円').filter((c) => c.pieces >= 3)).toEqual([]);
   });
 });
 
 describe('applyDigitCells：把單獨讀到的數字換回原文（#422）', () => {
-  const cell = (pieces: number): DigitCell => ({ box: [0, 0, 10, 10], pieces });
+  const cell = (pieces: number): DigitCell => ({ box: [0, 0, 10, 10], pieces, inverted: false });
   const read = (text: string, confidence = 0.9): Recognized => ({ text, confidences: [...text].map(() => confidence) });
 
   it('少讀一位的換成單獨讀的結果，信心也換成單獨讀的', () => {
@@ -60,10 +65,16 @@ describe('applyDigitCells：把單獨讀到的數字換回原文（#422）', () 
     ['單獨讀的位數比看得出的筆畫少', cell(4), read('500')],
     ['單獨讀沒把握', cell(4), read('5000', 0.4)],
     ['單獨讀到的不全是數字', cell(4), read('50OO')],
+    ['原文的數字不像是它讀錯的', cell(4), read('8712')],
     ['格數跟數字的串數對不上', cell(2), read('い')],
   ])('%s：原文不動', (_, digitCell, reading) => {
     const whole = read('あと300個', 0.4);
     expect(applyDigitCells(whole, [digitCell], [reading])).toEqual({ ocr: whole, fixes: [] });
+  });
+
+  it('讀得很有把握的英文字不是數字，不換', () => {
+    const whole = read('VIP席は50円', 0.95);
+    expect(applyDigitCells(whole, [cell(4)], [read('5000')])).toEqual({ ocr: whole, fixes: [] });
   });
 
   it('一樣長時，單獨讀比較有把握才換', () => {
