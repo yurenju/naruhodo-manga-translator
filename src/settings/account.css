@@ -55,17 +55,6 @@
 .ac-dialog ul { display: grid; gap: var(--naru-space-1); margin: 0 0 var(--naru-space-3); padding-left: var(--naru-space-5); font-size: var(--naru-text-small); color: var(--naru-ink-2); }
 .ac-dialog__actions { display: flex; justify-content: flex-end; gap: var(--naru-space-2); margin-top: var(--naru-space-3); }
 
-/* 訂閱：年繳、季繳兩張並排的卡片（#257，設計稿 A 版）。年繳加粗框、標「推薦」；窄的時候上下排 */
-.ac-offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--naru-space-3); }
-.ac-offer {
-  display: flex; flex-direction: column; align-items: flex-start; gap: var(--naru-space-2); padding: var(--naru-space-4);
-  border: 1px solid var(--naru-line); border-radius: var(--naru-radius-md);
-}
-.ac-offer--recommended { border-color: var(--naru-ink); box-shadow: 0 0 0 1px var(--naru-ink); }
-/* 季繳沒有 Badge：留一樣高的空位，兩張卡的價格對齊 */
-.ac-offer__badge-space { height: 21px; }
-.ac .ac-offer__button { align-self: stretch; margin-top: auto; }
-
 /* 進度條畫「剩下多少」：用完是空的 */
 .ac-meter { height: 8px; overflow: hidden; border-radius: var(--naru-radius-pill); background: var(--naru-line); }
 .ac-meter > i { display: block; height: 100%; background: var(--naru-accent); }

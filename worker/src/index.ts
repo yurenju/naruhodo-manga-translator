@@ -12,8 +12,8 @@ import { stripPages, stripPagesAdded } from '../../src/shared/strip.ts';
 import practiceSpread from '../../practice-spread/ocr.json' with { type: 'json' };
 import {
   ACCOUNT_PATH,
-  BILLING_PERIODS,
   CHECKOUT_PATH,
+  DEV_ACCOUNT_PATH,
   DEV_DAILY_FREE_PAGES_PATH,
   DEV_FREE_PAGES_PATH,
   DEV_OUTBOX_PATH,
@@ -29,9 +29,6 @@ import {
   TRANSLATE_PATH,
   VERIFY_CODE_PATH,
   type AccountResponse,
-  type BillingPeriod,
-  type CheckoutLocale,
-  type CheckoutResponse,
   type HostedError,
   type HostedErrorReason,
   type PortalResponse,
@@ -39,7 +36,7 @@ import {
   type VerifyCodeResponse,
 } from '../../src/shared/hosted-api.ts';
 import type { BilledFailure, CallInfo, TranslateOutput, Translator, UsageObservations } from '../../src/shared/translator.ts';
-import { accountEmail, authenticate, deleteAccount, revokeSession, sendCode, verifyCode } from './auth.ts';
+import { accountEmail, authenticate, deleteAccount, ensureAccount, revokeSession, sendCode, verifyCode } from './auth.ts';
 import {
   continuable,
   dailyFreePagesCap,
@@ -60,7 +57,7 @@ import { parseNotesInput, parseTitleSignals, parseTranslateInput } from './input
 import { applyChargeEvent, claimRefund, recordRefundAdjustment, recordRefundOutcome, refundInfo, refundOutcome, releaseRefund } from './charges.ts';
 import { lastSentCode, mailer } from './mailer.ts';
 import { paddle, PaddleError, priceIds, verifyWebhook } from './paddle.ts';
-import { activeSubscription, applyPaddleEvent, cancellationOnDelete, paddleIds } from './subscription.ts';
+import { applyPaddleEvent, cancellationOnDelete, paddleIds } from './subscription.ts';
 
 type Env = Cloudflare.Env;
 
@@ -68,6 +65,8 @@ const error = (status: number, message: string, reason?: HostedErrorReason) =>
   Response.json({ error: message, ...(reason ? { reason } : {}) } satisfies HostedError, { status });
 
 const signedOut = () => error(401, '請先登入', 'signedOut');
+/** 不再建立 Account、不再開始新的 Subscription（#411）。舊版外掛不認得這個 reason，會直接顯示這句話。 */
+const serviceEnding = () => error(403, 'Naruhodo 即將停止免費試用與訂閱服務，未來僅支援自備 API Key', 'serviceEnding');
 const invalid = () => error(400, '輸入格式不符');
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -251,27 +250,8 @@ const llm =
     return Response.json(charged ? { ...output, usageRecordId: record.pageRecordId ?? record.id } : output);
   };
 
-const CHECKOUT_LOCALES: readonly CheckoutLocale[] = ['zh-tw', 'en'];
-
-/**
- * 建立 checkout（CHECKOUT_PATH 與舊版外掛的 LEGACY_CHECKOUT_PATH）：billingPeriodOf 從 body 取扣款週期，取不到回 400。
- * Account id 只來自 session token；Paddle 回的 checkout.url 只能是核准過的網域，所以 checkout 網址由 Worker 自己組。
- */
-const checkout = (billingPeriodOf: (body: unknown) => BillingPeriod | undefined) =>
-  authed(async ({ request, env }, accountId) => {
-    const body = await jsonBody(request);
-    const requested = field(body, 'locale');
-    const locale = CHECKOUT_LOCALES.find((l) => l === requested) ?? 'zh-tw';
-    const billingPeriod = billingPeriodOf(body);
-    if (!billingPeriod) return error(400, 'billingPeriod 要是 quarterly 或 yearly');
-    if (!env.SITE_ORIGIN) return error(500, '沒有設定產品網站的網址');
-    const site = env.SITE_ORIGIN;
-    if (await activeSubscription(env.DB, accountId)) return error(409, '已經訂閱中', 'alreadySubscribed');
-    return viaPaddle(async () => {
-      const transactionId = await paddle(env).createTransaction(accountId, billingPeriod);
-      return Response.json({ url: `${site}/${locale}/checkout?_ptxn=${encodeURIComponent(transactionId)}` } satisfies CheckoutResponse);
-    });
-  });
+/** 開始結帳（CHECKOUT_PATH 與舊版外掛的 LEGACY_CHECKOUT_PATH）：一律拒絕，已經訂閱中的也一樣。 */
+const noNewSubscription = authed(async () => serviceEnding());
 
 /** Paddle API 失敗回 502（細節只在 Worker 的 log）；其他錯誤照常往上丟。 */
 async function viaPaddle(run: () => Promise<Response>): Promise<Response> {
@@ -348,8 +328,10 @@ const ROUTES: Record<string, Handler> = {
     if (!email || typeof code !== 'string') return invalid();
     if (!(await withinLimits(request, email, env.VERIFY_CODE_BY_IP, env.VERIFY_CODE_BY_EMAIL))) return error(429, '嘗試太頻繁', 'rateLimited');
     const result = await verifyCode(env.DB, email, code.trim(), now);
-    if (!result.ok) return result.reason === 'rateLimited' ? error(429, '嘗試太頻繁', 'rateLimited') : error(400, VERIFY_ERRORS[result.reason], result.reason);
-    return Response.json({ token: result.token } satisfies VerifyCodeResponse);
+    if (result.ok) return Response.json({ token: result.token } satisfies VerifyCodeResponse);
+    if (result.reason === 'noAccount') return serviceEnding();
+    if (result.reason === 'rateLimited') return error(429, '嘗試太頻繁', 'rateLimited');
+    return error(400, VERIFY_ERRORS[result.reason], result.reason);
   },
   [`POST ${SIGN_OUT_PATH}`]: authed(async ({ request, env, now }) => {
     await revokeSession(env.DB, bearer(request)!, now);
@@ -371,12 +353,8 @@ const ROUTES: Record<string, Handler> = {
       return new Response(null, { status: 204 });
     }),
   ),
-  [`POST ${CHECKOUT_PATH}`]: checkout((body) => {
-    // 扣款週期只能由外掛選：沒給或不認得就不建立 transaction（不猜一個預設值，免得讀者付到沒選的價格）
-    const requested = field(body, 'billingPeriod');
-    return BILLING_PERIODS.find((p) => p === requested);
-  }),
-  [`POST ${LEGACY_CHECKOUT_PATH}`]: checkout(() => 'yearly'),
+  [`POST ${CHECKOUT_PATH}`]: noNewSubscription,
+  [`POST ${LEGACY_CHECKOUT_PATH}`]: noNewSubscription,
   [`POST ${PORTAL_PATH}`]: authed(async ({ env }, accountId) => {
     const ids = await paddleIds(env.DB, accountId);
     if (!ids) return error(404, '沒有訂閱');
@@ -431,6 +409,11 @@ const ROUTES: Record<string, Handler> = {
     const email = parseEmail(new URL(request.url).searchParams.get('email'));
     const code = email && lastSentCode(email);
     return code ? Response.json({ code }) : error(404, '沒有寄給這個 email 的驗證碼');
+  },
+  [`POST ${DEV_ACCOUNT_PATH}`]: async ({ request, env, now }) => {
+    if (env.DEV_ENDPOINTS !== 'true') return error(404, '沒有這個端點');
+    const email = parseEmail(field(await jsonBody(request), 'email'));
+    return email ? Response.json({ accountId: await ensureAccount(env.DB, email, now) }) : invalid();
   },
   [`POST ${DEV_FREE_PAGES_PATH}`]: async ({ request, env }) => {
     if (env.DEV_ENDPOINTS !== 'true') return error(404, '沒有這個端點');

@@ -30,9 +30,11 @@ import type {
 } from '../shared/messages.ts';
 import { acceptSuggestion, deleteEntry, editEntry, ignoreSuggestion, pendingSuggestions, restoreExcluded, type SeriesNotes, type TranslatorVersion } from '../shared/series-notes.ts';
 import { createHostedAccountClient } from '../shared/hosted-account-client.ts';
-import { accountUrl, blockedPageUrl } from '../shared/account-page.ts';
-import { onboardingUrl, saveInstallState, saveOnboarding } from '../shared/onboarding.ts';
-import { hostedBlockedStep } from '../shared/onboarding-step.ts';
+import { accountUrl, hideAccountMenu, loadAccountMenuHidden } from '../shared/account-page.ts';
+import { hostedNow, hostedStoppedNow } from '../shared/hosted-clock.ts';
+import { claimHostedStopReminder, remindsHostedStop } from './hosted-stop-reminder.ts';
+import { loadKeySkipped, onboardingUrl, saveOnboarding } from '../shared/onboarding.ts';
+import { hostedProblem } from '../shared/onboarding-step.ts';
 import type { ActionBadge, StatusAction } from '../shared/page-status.ts';
 import { quotaIndicator } from '../shared/quota-indicator.ts';
 import { createActionTitleSync, iconClick } from '../shared/action-title.ts';
@@ -87,12 +89,16 @@ declare global {
   var __translateInputs: TranslateInput[] | undefined;
   /** e2e build 才有：每次送給 FakeTranslator 整理 Notes（②）的內容。 */
   var __notesInputs: NotesInput[] | undefined;
+  /** e2e build 才有：FakeTranslator 的「測試連線」要回的錯誤訊息；沒設就是連線成功。 */
+  var __connectionError: string | undefined;
   /** e2e build 才有：記下過幾個 Page「帶覆蓋層的樣子」（scan.ts），給測試等它做完。 */
   var __overlaidRecords: number | undefined;
   /** e2e build 才有：等同點了圖示右鍵選單的那一項（Playwright 點不到 Chrome 原生的選單，#326）。 */
   var __clickActionMenu: ((info: { menuItemId: string; checked?: boolean }) => void) | undefined;
   /** e2e build 才有：右鍵選單每個可勾選項目最後一次設成的勾選狀態（contextMenus 沒有讀取的 API）。 */
   var __actionMenuChecked: Record<string, boolean> | undefined;
+  /** e2e：圖示右鍵選單現在有哪些項目。 */
+  var __actionMenuTitles: string[] | undefined;
 }
 
 const trace = createTrace('sw');
@@ -243,7 +249,8 @@ async function getTranslator(): Promise<Translator | undefined> {
   const mode = await loadTranslationMode();
   // 同意依模式各自記：自備金鑰的同意不代表同意把文字送到 Naruhodo 的服務，反之亦然
   if (!(await hasDataConsent(mode))) return undefined;
-  if (mode === 'hosted') return hostedTranslator();
+  // 過了停止日期（#412）：不再呼叫後端，也不自動改用以前存過的 key
+  if (mode === 'hosted') return hostedStoppedNow() ? undefined : hostedTranslator();
   return (await apiKeys.has()) ? offscreenTranslator : undefined;
 }
 
@@ -365,7 +372,8 @@ async function handleInstalled(reason: `${chrome.runtime.OnInstalledReason}`): P
   const plan = installPlan({ reason, hasKey, migrated });
   trace('installed', { reason, hasKey, migrated, plan });
   if (!plan) return;
-  await Promise.all([saveTranslationMode(plan.translationMode), saveInstallState(plan)]);
+  await Promise.all([saveTranslationMode(plan.translationMode), saveOnboarding(plan.onboarding), ...(plan.accountMenu ? [] : [hideAccountMenu()])]);
+  createMenus();
   if (plan.openOnboarding) await chrome.tabs.create({ url: onboardingUrl() });
 }
 
@@ -373,13 +381,13 @@ if (!__E2E__) detach(installed.then(handleInstalled), '處理安裝與更新');
 
 /**
  * debug build 的 test:provision（#369，scripts/debug-provision.ts）：用跟讀者在 onboarding 選自備金鑰一樣的 save 函式，
- * 一次寫好翻譯模式、目前版本的同意、onboarding 完成（不顯示內建翻譯提示）與 key。
+ * 一次寫好翻譯模式、目前版本的同意、onboarding 完成與 key。
  */
 async function provisionOwnKey(apiKey: string): Promise<void> {
   await Promise.all([
     saveTranslationMode('ownKey'),
     grantDataConsent('ownKey'),
-    saveInstallState({ onboarding: 'done', hostedHint: false }),
+    saveOnboarding('done'),
     apiKeys.set(apiKey),
   ]);
   trace('provisioned', { translationMode: 'ownKey' });
@@ -411,7 +419,7 @@ const actionTitles = createActionTitleSync((title, tabId) => {
 
 /** 內建翻譯、已登入時的剩餘額度；自備金鑰或沒登入（包含 token 已失效）是 none。 */
 async function lookupQuota(): Promise<QuotaLookup> {
-  if ((await loadTranslationMode()) !== 'hosted') return { kind: 'none' };
+  if ((await loadTranslationMode()) !== 'hosted' || hostedStoppedNow()) return { kind: 'none' };
   const token = await hostedSessionToken();
   if (!token) return { kind: 'none' };
   const result = await hostedAccount.account(token);
@@ -451,10 +459,12 @@ const pageStatus = createPageStatusSync({
   async accessProblem() {
     if (await getTranslator()) return undefined;
     if ((await loadTranslationMode()) === 'ownKey') return 'ownKey';
-    return hostedBlockedStep({ signedIn: (await hostedSessionToken()) !== undefined, consented: await hasDataConsent('hosted') }) ?? 'signIn';
+    const signedIn = (await hostedSessionToken()) !== undefined;
+    return hostedProblem({ stopped: hostedStoppedNow(), signedIn, consented: await hasDataConsent('hosted') }) ?? 'ownKey';
   },
   // 自備金鑰沒有頁數可計；沒登入時還翻不了
-  stripBilled: async () => (await loadTranslationMode()) === 'hosted' && (await hostedSessionToken()) !== undefined,
+  stripBilled: async () => (await loadTranslationMode()) === 'hosted' && !hostedStoppedNow() && (await hostedSessionToken()) !== undefined,
+  claimReminder: async () => remindsHostedStop(await loadTranslationMode(), hostedNow()) && claimHostedStopReminder(hostedNow()),
   usesOwnKey: async () => (await loadTranslationMode()) === 'ownKey',
   setStrip(tabId, strip) {
     if (strip) stripTabs.add(tabId);
@@ -533,6 +543,7 @@ if (__E2E__) {
     fakeTranslator = config.fakeTranslator ? { unreadableTexts: config.unreadableTexts ?? [], notes: config.fakeNotes ?? [] } : undefined;
     requireApiKey = config.requireApiKey ?? false;
     statusTimingForTest = config.statusTiming;
+    globalThis.__hostedNow = config.hostedNow;
     if (config.freshInstall) detach(installed.then(handleInstalled), '處理安裝（e2e 的 freshInstall）');
   };
 }
@@ -734,20 +745,26 @@ async function refreshActionTitle(tabId: number): Promise<void> {
 }
 
 /**
- * 點圖示的當下卡在哪（#185）：沒登入是「同意並登入」，還登入著但沒同意是補同意，額度 0 是帳號頁（#213），
- * 自備金鑰沒同意或沒有 key 是「使用自備金鑰」。
+ * 點圖示的當下卡在哪（#185）：內建翻譯還登入著但沒同意是補同意；沒登入、額度 0、過了停止日期（#412），
+ * 自備金鑰沒同意或沒有 key 都是「設定 API Key」（選過先不設定的不算卡住）。
  * 讀不到額度（離線、Worker 出錯）就當作沒卡住，翻譯時再說。
  */
 async function blockedStep(): Promise<BlockedStep | undefined> {
   if (__E2E__ && fakeTranslator && !requireApiKey) return undefined;
   const mode = await loadTranslationMode();
   const consented = await hasDataConsent(mode);
-  if (mode === 'ownKey') return consented && (await apiKeys.has()) ? undefined : 'ownKey';
+  // 選了「先不設定，只看原文和讀音」「之後再說」的讀者：每次點圖示都打開設定會很煩，側邊欄與全站狀態還是有入口
+  const needsKey = async (): Promise<BlockedStep | undefined> => ((await loadKeySkipped()) ? undefined : 'ownKey');
+  if (mode === 'ownKey') {
+    if (await apiKeys.has()) return consented ? undefined : 'ownKey';
+    return needsKey();
+  }
   const token = await hostedSessionToken();
-  const step = hostedBlockedStep({ signedIn: token !== undefined, consented });
-  if (step || !token) return step;
+  const problem = hostedProblem({ stopped: hostedStoppedNow(), signedIn: token !== undefined, consented });
+  if (problem === 'consent') return problem;
+  if (problem || !token) return needsKey();
   const result = await hostedAccount.account(token);
-  return result.ok && result.account.quota.remaining === 0 ? 'plan' : undefined;
+  return result.ok && result.account.quota.remaining === 0 ? needsKey() : undefined;
 }
 
 const activation = createActivation({
@@ -786,7 +803,7 @@ const activation = createActivation({
   blockedStep,
   async openBlockedPage(tabId, step) {
     trace('activate:blocked', { tabId, step });
-    await chrome.tabs.create({ url: blockedPageUrl(step, tabId) });
+    await chrome.tabs.create({ url: onboardingUrl(step, tabId) });
   },
   async injectContentScript(tabId) {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
@@ -860,17 +877,25 @@ watchDisplaySettings(({ romaji }) => {
   syncMenuChecks();
 });
 
-const createMenus = () =>
-  chrome.contextMenus.removeAll(() => {
-    // 「帳號與訂閱」不管有沒有登入、用哪一種翻譯方式都在：帳號的事都到這一頁（#213）
-    for (const item of actionMenuItems(quotaIndicator(undefined).menuTitle, menuState)) {
-      chrome.contextMenus.create(item, () => chrome.runtime.lastError);
-      recordMenuCheck(String(item.id), item.checked);
-    }
-    menusCreated = true;
-    // 快用完時改成「帳號與訂閱・剩 N 頁」（#237）；hover 提示也在這時第一次設定
-    refreshQuotaIndicator();
-  });
+async function buildMenus(): Promise<void> {
+  // 「帳號與訂閱」不管有沒有登入、用哪一種翻譯方式都在（#213），以前的帳號才有地方登入、取消訂閱；全新安裝的讀者沒有帳號，不放（#410）
+  const accountTitle = (await loadAccountMenuHidden()) ? undefined : quotaIndicator(undefined).menuTitle;
+  await chrome.contextMenus.removeAll();
+  for (const item of actionMenuItems(accountTitle, menuState)) {
+    chrome.contextMenus.create(item, () => chrome.runtime.lastError);
+    recordMenuCheck(String(item.id), item.checked);
+  }
+  if (__E2E__) globalThis.__actionMenuTitles = actionMenuItems(accountTitle, menuState).flatMap(({ title }) => title ?? []);
+  menusCreated = true;
+  // 快用完時改成「帳號與訂閱・剩 N 頁」（#237）；hover 提示也在這時第一次設定
+  refreshQuotaIndicator();
+}
+
+/** 排隊建：剛安裝時會緊接著建第二次（拿掉「帳號與訂閱」），兩次交錯會留下前一次的項目。 */
+let menusBuilt: Promise<void> = Promise.resolve();
+function createMenus(): void {
+  menusBuilt = menusBuilt.then(buildMenus).catch((e: unknown) => console.error('建立圖示的右鍵選單失敗', e));
+}
 createMenus();
 
 /** 點了選單的一項：改設定都寫進 chrome.storage，已啟動的分頁、側邊欄、設定頁與選單的勾選都從那裡跟著變。 */
@@ -918,7 +943,7 @@ const paymentReturn = createPaymentReturn({
     accessChanged();
     // onboarding 分頁可能已經關了：付款完成就算設定完成，跟 onboarding 頁自己寫的一樣
     if (from === 'onboarding') detach(saveTranslationMode('hosted').then(() => saveOnboarding('done')), '付款完成就算 onboarding 設定完成');
-    // 帳號頁自己顯示「訂閱完成」；讀者回到漫畫時 side panel 也說一次（side panel 的「查看方案」打開的就是帳號頁）
+    // 帳號頁自己顯示「訂閱完成」；讀者回到漫畫時 side panel 也說一次
     else detach(showSubscribedNotice(billingPeriod), '讀者回到漫畫時說一次訂閱完成');
   },
   now: () => Date.now(),
@@ -966,11 +991,11 @@ async function returnToManga(tabId: number): Promise<void> {
   accessChanged();
 }
 
-/** 全站狀態裡紅色那一列的按鈕被點了（#185）：看方案打開帳號頁（#213），登入、設定 key 打開 onboarding 的那一步；重試只重翻這一頁。 */
+/** 全站狀態裡紅色那一列的按鈕被點了（#185）：補同意、設定 key 打開 onboarding 的那一步；重試只重翻這一頁。 */
 async function statusAction(tabId: number, action: StatusAction, pageHash: string): Promise<void> {
   trace('content:statusAction', { tabId, action, pageHash });
   if (action !== 'retry') {
-    await chrome.tabs.create({ url: blockedPageUrl(action, tabId) });
+    await chrome.tabs.create({ url: onboardingUrl(action, tabId) });
     return;
   }
   const page = transcriber.get(tabId).find((p) => p.pageHash === pageHash);
@@ -1024,6 +1049,8 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       return false;
     }
     case 'session:changed':
+    // 存了、刪了或換了 key（同意與翻譯模式可能都沒變）
+    case 'apiKey:changed':
       accessChanged();
       return false;
     // 頁面發現額度變了（例如已經訂閱過）：side panel 自己會收到，SW 更新圖示的剩餘頁數（#237）
@@ -1172,6 +1199,11 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       );
       return true;
     case 'panel:testConnection':
+      if (__E2E__ && fakeTranslator) {
+        const message = globalThis.__connectionError;
+        sendResponse((message ? { ok: false, error: toFailure(new Error(message)) } : { ok: true, model: 'fake' }) satisfies TestConnectionResponse);
+        return false;
+      }
       detach(
         ensureOffscreenDocument()
           .then(() => chrome.runtime.sendMessage<Message, TestConnectionResponse>({ type: 'offscreen:testConnection' }))

@@ -84,11 +84,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # client-side token 會出現在網頁原始碼，不是秘密，放 GitHub variables
       - run: npm run site:build
-        env:
-          PUBLIC_PADDLE_CLIENT_TOKEN: ${{ vars.PADDLE_CLIENT_TOKEN }}
-          PUBLIC_PADDLE_ENVIRONMENT: production
       - run: npx wrangler deploy -c site/wrangler.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

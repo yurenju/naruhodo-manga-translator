@@ -1,48 +1,42 @@
 /**
- * 全頁 onboarding（#93 畫面定案的版本 A：單欄步驟精靈）。全新安裝時 SW 用新分頁打開；side panel 的「完成設定」
- * 回到停下來的那一步，「登入」「改用內建翻譯」從第 2 步開始（?step=signIn）。
+ * 全頁 onboarding（#93 的單欄步驟精靈，#410 改成只用自己的 API key）。全新安裝時 SW 用新分頁打開；side panel 的「完成設定」
+ * 回到停下來的那一步，「設定 API Key」（?step=ownKey）與內建翻譯現有帳號的「登入」（?step=signIn）只處理那一件事。
  *
- * 1 說明 → 2 同意並登入（SignIn；按「同意並寄送驗證碼」就記下內建翻譯的同意）→ 3 選擇方案 → 4 到網站的試翻頁試翻一頁（#169），按「完成」關掉分頁。
+ * 1 說明 → 2 設定 API Key（key-setup.tsx；存 key、同意、測試連線）→ 3 到網站的試翻頁試翻一頁（#169），按「完成」關掉分頁。
  * 按下「開始設定」（或回到 onboarding 後那一步的主要按鈕）就請 SW 在背景下載辨識模型，右下角的藥丸顯示進度（#169）。
- * 頁尾「使用自備金鑰」換成一個不在步驟裡的畫面：存 key 並同意自備金鑰的說明，完成後跳到第 4 步。
- * 選了方案或存了 key 就算設定完成（side panel 不再顯示「完成設定」）；之後的同意、登入、模式切換由 SW 接著翻已啟動的分頁。
+ * 連線成功或選了「先不設定，只看原文和讀音」就算設定完成（side panel 不再顯示「完成設定」）；之後的同意、登入、模式切換由 SW 接著翻已啟動的分頁。
  */
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { indexedDbApiKeyStore } from '../shared/api-key-store.ts';
 import { grantDataConsent, loadConsentState, type ConsentState } from '../shared/data-consent.ts';
-import { FREE_PAGES, MONTHLY_PAGES, pageCount, type BillingPeriod } from '../shared/hosted-api.ts';
 import { createHostedAccountClient } from '../shared/hosted-account-client.ts';
 import { HOSTED_API_URL, loadHostedSession, saveHostedSession, type HostedSession } from '../shared/hosted-session.ts';
+import { useHostedStopped } from '../shared/hosted-clock.ts';
+import { hostedStopText } from '../shared/hosted-stop.ts';
 import type { Message, ModelStatus, ModelStatusResponse } from '../shared/messages.ts';
 import { downloadNotice, downloadPill } from '../shared/model-download.ts';
-import { isReauth, loadOnboarding, onboardingRequest, saveOnboarding, startStep, type OnboardingProgress, type OnboardingStep, type RequestedStep } from '../shared/onboarding.ts';
+import { loadOnboarding, onboardingRequest, saveKeySkipped, saveOnboarding, startStep, type OnboardingProgress, type OnboardingStep, type RequestedStep } from '../shared/onboarding.ts';
+import { ownKeySetupDeps, setUpOwnKey } from '../shared/own-key-setup.ts';
 import { savePageMode } from '../shared/page-mode.ts';
-import { openPayment, ownPaymentChange, watchPendingPayment, type PendingPayment } from '../shared/payment-return.ts';
-import { loadTranslationMode, saveTranslationMode } from '../shared/translation-mode.ts';
-import { Badge, Button, Callout } from '../ui/components.tsx';
-import { ConsentDisclosure, OwnKeyDataFlow, PolicyLinks } from '../ui/data-flow.tsx';
-import { PRACTICE_URL } from '../ui/links.ts';
+import { loadTranslationMode, saveTranslationMode, type TranslationMode } from '../shared/translation-mode.ts';
+import { Button, Callout } from '../ui/components.tsx';
+import { ConsentDisclosure, PolicyLinks } from '../ui/data-flow.tsx';
+import { KeySetup } from '../ui/key-setup.tsx';
+import { ANNOUNCEMENT_URL, PRACTICE_URL } from '../ui/links.ts';
 import { SignIn } from '../ui/sign-in.tsx';
-import { billingPeriodOffer } from '../ui/pricing.ts';
-import { OfferText } from '../ui/subscribe-button.tsx';
-import { DEFAULT_PLAN_CHOICE, PLAN_CHOICES, planChoiceView, type PlanChoice } from './plan-choice.ts';
 import { detach, installErrorBoundary, reportUnexpected } from '../shared/errors.ts';
 
 installErrorBoundary('onboarding');
 
 const hostedAccount = createHostedAccountClient({ apiUrl: HOSTED_API_URL, fetch: (url, init) => fetch(url, init) });
 
-const apiKeys = indexedDbApiKeyStore();
-
 const LOGO = 'icons/naruhodo-small.svg';
 
-/** 進度點上的四步。 */
+/** 進度點上的三步。 */
 const STEPS: { step: OnboardingStep; title: string }[] = [
   { step: 'intro', title: '說明' },
-  { step: 'signIn', title: '同意並登入' },
-  { step: 'plan', title: '選擇方案' },
-  { step: 'tutorial', title: '開始翻譯' },
+  { step: 'ownKey', title: '設定 API Key' },
+  { step: 'tutorial', title: '試翻一頁' },
 ];
 
 function Dots({ current }: { current: OnboardingStep }) {
@@ -65,16 +59,11 @@ function Intro({ downloadBytes, onNext }: { downloadBytes: number | undefined; o
     <>
       <h1 class="ob-h1">歡迎使用 Naruhodo</h1>
       <p class="ob-lead">在日文漫畫網站上，把對話框直接換成中文；也可以保留日文、游標移到對話框上看讀音，拿來學日文。</p>
-      <div class="ob-price">
-        <ul>
-          <li>
-            用 email 註冊之後，有 <strong>{FREE_PAGES} 頁的免費額度</strong>（大約四話，不會過期），不用輸入付款資料。
-          </li>
-          <li>
-            試用滿意的話，可以訂閱：<OfferText offer={billingPeriodOffer('yearly')} />，或 <OfferText offer={billingPeriodOffer('quarterly')} />，每月可翻 {pageCount(MONTHLY_PAGES)} 頁。
-          </li>
-          <li>回頭看已經翻過的頁面不會扣頁數；翻譯失敗也不扣。</li>
-        </ul>
+      <div class="ob-explain">
+        <p>
+          <strong>翻譯需要 Claude API Key</strong>
+        </p>
+        <p>Naruhodo 會使用你的 API Key 進行翻譯。你需要先在 Anthropic 儲值，再建立一組 API Key，下一步會帶你完成。</p>
       </div>
       {downloadBytes !== undefined && <p class="ob-notice">{downloadNotice(downloadBytes)}</p>}
       <Button variant="primary" class="ob-big" onClick={onNext}>
@@ -97,216 +86,8 @@ function DownloadPill({ status, started }: { status: ModelStatus; started: boole
 }
 
 /**
- * 第 3 步的子畫面：向 Worker 讀方案 → 選方案 → 付款頁開在新分頁、等付款完成 → 訂閱中。
- * waitingPayment：url 是付款頁（重新整理後沒有），billingPeriod 是付款的扣款週期。
- * justPaid：在這裡付完款的是「訂閱完成」，本來就訂閱的是「已訂閱」（#167）；limit：讀不到（只知道 Worker 回了 alreadySubscribed）就不顯示頁數。
- */
-type PlanState =
-  | { kind: 'loading' }
-  | { kind: 'choose' }
-  | { kind: 'waitingPayment'; url: string; billingPeriod: BillingPeriod }
-  | { kind: 'subscribed'; limit: number | undefined; justPaid: boolean };
-
-/**
- * 第 3 步：選擇方案（spec #254 設計稿 C 版：單選清單＋一顆按鈕，選項與按鈕文字在 plan-choice.ts）。一進來先向 Worker 讀一次方案（#167）：
- * 已經訂閱中（剛登入，或已登入時重開 onboarding）就不顯示方案選擇，直接是「已訂閱」並呼叫 onSubscribed；讀不到就照常選方案。
- * 選年繳或季繳按下主按鈕，向 Worker 建立那個扣款週期的 checkout，請 SW 用新分頁打開產品網站的 checkout 頁（Paddle 處理付款）。
- * SW 每隔幾秒查一次方案，確認了就關掉付款分頁、帶讀者回到這裡（#176）。這裡看 SW 記的付款狀態：付款分頁還開著是「在付款分頁完成付款」，
- * 被關掉了是「付款頁已經關閉」；SW 清掉付款狀態時（確認了、或關掉 10 分鐘後放棄）向 Worker 讀一次方案，
- * 訂閱中就換成「訂閱完成」並呼叫 onSubscribed（設定完成），「下一步」才到第 4 步；不是就回到選方案。
- */
-function Plan({
-  session,
-  onChoose,
-  onFree,
-  onSubscribed,
-  onNext,
-}: {
-  session: HostedSession;
-  /** 按了任一個方案（開始下載辨識模型，#169）。 */
-  onChoose: () => void;
-  onFree: () => void;
-  onSubscribed: () => void;
-  onNext: () => void;
-}) {
-  const [state, setState] = useState<PlanState>({ kind: 'loading' });
-  const [choice, setChoice] = useState<PlanChoice>(DEFAULT_PLAN_CHOICE);
-  const [failure, setFailure] = useState<string | undefined>(undefined);
-  /** SW 記的、從 onboarding 發起的付款；undefined＝沒有。 */
-  const [pending, setPending] = useState<PendingPayment | undefined>(undefined);
-
-  const free = () => {
-    onChoose();
-    onFree();
-  };
-
-  /** 向 Worker 讀方案：訂閱中回傳 Monthly Page Limit，不是或讀不到回 undefined。 */
-  async function subscribedLimit(): Promise<number | undefined> {
-    const r = await hostedAccount.account(session.token);
-    return r.ok && r.account.quota.plan === 'subscribed' ? r.account.quota.limit : undefined;
-  }
-
-  const showSubscribed = (limit: number | undefined, justPaid: boolean) => {
-    setState({ kind: 'subscribed', limit, justPaid });
-    onSubscribed();
-  };
-
-  async function subscribe(billingPeriod: BillingPeriod) {
-    onChoose();
-    setFailure(undefined);
-    const result = await hostedAccount.checkout(session.token, 'zh-tw', billingPeriod);
-    if (result.ok) {
-      setState({ kind: 'waitingPayment', url: result.url, billingPeriod });
-      await openPayment(result.url, 'onboarding', billingPeriod);
-    } else if (result.reason === 'alreadySubscribed') {
-      // Worker 已經說訂閱中：讀不到頁數上限也照樣是「已訂閱」
-      showSubscribed(await subscribedLimit(), false);
-    } else setFailure(`付款頁沒有打開：${result.message}`);
-  }
-
-  useEffect(() => {
-    // active：離開第 3 步（上一步、自備金鑰）之後才回來的結果不再改設定；paying：付款中（重新整理）交給付款狀態處理
-    let active = true;
-    let paying = false;
-    detach(
-      subscribedLimit().then((limit) => {
-        if (!active || paying) return;
-        if (limit !== undefined) showSubscribed(limit, false);
-        else setState((s) => (s.kind === 'loading' ? { kind: 'choose' } : s));
-      }),
-      '打開第 3 步時查是不是已經訂閱',
-    );
-
-    let previous: PendingPayment | undefined;
-    const stop = watchPendingPayment((next) => {
-      const { mine, action } = ownPaymentChange('onboarding', previous, next);
-      if (action === 'wait') {
-        paying = true;
-        setState((s) => (s.kind === 'choose' || s.kind === 'loading' ? { kind: 'waitingPayment', url: '', billingPeriod: next!.billingPeriod } : s));
-      }
-      if (action === 'settled')
-        detach(
-          subscribedLimit().then((limit) => {
-            if (!active) return;
-            if (limit !== undefined) showSubscribed(limit, true);
-            else setState((s) => (s.kind === 'waitingPayment' ? { kind: 'choose' } : s));
-          }),
-          '付款有結果了，查訂閱成功了沒',
-        );
-      previous = mine;
-      setPending(mine);
-    });
-    return () => {
-      active = false;
-      stop();
-    };
-  }, []);
-
-  if (state.kind === 'waitingPayment') {
-    // 扣款週期照 SW 記的付款分頁（付款頁開著時改選另一種，讀者付的還是那一頁的）
-    const billingPeriod = pending?.billingPeriod ?? state.billingPeriod;
-    // 付款頁的網址（重新整理後沒有）：沒有的話重新向 Worker 建一個
-    const reopen = () =>
-      state.url ? detach(openPayment(state.url, 'onboarding', billingPeriod), '重新打開付款頁') : detach(subscribe(billingPeriod), '重新向 Worker 建付款頁並打開');
-    if (pending?.checkoutTabId === null)
-      return (
-        <>
-          <h2 class="ob-h2">付款頁已經關閉</h2>
-          <p>還沒付款的話，可以重新打開付款頁，或先用免費額度。</p>
-          <div class="naru-row">
-            <Button onClick={reopen}>重新打開付款頁</Button>
-            <Button variant="ghost" onClick={free}>
-              改成先用免費額度
-            </Button>
-          </div>
-          <p class="hint" role="status">
-            如果你已經付款，確認後這裡會自動更新。
-          </p>
-        </>
-      );
-    return (
-      <>
-        <h2 class="ob-h2">在付款分頁完成付款</h2>
-        <p>
-          你選的是 <OfferText offer={billingPeriodOffer(billingPeriod)} />。付款頁已經在另一個分頁打開（由 Paddle 處理付款）。付款完成後，會自動帶你回到這裡。
-        </p>
-        <div class="naru-row">
-          <Button onClick={reopen}>回到付款頁</Button>
-          <Button variant="ghost" onClick={free}>
-            改成先用免費額度
-          </Button>
-        </div>
-      </>
-    );
-  }
-  if (state.kind === 'loading')
-    return (
-      <p class="hint" role="status">
-        正在讀取方案…
-      </p>
-    );
-  if (state.kind === 'subscribed')
-    return (
-      <>
-        <h2 class="ob-h2">{state.justPaid ? '訂閱完成' : '已訂閱'}</h2>
-        {!state.justPaid && (
-          <p>
-            已登入 <strong>{session.email}</strong>，這個帳號已經訂閱，不用再選方案。
-          </p>
-        )}
-        <Callout tone="info">
-          <p>
-            {state.limit === undefined
-              ? '✓ 已訂閱。'
-              : `✓ 已訂閱：每月可翻 ${pageCount(state.limit)} 頁，${state.justPaid ? '每個月的今天重置' : '從訂閱那天起每月同一天重置'}。`}
-          </p>
-        </Callout>
-        <Button variant="primary" class="ob-big" onClick={onNext}>
-          下一步
-        </Button>
-      </>
-    );
-  const view = planChoiceView(choice);
-  return (
-    <>
-      <h2 class="ob-h2">選擇方案</h2>
-      <p>
-        已登入 <strong>{session.email}</strong>。預設先用免費額度，之後隨時可以在「帳號與訂閱」訂閱。
-      </p>
-      <fieldset class="ob-choices">
-        <legend class="ob-choices__legend">方案</legend>
-        {PLAN_CHOICES.map((option) => (
-          <label key={option.choice} class={option.choice === choice ? 'ob-choice ob-choice--on' : 'ob-choice'}>
-            <input type="radio" name="plan" checked={option.choice === choice} onChange={() => setChoice(option.choice)} />
-            <span class="ob-choice__text">
-              <span>
-                <strong>{option.title}</strong>
-                {option.detail}
-                {option.recommended && <Badge tone="solid">推薦</Badge>}
-              </span>
-              <span class="hint">{option.note}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <div class="ob-choice-action">
-        <Button variant="primary" class="ob-big" onClick={() => (view.billingPeriod ? detach(subscribe(view.billingPeriod), '選了付費方案，打開付款頁') : free())}>
-          {view.button}
-        </Button>
-        <p class="hint">{view.note}</p>
-      </div>
-      {failure && (
-        <Callout tone="danger" role="alert">
-          <p>{failure}</p>
-        </Callout>
-      )}
-    </>
-  );
-}
-
-/**
  * 走完 onboarding 的新讀者從「閱讀」開始（#185）。Side Panel on Activation 不動（#269）：沒存過值就是開的，
- * 只想看漫畫的人在側邊欄的 ⚙ 設定關掉。進到第 4 步就寫好，Practice Spread 試翻也照這個設定走。
+ * 只想看漫畫的人在側邊欄的 ⚙ 設定關掉。進到試翻那一步就寫好，Practice Spread 試翻也照這個設定走。
  */
 function useReadingDefaults() {
   useEffect(() => {
@@ -314,34 +95,32 @@ function useReadingDefaults() {
   }, []);
 }
 
+/** 請 SW 切回漫畫分頁，關掉這一頁。 */
+const returnToManga = (from: number) =>
+  detach(
+    chrome.runtime
+      .sendMessage({ type: 'onboarding:return', tabId: from } satisfies Message)
+      // 送不到也照樣關掉這一頁（改成顯示錯誤畫面是另一個 UX 決定），只是先留下紀錄
+      .catch((e: unknown) => reportUnexpected('onboarding', e, '「回到漫畫」的訊息沒送到 SW'))
+      .then(() => window.close()),
+    '「回到漫畫」',
+  );
+
 /** 點圖示時卡住、在這裡解決之後（#185）：回到漫畫分頁，SW 接著翻畫面上還沒翻的頁（#93），不必再點一次圖示。 */
 function ReturnToManga({ from }: { from: number }) {
   return (
     <>
       <h2 class="ob-h2">設定好了</h2>
       <p>回到漫畫後會自動接著翻譯，不用再點一次圖示。</p>
-      <Button
-        variant="primary"
-        class="ob-big"
-        onClick={() =>
-          detach(
-            chrome.runtime
-              .sendMessage({ type: 'onboarding:return', tabId: from } satisfies Message)
-              // 送不到也照樣關掉這一頁（改成顯示錯誤畫面是另一個 UX 決定），只是先留下紀錄
-              .catch((e: unknown) => reportUnexpected('onboarding', e, '「回到漫畫」的訊息沒送到 SW'))
-              .then(() => window.close()),
-            '「回到漫畫」',
-          )
-        }
-      >
+      <Button variant="primary" class="ob-big" onClick={() => returnToManga(from)}>
         回到漫畫
       </Button>
     </>
   );
 }
 
-/** 重新登入、沒有漫畫分頁可以回去（讀者自己打開 onboarding）：登入就解決了，不帶去選擇方案。 */
-function SignedInDone({ email }: { email: string | undefined }) {
+/** 只處理一件事、沒有漫畫分頁可以回去（讀者自己打開的）：做完就解決了。email＝剛登入的帳號。 */
+function Done({ email }: { email: string | undefined }) {
   return (
     <>
       <h2 class="ob-h2">{email ? `已登入 ${email}` : '設定好了'}</h2>
@@ -368,13 +147,24 @@ function ConsentUpdate({ updated, onAccept }: { updated: boolean; onAccept: () =
   );
 }
 
-/** 第 4 步：到網站的試翻頁，用真的工具列圖示翻一次 Practice Spread（釘選圖示的教學在試翻頁上）。onboarding 分頁不自動關。 */
+function Connected() {
+  return (
+    <Callout tone="ok" role="status">
+      <p>✓ 連線成功，這組 key 可以用。</p>
+    </Callout>
+  );
+}
+
+/** 第 3 步：到網站的試翻頁，用真的工具列圖示翻一次 Practice Spread（釘選圖示的教學在試翻頁上）。onboarding 分頁不自動關。 */
 function TryPractice() {
   useReadingDefaults();
   return (
     <>
-      <h2 class="ob-h2">設定完成，來試翻一頁吧</h2>
-      <p>我們準備了一張試翻頁的日文漫畫，這一頁不會用到額度。</p>
+      <Connected />
+      <h2 class="ob-h2">翻一頁試試看</h2>
+      <p>我們準備了一張自己畫的漫畫。打開之後，點工具列上的 Naruhodo 圖示，對話框就會換成中文。</p>
+      <img class="ob-practice" src="practice-spread.webp" alt="試翻頁的漫畫：兩頁日文漫畫" />
+      <p>試翻也會用你的 key，兩頁的費用不到 US$0.01。</p>
       <div class="naru-row">
         <Button variant="primary" class="ob-big" onClick={() => detach(chrome.tabs.create({ url: PRACTICE_URL }), '打開試翻頁')}>
           到試翻頁試試看
@@ -391,44 +181,22 @@ function TryPractice() {
   );
 }
 
-/** 頁尾「使用自備金鑰」：按「同意並儲存」同時代表同意自備金鑰版的資料使用說明。 */
-function OwnKey({ onSaved, onBack }: { onSaved: (key: string) => void; onBack: () => void }) {
-  const [draft, setDraft] = useState('');
+/** 「先不設定，只看原文和讀音」：說明現在能做什麼、之後從哪裡再打開設定。 */
+function Skipped({ from }: { from: number | undefined }) {
   return (
-    <section aria-label="使用自備金鑰">
-      <h2 class="ob-h2">使用自備金鑰</h2>
-      <p>用你自己的 Anthropic API key 翻譯：不需要帳號，也沒有頁數限制，費用由 Anthropic 直接向你收取。</p>
-      <OwnKeyDataFlow />
-      <p class="hint">
-        <PolicyLinks />
-      </p>
-      <form
-        class="ob-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (draft.trim()) onSaved(draft.trim());
-        }}
-      >
-        <label class="ob-field">
-          Claude API key
-          <input type="password" autocomplete="off" spellcheck={false} required value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
-        </label>
-        <Button variant="primary" type="submit">
-          同意並儲存
-        </Button>
-      </form>
-      <p>
-        <Button variant="link" onClick={onBack}>
-          回到內建翻譯
-        </Button>
-      </p>
-    </section>
+    <>
+      <h2 class="ob-h2">先看原文和讀音</h2>
+      <p>在日文漫畫網站點工具列上的 Naruhodo 圖示，側邊欄會列出每一句的原文和讀音，不會翻譯。</p>
+      <p>想翻譯的時候，按側邊欄的「設定 API Key」就會回到剛才的步驟。</p>
+      <Button variant="primary" class="ob-big" onClick={() => (from === undefined ? window.close() : returnToManga(from))}>
+        {from === undefined ? '完成' : '回到漫畫'}
+      </Button>
+    </>
   );
 }
 
 /**
- * requested＋from：點圖示時卡住（#185），解決了那一步就到「回到漫畫」，不走後面的步驟。
- * 重新登入（isReauth：設定早就完成、在用內建翻譯）也一樣，登入或補同意完直接回到漫畫，不顯示進度點與「← 上一步」。
+ * requested：只處理那一件事（登入、補同意、設定 API Key），不顯示進度點；做完就回到漫畫（from），沒有漫畫分頁就是「可以關掉這個分頁」。
  */
 function Onboarding({ requested, from }: { requested: RequestedStep | undefined; from: number | undefined }) {
   const [progress, setProgress] = useState<OnboardingProgress | undefined>(undefined);
@@ -437,21 +205,23 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
   const [modelStatus, setModelStatus] = useState<ModelStatus>({ state: 'idle' });
   const [downloadBytes, setDownloadBytes] = useState<number | undefined>(undefined);
   const [downloadStarted, setDownloadStarted] = useState(false);
-  const [reauth, setReauth] = useState(false);
+  const stopped = useHostedStopped();
+  const [mode, setMode] = useState<TranslationMode>('ownKey');
+  const [keySuffix, setKeySuffix] = useState<string | undefined>(undefined);
   const [consent, setConsent] = useState<ConsentState>('none');
 
   useEffect(() => {
     detach(
-      Promise.all([loadOnboarding(), loadHostedSession(), loadConsentState('hosted'), loadTranslationMode()]).then(([stored, saved, consentState, mode]) => {
-        const again = isReauth(stored, mode);
+      Promise.all([loadOnboarding(), loadHostedSession(), loadConsentState('hosted'), ownKeySetupDeps.keys.get(), loadTranslationMode()]).then(([stored, saved, consentState, key, currentMode]) => {
+        setMode(currentMode);
         setProgress(stored);
         setSession(saved ?? null);
-        setReauth(again);
         setConsent(consentState);
+        setKeySuffix(key?.slice(-4));
         // 已登入但沒同意（同意的版本更新了）：只補同意，不重收驗證碼
-        setStep(startStep(stored, { signedIn: Boolean(saved), consented: consentState === 'agreed', reauth: again }, requested));
+        setStep(startStep(stored, { signedIn: Boolean(saved), consented: consentState === 'agreed' }, requested));
       }),
-      '讀 onboarding 進度、登入、同意與翻譯模式，決定從哪一步開始',
+      '讀 onboarding 進度、登入、同意、API key 與翻譯模式，決定從哪一步開始',
     );
   }, []);
 
@@ -478,10 +248,10 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
     detach(chrome.runtime.sendMessage({ type: 'onboarding:prefetchModels' } satisfies Message), '請 SW 在背景下載辨識模型');
   }
 
-  /** 換到下一步，並記下停在哪裡（side panel 的「完成設定」回到這裡）；設定早就完成的（例如從設定頁來登入）不改回未完成。 */
+  /** 換到下一步，並記下停在哪裡（side panel 的「完成設定」回到這裡）；設定早就完成的（自己重開 onboarding）不改回未完成。 */
   function go(next: OnboardingStep) {
     setStep(next);
-    if (progress !== 'done' && (next === 'intro' || next === 'signIn' || next === 'plan')) {
+    if (progress !== 'done' && (next === 'intro' || next === 'ownKey')) {
       setProgress(next);
       detach(saveOnboarding(next), '記下 onboarding 停在哪一步');
     }
@@ -493,39 +263,49 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
     await saveOnboarding('done');
   }
 
-  /** 登入或補同意之後：重新登入的回到漫畫（沒有漫畫分頁就是「可以關掉這個分頁」），其他到選擇方案。 */
-  const afterAccess = (): OnboardingStep => (reauth ? 'return' : 'plan');
+  /** 存 key、同意並測試連線；成功就算設定完成。 */
+  async function saveKey(draft: string) {
+    startDownload();
+    const result = await setUpOwnKey(draft, ownKeySetupDeps);
+    if (result.ok) {
+      await complete();
+      setStep(requested ? 'return' : 'tutorial');
+    }
+    return result;
+  }
 
-  /** 設定完成之後：從漫畫分頁卡住來的回到漫畫，其他照常到第 4 步。 */
-  const afterSetup = (): OnboardingStep => (from === undefined ? 'tutorial' : 'return');
-
-  async function finish() {
+  /** 先不設定：只看原文和讀音。更新前裝好的可能是內建翻譯，也改成自備金鑰：沒登入的不再請他登入，登入過的不會繼續翻譯。 */
+  async function skipKey() {
+    await saveKeySkipped(true);
+    await saveTranslationMode('ownKey');
     await complete();
-    setStep(afterSetup());
+    setStep('skipped');
+  }
+
+  /** 內建翻譯的讀者「之後再說」：模式不動，停止日期之前照常翻譯；點圖示時不再自動打開這一頁，通知還在。 */
+  async function later() {
+    await saveKeySkipped(true);
+    if (from === undefined) window.close();
+    else returnToManga(from);
   }
 
   if (step === undefined) return null;
-  const back = (to: OnboardingStep) => (
-    <p class="ob-back">
-      <Button variant="link" onClick={() => go(to)}>
-        ← 上一步
-      </Button>
-    </p>
-  );
+  /** 內建翻譯的讀者從通知來（#412）。照打開時的模式：存好 key 之後模式就變了。 */
+  const switching = requested === 'ownKey' && mode === 'hosted';
   return (
     <div class="ob">
       <header class="ob-brand">
         <img src={LOGO} alt="" width={24} height={24} />
         Naruhodo
       </header>
-      {!(reauth || step === 'consent' || step === 'ownKey' || step === 'return') && <Dots current={step} />}
+      {!requested && step !== 'skipped' && <Dots current={step} />}
       <main class="ob-card">
         {step === 'intro' && (
           <Intro
             downloadBytes={modelStatus.state === 'idle' ? downloadBytes : undefined}
             onNext={() => {
               startDownload();
-              go(session ? 'plan' : 'signIn');
+              go('ownKey');
             }}
           />
         )}
@@ -541,10 +321,8 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
               // side panel 重新讀 session；SW 接著翻已啟動分頁裡還沒翻的頁
               detach(chrome.runtime.sendMessage({ type: 'session:changed' } satisfies Message), '通知 SW 與 side panel 登入了');
               setSession(signedIn);
-              // 設定早就完成、在用內建翻譯（只是登出過）：登入就解決了
-              go(afterAccess());
+              setStep('return');
             }}
-            emailFooter={reauth ? undefined : back('intro')}
           />
         )}
         {step === 'consent' && (
@@ -554,53 +332,53 @@ function Onboarding({ requested, from }: { requested: RequestedStep | undefined;
               startDownload();
               // 同意寫進 chrome.storage 時 SW 就接著翻已啟動分頁裡還沒翻的頁
               detach(
-                grantDataConsent('hosted').then(() => go(afterAccess())),
-                '記下內建翻譯的同意，往下一步',
+                grantDataConsent('hosted').then(() => setStep('return')),
+                '記下內建翻譯的同意',
               );
             }}
           />
         )}
-        {step === 'plan' && session && (
+        {step === 'ownKey' && (
           <>
-            <Plan
-              session={session}
-              onChoose={startDownload}
-              onFree={() => detach(saveTranslationMode('hosted').then(finish), '選了免費方案，完成設定')}
-              // 付款完成或本來就訂閱就算設定完成，就算沒按「下一步」就關掉分頁也一樣
-              onSubscribed={() => detach(saveTranslationMode('hosted').then(complete), '已經訂閱，完成設定')}
-              onNext={() => setStep(afterSetup())}
-            />
-            {back('signIn')}
+            {switching ? (
+              <>
+                <h2 class="ob-h2">改用自備 API Key</h2>
+                <p>
+                  {hostedStopText(stopped).setup}
+                  <a href={ANNOUNCEMENT_URL} target="_blank" rel="noreferrer">
+                    為什麼停止？
+                  </a>
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 class="ob-h2">設定 API Key</h2>
+                <p>還沒有的話，照這三步申請，大約五分鐘。</p>
+              </>
+            )}
+            <KeySetup savedSuffix={keySuffix} onSubmit={saveKey} />
+            <p class="ob-back">
+              {switching ? (
+                <Button variant="link" onClick={() => detach(later(), '之後再設定 API key')}>
+                  之後再說
+                </Button>
+              ) : (
+                <Button variant="link" onClick={() => detach(skipKey(), '先不設定 API key')}>
+                  先不設定，只看原文和讀音
+                </Button>
+              )}
+            </p>
           </>
         )}
         {step === 'tutorial' && <TryPractice />}
-        {step === 'return' && (from !== undefined ? <ReturnToManga from={from} /> : <SignedInDone email={session?.email} />)}
-        {step === 'ownKey' && (
-          <OwnKey
-            onSaved={(key) => {
-              startDownload();
-              // key 先存好，同意與模式寫進 chrome.storage 時 SW 才翻得了已啟動的分頁
-              detach(
-                apiKeys
-                  .set(key)
-                  .then(() => grantDataConsent('ownKey'))
-                  .then(() => saveTranslationMode('ownKey'))
-                  .then(finish),
-                '存自備金鑰、同意與翻譯模式，完成設定',
-              );
-            }}
-            onBack={() => go('intro')}
-          />
+        {step === 'skipped' && <Skipped from={from} />}
+        {step === 'return' && (
+          <>
+            {requested === 'ownKey' && <Connected />}
+            {from !== undefined ? <ReturnToManga from={from} /> : <Done email={requested === 'ownKey' ? undefined : session?.email} />}
+          </>
         )}
       </main>
-      {step !== 'ownKey' && step !== 'return' && step !== 'consent' && (
-        <p class="ob-foot">
-          已經有 Anthropic API key？
-          <Button variant="link" onClick={() => setStep('ownKey')}>
-            使用自備金鑰
-          </Button>
-        </p>
-      )}
       <DownloadPill status={modelStatus} started={downloadStarted} />
     </div>
   );

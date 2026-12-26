@@ -5,6 +5,8 @@
  * 這裡會讀寫 store、送 chrome 訊息，所以放在外掛這一側，不在純畫面的 src/ui/。兩邊都聽同一份 storage（watch*），一邊改了另一邊立刻跟著變；
  * API key 在 IndexedDB，改了用 apiKey:changed 通知其他頁面。樣式在 src/ui/settings.css，以 .naru-settings 為範圍。
  */
+import { useHostedStopped } from '../shared/hosted-clock.ts';
+import { HOSTED_LAST_DAY_TEXT } from '../shared/hosted-stop.ts';
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { BackupFile } from '../background/backup.ts';
@@ -14,6 +16,7 @@ import { DEFAULT_DISPLAY_SETTINGS, saveDisplaySettings, watchDisplaySettings, ty
 import type { Quota } from '../shared/hosted-api.ts';
 import type { HostedSession } from '../shared/hosted-session.ts';
 import type { ImportResponse, Message, TestConnectionResponse } from '../shared/messages.ts';
+import { onboardingUrl } from '../shared/onboarding.ts';
 import { DEFAULT_PAGE_MODE, savePageMode, watchPageMode, type PageMode } from '../shared/page-mode.ts';
 import { DEFAULT_SIDE_PANEL_ON_ACTIVATION, saveSidePanelOnActivation, watchSidePanelOnActivation } from '../shared/side-panel-setting.ts';
 import { saveTranslationMode, type TranslationMode } from '../shared/translation-mode.ts';
@@ -137,7 +140,7 @@ function Backup() {
 
 /**
  * 「內建翻譯」卡片裡的帳號摘要（#213）：已登入時是 email＋方案 Badge、剩餘說明與「管理帳號與訂閱」（訂閱、退款、登出、刪除帳號都在那裡）；
- * 沒登入時是「登入」，打開 onboarding 的第 2 步。
+ * 沒登入時是「登入」，打開 onboarding 的登入畫面。
  * 設定頁的「管理帳號與訂閱 →」換到同一頁的子畫面；側邊欄的「↗」用新分頁打開設定頁的 #account，方案與退款不塞進側邊欄。
  */
 function HostedAccount({
@@ -267,7 +270,7 @@ export interface TranslationSettingsProps {
   mode: TranslationMode;
   session: HostedSession | null;
   quota: Quota | undefined;
-  /** 「登入」：打開 onboarding 的第 2 步。 */
+  /** 「登入」：打開 onboarding 的登入畫面。 */
   onSignIn: () => void;
   /** 「管理帳號與訂閱」：設定頁換到子畫面，側邊欄用新分頁打開 settings.html#account。 */
   onOpenAccount: () => void;
@@ -275,26 +278,40 @@ export interface TranslationSettingsProps {
 
 /** 翻譯與帳號：翻譯方式是明確的二選一（不會自動切換；切到自備金鑰不會登出）。 */
 function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAccount }: TranslationSettingsProps & { place: SettingsPlace }) {
+  const stopped = useHostedStopped();
+  const [redraw, setRedraw] = useState(0);
+  /** 還沒有 key 就換過去會什麼都翻不了，停止通知也跟著不見：先打開「改用自備 API Key」，設定好才換。 */
+  async function chooseOwnKey() {
+    if (mode === 'hosted' && !(await apiKeys.has())) {
+      // 模式沒變，瀏覽器卻已經把這張卡選起來：整組重畫，選回內建翻譯
+      setRedraw((n) => n + 1);
+      await chrome.tabs.create({ url: onboardingUrl('ownKey') });
+    } else await saveTranslationMode('ownKey');
+  }
   const account = <HostedAccount place={place} session={session} quota={quota} onSignIn={onSignIn} onOpenAccount={onOpenAccount} />;
   return (
     <>
       <Sub place={place}>翻譯方式</Sub>
-      <div role="radiogroup" aria-label="翻譯方式" class="mode-cards">
-        <RadioCard
-          name="translation-mode"
-          title="內建翻譯"
-          description="用 email 帳號，Naruhodo 代為翻譯，有頁數限制"
-          checked={mode === 'hosted'}
-          onSelect={() => detach(saveTranslationMode('hosted'), '切換到內建翻譯')}
-        >
-          {account}
-        </RadioCard>
+      <div key={redraw} role="radiogroup" aria-label="翻譯方式" class="mode-cards">
+        {/* 只給現有的讀者（#410）：用自己的 key、也沒有登入的看不到內建翻譯；要管理舊帳號的從右鍵選單的「帳號與訂閱」登入 */}
+        {(mode === 'hosted' || session) && (
+          <RadioCard
+            name="translation-mode"
+            title="內建翻譯"
+            description={stopped ? '已停止，僅支援自備 API Key' : `用 email 帳號，Naruhodo 代為翻譯。${HOSTED_LAST_DAY_TEXT}停止`}
+            checked={mode === 'hosted'}
+            disabled={stopped && mode !== 'hosted'}
+            onSelect={() => detach(saveTranslationMode('hosted'), '切換到內建翻譯')}
+          >
+            {account}
+          </RadioCard>
+        )}
         <RadioCard
           name="translation-mode"
           title="自備金鑰"
-          description="用你自己的 Anthropic API key，費用直接付給 Anthropic，沒有頁數限制"
+          description="用你自己的 Claude API key 翻譯，需要先在 Anthropic 儲值"
           checked={mode === 'ownKey'}
-          onSelect={() => detach(saveTranslationMode('ownKey'), '切換到自備金鑰')}
+          onSelect={() => detach(chooseOwnKey(), '切換到自備金鑰')}
         >
           <OwnKey />
         </RadioCard>
@@ -304,7 +321,7 @@ function TranslationSettings({ place, mode, session, quota, onSignIn, onOpenAcco
         <>
           {place === 'page' ? <h2 class="naru-settings__sub">帳號</h2> : <h3 class="naru-settings__sub">帳號</h3>}
           <div class="naru-radio-card">{account}</div>
-          <p class="hint">目前用自備金鑰翻譯，不會用到這個帳號的頁數；切回內建翻譯就能接著用。</p>
+          <p class="hint">目前用自備金鑰翻譯，不會用到這個帳號的頁數。</p>
         </>
       )}
     </>
@@ -379,7 +396,7 @@ function DataSettings({ place }: { place: SettingsPlace }) {
         </a>
       </div>
       <p class="hint">
-        帳號或付款的問題請寄 <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>，不要貼在公開的討論區。
+        不適合公開的問題請寄 <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>，不要貼在公開的討論區。
       </p>
     </>
   );

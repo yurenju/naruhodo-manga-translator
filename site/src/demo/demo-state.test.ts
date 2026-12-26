@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PageText } from '../../../src/shared/page-text.ts';
-import { FREE_PAGES, clickIcon, demoView, nextPhase, type DemoPhase, type DemoViewPage } from './demo-state.ts';
+import { clickIcon, demoView, nextPhase, type DemoPhase, type DemoViewPage } from './demo-state.ts';
 
 const text: PageText = {
   balloons: [
@@ -27,8 +27,8 @@ const spread: DemoViewPage[] = [
 ];
 
 describe('展示的進度', () => {
-  it('點圖示前 side panel 沒打開，額度是滿的', () => {
-    expect(demoView('closed', spread)).toEqual({ panelOpen: false, running: false, pages: [], remaining: FREE_PAGES, washing: false, overlay: false });
+  it('點圖示前 side panel 沒打開', () => {
+    expect(demoView('closed', spread)).toEqual({ panelOpen: false, running: false, pages: [], washing: false, overlay: false });
   });
 
   it('點圖示後先辨識：逐字稿顯示辨識中，頁面上還沒有譯文', () => {
@@ -47,10 +47,9 @@ describe('展示的進度', () => {
     expect(page!.transcript.text.balloons[0]).toMatchObject({ 原文: 'おはよう', 譯文: '' });
   });
 
-  it('翻完：頁面蓋上譯文，跨頁算兩頁（100 → 98）', () => {
+  it('翻完：頁面蓋上譯文', () => {
     const view = demoView('done', spread);
     expect(view).toMatchObject({ washing: false, overlay: true });
-    expect(view.remaining).toBe(98);
     expect(view.pages.map((p) => p.pageHash)).toEqual(['right', 'left']);
     expect(view.pages[0]!.transcript).toMatchObject({ state: 'done', translated: true, text });
   });

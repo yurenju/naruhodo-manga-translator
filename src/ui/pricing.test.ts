@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billingPeriodOffer, subscriptionHeadline, SUBSCRIPTION_OFFERS } from './pricing.ts';
+import { billingPeriodOffer } from './pricing.ts';
 
 describe('Subscription 的價格文案（spec #254 的共用文字，一字不差）', () => {
   it('年繳：每年扣款 US$48、平均每月 US$4・省 20%、推薦', () => {
@@ -30,13 +30,5 @@ describe('Subscription 的價格文案（spec #254 的共用文字，一字不�
       recommended: false,
       subscribe: '訂閱季繳',
     });
-  });
-
-  it('並排的順序：年繳在前（推薦），季繳在後', () => {
-    expect(SUBSCRIPTION_OFFERS.map((o) => o.billingPeriod)).toEqual(['yearly', 'quarterly']);
-  });
-
-  it('兩種共通的一行：每月頁數與退款期', () => {
-    expect(subscriptionHeadline()).toBe('每月 3,000 頁・14 天內可全額退款');
   });
 });

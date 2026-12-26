@@ -18,12 +18,18 @@ export interface ActionMenuState {
   romaji: boolean;
 }
 
-/** accountTitle：「帳號與訂閱」那項的文字（shared/quota-indicator.ts 的 menuTitle）。 */
-export function actionMenuItems(accountTitle: string, state: ActionMenuState): chrome.contextMenus.CreateProperties[] {
+/** accountTitle：「帳號與訂閱」那項的文字（shared/quota-indicator.ts 的 menuTitle）；undefined＝不放這一項（全新安裝的讀者，#410）。 */
+export function actionMenuItems(accountTitle: string | undefined, state: ActionMenuState): chrome.contextMenus.CreateProperties[] {
   const checks = new Map(actionMenuChecks(state).map(({ id, checked }) => [id, checked]));
+  const account: chrome.contextMenus.CreateProperties[] =
+    accountTitle === undefined
+      ? []
+      : [
+          { id: ACCOUNT_MENU_ID, type: 'normal', title: accountTitle, contexts: ['action'] },
+          { id: SEPARATOR, type: 'separator', contexts: ['action'] },
+        ];
   return [
-    { id: ACCOUNT_MENU_ID, type: 'normal', title: accountTitle, contexts: ['action'] },
-    { id: SEPARATOR, type: 'separator', contexts: ['action'] },
+    ...account,
     { id: READ, type: 'radio', title: '閱讀', checked: checks.get(READ), contexts: ['action'] },
     { id: LEARN, type: 'radio', title: '學習', checked: checks.get(LEARN), contexts: ['action'] },
     { id: ROMAJI, type: 'checkbox', title: '讀音加上羅馬拼音', checked: checks.get(ROMAJI), contexts: ['action'] },

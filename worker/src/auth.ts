@@ -57,10 +57,11 @@ export async function sendCode(db: D1Database, mail: Mailer, email: string, now:
   await mail.sendCode(email, code);
 }
 
-export type VerifyResult = { ok: true; token: string } | { ok: false; reason: 'wrongCode' | 'codeExpired' | 'tooManyAttempts' | 'rateLimited' };
+export type VerifyResult = { ok: true; token: string } | { ok: false; reason: 'noAccount' | 'wrongCode' | 'codeExpired' | 'tooManyAttempts' | 'rateLimited' };
 
 /**
- * 驗證碼正確：作廢這組驗證碼、第一次就建立 Account，發一個新的 session token。
+ * 驗證碼正確：作廢這組驗證碼，發一個新的 session token。這個 email 沒有 Account 就是 noAccount，不建立（#411）；
+ * 等驗證碼確認過才查，前面的每一種回應都看不出有沒有 Account。
  * 比對之前先用條件式 upsert 佔用一小時內的一次驗證（同時送來的猜測不會超過上限）；這一組的錯誤次數用條件式 UPDATE 累加，
  * 兩個同時送來的猜測不會都算成第 4 次。
  */
@@ -92,25 +93,27 @@ export async function verifyCode(db: D1Database, email: string, code: string, no
   const consumed = await db.prepare('DELETE FROM otps WHERE email = ? AND code_hash = ?').bind(email, otp.code_hash).run();
   if (consumed.meta.changes === 0) return { ok: false, reason: 'codeExpired' };
   await db.prepare('DELETE FROM verify_attempts WHERE email_hash = ?').bind(emailHash).run();
-  const accountId = await ensureAccount(db, email, now);
+  const account = await accountByEmail(db, email);
+  if (!account) return { ok: false, reason: 'noAccount' };
   const token = randomToken();
   await db
     .prepare('INSERT INTO sessions (token_hash, account_id, created_at, last_used_at) VALUES (?, ?, ?, ?)')
-    .bind(await sha256(token), accountId, now, now)
+    .bind(await sha256(token), account.id, now, now)
     .run();
   return { ok: true, token };
 }
 
-/** 第一次登入時建立 Account，並發放 Free Pages（這個 email 沒領過才有）。 */
-async function ensureAccount(db: D1Database, email: string, now: number): Promise<string> {
+const accountByEmail = (db: D1Database, email: string) => db.prepare('SELECT id FROM accounts WHERE email = ?').bind(email).first<{ id: string }>();
+
+/** 建立 Account 並發放 Free Pages（這個 email 沒領過才有），回傳 id；已經有就回現有的。登入不再呼叫，只剩 DEV_ACCOUNT_PATH（#411）。 */
+export async function ensureAccount(db: D1Database, email: string, now: number): Promise<string> {
   const id = crypto.randomUUID();
   const created = await db.prepare('INSERT INTO accounts (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING').bind(id, email, now).run();
   if (created.meta.changes === 1) {
     await grantFreePages(db, id, email, now);
     return id;
   }
-  const row = await db.prepare('SELECT id FROM accounts WHERE email = ?').bind(email).first<{ id: string }>();
-  return row!.id;
+  return (await accountByEmail(db, email))!.id;
 }
 
 /** session token 對應的 Account id，順便延長期限；沒有這個 token、已撤銷或閒置太久就是 undefined。 */

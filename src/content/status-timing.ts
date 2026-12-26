@@ -13,10 +13,13 @@ export const SHOW_DELAY_MS = 400;
 /** 這一批處理完的摘要停這麼久（ms）才淡出（滑鼠在上面時不算）。 */
 export const SETTLED_MS = 2000;
 
+/** 摘要帶著停止通知（#412）時停這麼久（ms）：一天只有一次，要讀得完、按得到。 */
+export const REMINDER_MS = 12_000;
+
 /** 收起時淡出花這麼久（ms）。 */
 export const FADE_MS = 200;
 
-export const STATUS_TIMING: StatusTiming = { showDelayMs: SHOW_DELAY_MS, settledMs: SETTLED_MS, fadeMs: FADE_MS };
+export const STATUS_TIMING: StatusTiming = { showDelayMs: SHOW_DELAY_MS, settledMs: SETTLED_MS, reminderMs: REMINDER_MS, fadeMs: FADE_MS };
 
 export interface PanelTiming {
   /** 畫面上的是哪一種面板；undefined＝沒有。 */

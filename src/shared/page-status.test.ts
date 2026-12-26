@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HOSTED_LAST_DAY_TEXT } from './hosted-stop.ts';
 import type { ModelStatus, PageView } from './messages.ts';
 import type { PageText, RatioRect } from './page-text.ts';
 import { pageStatus, type PageStatusInput } from './page-status.ts';
@@ -138,7 +139,7 @@ describe('出問題：面板一直展開，圖示是 !', () => {
     expect(status.panel?.rows.map(({ state }) => state)).toEqual([{ kind: 'failed' }, { kind: 'failed' }]);
   });
 
-  it('額度用完：卡住的頁合成一列，不每頁重複；點了打開帳號頁', () => {
+  it('額度用完：卡住的頁合成一列，不每頁重複；點了去設定 API Key', () => {
     const pages = [page('a1', 'h1', { state: 'done', text, translated: false, quotaExhausted: 'free' }), page('a2', 'h2', { state: 'done', text, translated: false, quotaExhausted: 'free' })];
 
     expect(pageStatus(input(pages))).toEqual({
@@ -146,7 +147,7 @@ describe('出問題：面板一直展開，圖示是 !', () => {
         header: { kind: 'problem', text: '需要你處理' },
         rows: [],
         more: 0,
-        problems: [{ title: '免費額度用完了', detail: '這 2 頁沒有翻', action: 'plan', label: '查看方案', pageHash: 'h1' }],
+        problems: [{ title: '免費額度用完了', detail: '這 2 頁沒有翻', action: 'ownKey', label: '設定', pageHash: 'h1' }],
         expanded: true,
       },
       badge: 'problem',
@@ -157,14 +158,16 @@ describe('出問題：面板一直展開，圖示是 !', () => {
   it('本月額度用完、今天全站的免費額度發完（#241）：各自的說法', () => {
     const exhausted = (quotaExhausted: 'monthly' | 'pausedToday') => pageStatus(input([page('a1', 'h1', { state: 'done', text, translated: false, quotaExhausted })])).panel?.problems;
 
-    expect(exhausted('monthly')).toEqual([{ title: '本月額度用完了', detail: '這 1 頁沒有翻', action: 'plan', label: '查看方案', pageHash: 'h1' }]);
-    expect(exhausted('pausedToday')).toEqual([{ title: '今天的免費額度已經發完', detail: '明天再試', action: 'plan', label: '查看方案', pageHash: 'h1' }]);
+    expect(exhausted('monthly')).toEqual([{ title: '本月額度用完了', detail: '這 1 頁沒有翻', action: 'ownKey', label: '設定', pageHash: 'h1' }]);
+    expect(exhausted('pausedToday')).toEqual([{ title: '今天的免費額度已經發完', detail: '明天再試', action: 'ownKey', label: '設定', pageHash: 'h1' }]);
   });
 
-  it('不能翻（沒登入、資料使用說明改版、沒有 API key）：合成一列，按鈕打開 onboarding 的那一步', () => {
-    const problems = (access: 'signIn' | 'consent' | 'ownKey') => pageStatus(input([page('a1', 'h1', { state: 'done', text, translated: false })], { access })).panel?.problems;
+  it('不能翻（資料使用說明改版、沒有 API key、內建翻譯已停止）：合成一列，按鈕打開 onboarding 的那一步', () => {
+    const problems = (access: 'consent' | 'ownKey' | 'hostedStopped') => pageStatus(input([page('a1', 'h1', { state: 'done', text, translated: false })], { access })).panel?.problems;
 
-    expect(problems('signIn')).toEqual([{ title: '還沒登入', detail: '這 1 頁沒有翻', action: 'signIn', label: '登入', pageHash: 'h1' }]);
+    expect(problems('hostedStopped')).toEqual([
+      { title: '免費試用與訂閱已停止', detail: '這 1 頁沒有翻，請設定 API Key', action: 'ownKey', label: '設定', pageHash: 'h1' },
+    ]);
     expect(problems('consent')).toEqual([{ title: '資料使用說明更新了', detail: '同意後才能繼續翻', action: 'consent', label: '查看', pageHash: 'h1' }]);
     expect(problems('ownKey')).toEqual([{ title: '還沒設定 API key', detail: '這 1 頁沒有翻', action: 'ownKey', label: '設定', pageHash: 'h1' }]);
   });
@@ -257,6 +260,30 @@ describe('這一批處理完：停一下說翻好了、用了快取沒有', () =
 
     expect(pageStatus(input([cached('right', RIGHT), page('a1', 'left', { state: 'analyzing' }, LEFT)], { batch })).panel?.header.kind).toBe('working');
     expect(pageStatus(input([cached('right', RIGHT), page('a1', 'left', { state: 'error', message: 'x' }, LEFT)], { batch })).panel?.header.kind).toBe('problem');
+  });
+});
+
+describe('內建翻譯即將停止的提醒（#412）', () => {
+  const translated = page('a1', 'h1', { state: 'done', text, translated: true });
+  const batch = new Set(['h1']);
+
+  it('跟在這一批的摘要後面：展開，只有摘要那一行與提醒', () => {
+    const { panel, badge } = pageStatus(input([translated], { batch, reminder: true }));
+
+    expect(panel).toEqual({
+      header: { kind: 'settled', text: '1 頁翻譯完成' },
+      rows: [],
+      more: 0,
+      problems: [],
+      reminder: { title: '免費試用與訂閱即將停止', detail: `${HOSTED_LAST_DAY_TEXT}後僅支援自備 API Key`, action: 'ownKey', label: '設定', pageHash: 'h1' },
+      expanded: true,
+    });
+    expect(badge).toBe('on');
+  });
+
+  it('還有頁在忙時先不說；沒有面板時也不為了提醒另外打開', () => {
+    expect(pageStatus(input([page('a1', 'h1', { state: 'analyzing' })], { reminder: true })).panel?.reminder).toBeUndefined();
+    expect(pageStatus(input([translated], { reminder: true })).panel).toBeUndefined();
   });
 });
 

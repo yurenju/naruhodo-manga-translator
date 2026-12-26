@@ -5,8 +5,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from 'cloudflare:test';
 import { ACCOUNT_PATH, SEND_CODE_PATH, SIGN_OUT_PATH, TRANSLATE_PATH, VERIFY_CODE_PATH } from '../../src/shared/hosted-api.ts';
+import { sha256 } from './hash.ts';
 import type { TranslateInput } from '../../src/shared/translator.ts';
-import { awayFromRateLimitEdge, freshEmail, freshIp, get, lastCode, post, signIn } from './test/http.ts';
+import { awayFromRateLimitEdge, freshAccount, freshEmail, freshIp, get, lastCode, post, signIn } from './test/http.ts';
 
 const translateInput: TranslateInput = { seriesNotes: [], priorPages: [], items: [{ id: 'b1', kind: 'balloon', 原文: 'おはよう', orientation: 'vertical' }] };
 
@@ -24,7 +25,7 @@ afterEach(() => {
 
 describe('登入', () => {
   it('寄送驗證碼、輸入正確的驗證碼就拿到 session token，用它查得到自己的 email', async () => {
-    const email = freshEmail();
+    const email = await freshAccount();
 
     const sent = await post(SEND_CODE_PATH, { email });
     expect(sent.status).toBe(204);
@@ -40,7 +41,7 @@ describe('登入', () => {
   });
 
   it('驗證碼錯誤回 400 wrongCode；之後輸入正確的仍然可以登入', async () => {
-    const email = freshEmail();
+    const email = await freshAccount();
     await post(SEND_CODE_PATH, { email });
     const code = await lastCode(email);
 
@@ -52,7 +53,7 @@ describe('登入', () => {
   });
 
   it('超過 10 分鐘的驗證碼回 400 codeExpired，正確的也不行', async () => {
-    const email = freshEmail();
+    const email = await freshAccount();
     await post(SEND_CODE_PATH, { email });
     const code = await lastCode(email);
 
@@ -70,7 +71,7 @@ describe('登入', () => {
   });
 
   it('錯 5 次這組驗證碼就失效：第 5 次起回 tooManyAttempts，正確的也不行；重新寄送後的新驗證碼可以登入', async () => {
-    const email = freshEmail();
+    const email = await freshAccount();
     await post(SEND_CODE_PATH, { email });
     const code = await lastCode(email);
 
@@ -82,6 +83,32 @@ describe('登入', () => {
     expect(await correct.json()).toMatchObject({ reason: 'tooManyAttempts' });
     await post(SEND_CODE_PATH, { email });
     expect((await post(VERIFY_CODE_PATH, { email, code: await lastCode(email) })).status).toBe(200);
+  });
+});
+
+describe('不再建立新的 Account（#411）', () => {
+  it('沒有 Account 的 email 驗證碼正確也回 403 serviceEnding 與讀得懂的說明，沒有建立 Account、沒有發放 Free Pages', async () => {
+    const email = freshEmail();
+    await post(SEND_CODE_PATH, { email });
+
+    const refused = await post(VERIFY_CODE_PATH, { email, code: await lastCode(email) });
+
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ reason: 'serviceEnding', error: 'Naruhodo 即將停止免費試用與訂閱服務，未來僅支援自備 API Key' });
+    // 沒有 API 看得到「沒有 Account」，直接查 D1
+    expect((await env.DB.prepare('SELECT id FROM accounts WHERE email = ?').bind(email).all()).results).toEqual([]);
+    expect((await env.DB.prepare('SELECT * FROM free_page_grants WHERE email_hash = ?').bind(await sha256(email)).all()).results).toEqual([]);
+  });
+
+  it('寄送驗證碼與輸入錯誤的驗證碼，有沒有 Account 的回應都一樣', async () => {
+    const answers = [];
+    for (const email of [await freshAccount(), freshEmail()]) {
+      const sent = await post(SEND_CODE_PATH, { email });
+      const wrong = await post(VERIFY_CODE_PATH, { email, code: otherCode(await lastCode(email)) });
+      answers.push([sent.status, await sent.text(), wrong.status, await wrong.text()]);
+    }
+
+    expect(answers[1]).toEqual(answers[0]);
   });
 });
 
@@ -100,7 +127,7 @@ describe('猜驗證碼的限制', () => {
   }
 
   it('同一個 email 一小時內錯 10 次就被擋：重新寄送也不會歸零，連正確的新驗證碼都回 429 rateLimited', async () => {
-    const email = freshEmail();
+    const email = await freshAccount();
     await useUpAttempts(email);
     await post(SEND_CODE_PATH, { email });
 
@@ -111,7 +138,7 @@ describe('猜驗證碼的限制', () => {
   });
 
   it('被擋一小時後，重新寄送的驗證碼可以登入', async () => {
-    const email = freshEmail();
+    const email = await freshAccount();
     await useUpAttempts(email);
 
     vi.setSystemTime(Date.now() + 60 * 60 * 1000 + 1);
@@ -121,7 +148,7 @@ describe('猜驗證碼的限制', () => {
   });
 
   it('登入成功後錯誤次數歸零', async () => {
-    const email = freshEmail();
+    const email = await freshAccount();
     await post(SEND_CODE_PATH, { email });
     const first = await lastCode(email);
     for (let i = 0; i < 4; i++) await guessWrong(email, first);
@@ -211,7 +238,7 @@ describe('session token', () => {
   });
 
   it('D1 裡只有驗證碼與 token 的 hash，查不到原文', async () => {
-    const email = freshEmail();
+    const email = await freshAccount();
     await post(SEND_CODE_PATH, { email });
     const code = await lastCode(email);
     const otps = await env.DB.prepare('SELECT * FROM otps WHERE email = ?').bind(email).all();

@@ -22,7 +22,7 @@
 
 ### 詳細說明
 
-付費相關的文字照 Accepting Payment From Users 政策（[研究文件](../research/chrome-web-store-listing.md)第 6 節）：基本功能要付費的話寫清楚、公開銷售條款與退款政策、表明賣方是開發者而不是 Google。價格與頁數跟 onboarding（`src/onboarding/main.tsx`）一致，改價格時兩邊一起改。
+照 spec #409 的「文案原則」：說明翻譯需要 Claude API Key、要先在 Anthropic 儲值、Naruhodo 會用這組 key 翻譯；不提 Naruhodo 收不收錢，也不保證看過的頁面不會再花錢。步驟與數字跟外掛的設定頁（`src/ui/key-setup.tsx`）一致，兩邊一起改。
 
 ```text
 Naruhodo：邊看日文漫畫邊翻譯、邊學日文
@@ -35,38 +35,36 @@ Naruhodo：邊看日文漫畫邊翻譯、邊學日文
 ・學習模式：保留日文原稿，先看原文和讀音，想對答案時再揭露譯文
 ・跨頁支援：兩頁並排時自動分成兩頁各自翻譯
 ・角色與用語：自動整理角色名字與專有名詞，同一部作品的譯名前後一致
-・翻譯快取：看過的頁面不用重翻，也不會重複扣頁數或花費
+・翻譯快取：翻好的內容存在你的電腦裡
 ・匯出／匯入：在兩台電腦之間搬移作品、角色與用語與快取
 
-■ 翻譯方式與費用
-翻譯需要付費，有兩種方式，可以隨時在設定裡切換：
-・內建翻譯（預設）：用 email 註冊，新帳號有 50 頁免費額度，不用輸入付款資料。用完之後要訂閱才能繼續翻譯：年繳 US$20（平均每月 US$1.67），每月可翻 800 頁。看過的頁面不扣頁數，翻譯失敗也不扣。
-・自備金鑰：輸入你自己的 Claude API key（Anthropic），翻譯費用由你的 Anthropic 帳戶支付，用 Claude Haiku 每頁大約不到一美分，不需要註冊或訂閱。
-沒有翻譯時也能用，但只會顯示原文與讀音。
+■ 需要準備什麼
+翻譯需要你自己的 Claude API Key，Naruhodo 會用這組 key 翻譯。安裝之後會自動打開設定頁，照著步驟做：
+1. 登入 Claude Console，用 Google 帳號或 email 都可以。
+2. 在 Anthropic 儲值，最低 US$5，大約可以翻 9,000 頁。
+3. 建立 API Key，貼到設定頁。
+不需要註冊 Naruhodo 帳號。還沒設定 API Key 也能用，會顯示日文原文與讀音。
 
-■ 付款與退款
-・訂閱由 Paddle.com（經銷商與 Merchant of Record）代開發者 Sad Coder, Inc. 銷售；賣方不是 Google，付款也不經過 Chrome Web Store。
-・訂閱每年自動續訂，可以隨時取消：取消後到這一年結束前都能用，不會再扣款。
-・每次付款後 14 天內可以全額退款，透過 Paddle 申請。詳見退款政策：https://naruhodo.page/refund/
-・服務條款：https://naruhodo.page/terms/
+■ 以前登入帳號的讀者
+Naruhodo 即將停止免費試用與訂閱服務，不再接受新帳號。日期和改用 API Key 的方式請看公告：https://naruhodo.page/zh-tw/announcement/
 
 ■ 隱私
 ・對話框偵測和文字辨識（OCR）都在你的電腦上進行，圖片不會上傳，也不會送出網址。
-・內建翻譯：辨識出的文字經過 Naruhodo 的服務交給 Anthropic 翻譯，服務不保存這些文字，只保存帳號需要的 email、登入紀錄、剩餘頁數、訂閱狀態與用量。
-・自備金鑰：辨識出的文字用你的 key 直接送到 Anthropic，不經過 Naruhodo 的服務。
+・辨識出的文字用你的 API Key 直接送到 Anthropic 翻譯，不經過 Naruhodo 的服務。API Key 只存在你的電腦裡。
+・以前登入帳號的讀者，在停止日期之前可以繼續用內建翻譯：文字經過 Naruhodo 的服務交給 Anthropic，服務不保存這些文字。
 ・開始翻譯前會先說明並徵求你的同意。外掛裡沒有分析或追蹤程式。
 ・外掛只在你點圖示的那個分頁作用，不會在背景讀取其他網站。
 ・詳見隱私權政策：https://naruhodo.page/privacy/
 
 ■ 使用前須知
 ・第一次使用時，會從 Hugging Face 下載文字辨識模型（大約 128 MB，支援 WebGPU 的電腦大約 472 MB）。
-・需要 Chrome 116 以上。
+・需要 Chrome 142 以上。
 
 ■ 開源
 原始碼以 MIT 授權公開在 GitHub：https://github.com/yurenju/naruhodo-manga-translator
 
 ---
-English: Naruhodo: Japanese Manga Translator. It translates Japanese manga on the current tab into Traditional Chinese, in place, and lists the original text, furigana readings and translation side by side for language learners. Detection and OCR run locally. Translation is paid: sign up with your email for 50 free pages, then subscribe (US$20 billed yearly, about US$1.67 a month, 800 pages per month), or use your own Anthropic API key instead. The subscription is sold by Paddle.com, as reseller and Merchant of Record, on behalf of the developer, Sad Coder, Inc.; Google is not the seller. Refund policy: https://naruhodo.page/refund/
+English: Naruhodo: Japanese Manga Translator. It translates Japanese manga on the current tab into Traditional Chinese, in place, and lists the original text, furigana readings and translation side by side for language learners. Detection and OCR run locally. Translation uses your own Claude API Key: buy credits from Anthropic (US$5 minimum), create a key and paste it into the setup page. Without a key you still get the original text and readings. The free trial and subscription are ending: https://naruhodo.page/en/announcement/
 ```
 
 隱私權政策、服務條款、退款政策的網址是產品網站的 `/privacy/`、`/terms/`、`/refund/`（`site/src/pages/[doc].astro`，內容就是 repo 根目錄的 `PRIVACY.md`、`TERMS.md`、`REFUND.md`）。
@@ -76,7 +74,7 @@ English: Naruhodo: Japanese Manga Translator. It translates Japanese manga on th
 ### Single purpose
 
 ```text
-Naruhodo translates Japanese manga shown in the current tab into Traditional Chinese and displays the translation in place over the original speech balloons. Text detection and OCR run locally in the browser; only the recognized Japanese text is sent for translation, either to the Naruhodo service (which uses the Anthropic API and keeps no copy of the text) for signed-in users, or directly to the Anthropic API with the user's own API key.
+Naruhodo translates Japanese manga shown in the current tab into Traditional Chinese and displays the translation in place over the original speech balloons. Text detection and OCR run locally in the browser; only the recognized Japanese text is sent for translation, directly to the Anthropic API with the user's own API key or, for people who already have an account and until that service ends, to the Naruhodo service (which uses the Anthropic API and keeps no copy of the text).
 ```
 
 ### Permission justification
@@ -96,7 +94,7 @@ Used with activeTab to inject the extension's bundled content script (content.js
 **sidePanel**
 
 ```text
-The side panel is the extension's main UI: it shows translation progress, the original text with readings, the per-series glossary (Series Notes), the remaining page quota, settings for the translation mode (signed-in account or the user's own Anthropic API key), and import/export of the user's local data. It is opened when the user activates a tab.
+The side panel is the extension's main UI: it shows translation progress, the original text with readings, the per-series glossary (Series Notes), settings for the user's own Anthropic API key (and, for existing accounts, the remaining page quota), and import/export of the user's local data. It is opened when the user activates a tab.
 ```
 
 **offscreen**
@@ -108,7 +106,7 @@ An offscreen document crops the captured screenshots with canvas and runs the bu
 **storage**
 
 ```text
-Stores small settings in chrome.storage.local: the translation mode (Hosted Translation or the user's own API key), the Page Mode preference (single page or two-page spread), progress through the setup pages, whether the Hosted Translation hint was dismissed, and, for each translation mode, whether the user has accepted the in-product data disclosure (with the disclosure version). No personal data is stored in chrome.storage.
+Stores small settings in chrome.storage.local: the translation mode (Hosted Translation or the user's own API key), the Page Mode preference (single page or two-page spread), progress through the setup pages, whether the user chose to skip the API key, whether the account menu item is hidden (new installs), the day the notice about the end of Hosted Translation was last shown on a page, and, for each translation mode, whether the user has accepted the in-product data disclosure (with the disclosure version). No personal data is stored in chrome.storage.
 ```
 
 **unlimitedStorage**
@@ -149,16 +147,15 @@ Privacy policy URL：https://naruhodo.page/privacy/
 
 ## Test instructions
 
-審核員用自己的 email 註冊，拿 50 頁 Free Pages 測完所有功能（spec #86 user story 60），不用另外準備測試 key 或帳號，Username／Password 欄位留空。測試頁用自己網站的試翻頁（#169，不扣頁數），onboarding 第 4 步本來就會帶過去，也不依賴第三方漫畫網站。
+審核員沒有 Claude API Key 也測得到原文、讀音與介面；要測翻譯就需要一組 key。Username／Password 欄位留空。送審前由維護者決定要不要附一組有花費上限的測試 key：這份文件是公開的，key 只貼在 Dashboard，不寫在這裡。測試頁用自己網站的試翻頁（#169），不依賴第三方漫畫網站。
 
 這個欄位最多 500 字，所以只留步驟，按鈕直接寫中文讓審核員照字找。改了 onboarding 的按鈕文字（`src/onboarding/main.tsx`）時這裡要一起改。
 
 ```text
-No test account needed: sign up with any email. New accounts get 50 free pages, no payment needed.
+Translation needs a Claude API Key (Anthropic). Without one, the extension still shows the original text and readings.
 1. The setup page opens on install. Click 開始設定.
-2. Enter your email, click 同意並寄送驗證碼, enter the emailed code.
-3. Click 先用免費的 50 頁.
-4. Click 到試翻頁試試看 to open https://naruhodo.page/zh-tw/try/ (uses no pages).
-5. Click the toolbar icon (Alt+Shift+M; Mac: ⌥⇧M): balloons turn into Chinese; the side panel lists original, readings, translation.
-6. Gear menu > 設定: account, pages, Subscribe, Delete account.
+2. Paste a key and click 同意並儲存, or click 先不設定，只看原文和讀音.
+3. Open https://naruhodo.page/zh-tw/try/
+4. Click the toolbar icon (Alt+Shift+M; Mac: ⌥⇧M). With a key, balloons turn into Chinese; the side panel lists original, readings, translation.
+5. Gear menu > 設定: API Key, display, data.
 ```

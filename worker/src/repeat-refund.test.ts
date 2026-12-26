@@ -5,8 +5,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_PATH, REFUND_PATH, type AccountResponse } from '../../src/shared/hosted-api.ts';
-import { del, freshEmail, get, post, signIn } from './test/http.ts';
-import { adjustmentEvent, checkoutAccountId, fakePaddle, subscriptionEvent, transactionEvent, webhook } from './test/paddle.ts';
+import { accountIdOf, del, freshEmail, get, post, signIn } from './test/http.ts';
+import { adjustmentEvent, fakePaddle, subscriptionEvent, transactionEvent, webhook } from './test/paddle.ts';
 
 const account = async (token: string): Promise<AccountResponse> => (await (await get(ACCOUNT_PATH, token)).json()) as AccountResponse;
 
@@ -17,7 +17,7 @@ async function send(event: unknown): Promise<void> {
 /** 這個 email 登入（沒有帳號就建立）、訂閱、在 billedAt（預設現在）扣款一次。 */
 async function charged(email: string, billedAt = new Date().toISOString()) {
   const token = await signIn(email);
-  const accountId = await checkoutAccountId(token);
+  const accountId = await accountIdOf(token);
   const n = crypto.randomUUID().slice(0, 8);
   const subscriptionId = `sub_test_${n}`;
   const transactionId = `txn_test_${n}`;
@@ -91,7 +91,7 @@ describe('同一個 email 第二次退款', () => {
   it('核准的退款對不到記下的扣款（扣款事件還沒到）：用訂閱對到 Account，照樣記下', async () => {
     const email = freshEmail();
     const token1 = await signIn(email);
-    const accountId = await checkoutAccountId(token1);
+    const accountId = await accountIdOf(token1);
     const subscriptionId = `sub_test_${crypto.randomUUID().slice(0, 8)}`;
     await send(subscriptionEvent({ accountId, subscriptionId }));
     await refundApproved({ token: token1, accountId, subscriptionId, transactionId: 'txn_test_not_recorded' });

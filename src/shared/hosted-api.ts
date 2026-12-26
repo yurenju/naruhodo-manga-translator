@@ -13,7 +13,7 @@
  * 要帶 `Authorization: Bearer <session token>`。
  *
  * 錯誤回應一律是 HostedError：401 沒登入（reason signedOut）、400 輸入格式不符或驗證碼不對、402 額度用完、
- * 413 body 超過 256 KiB、429 寄送、驗證或猜作品原名太頻繁、404 沒有這個端點、502 Anthropic 重試後仍失敗。
+ * 403 不再開放的服務（serviceEnding）、413 body 超過 256 KiB、429 寄送、驗證或猜作品原名太頻繁、404 沒有這個端點、502 Anthropic 重試後仍失敗。
  */
 import { ignoreFailure } from './errors.ts';
 
@@ -27,7 +27,10 @@ export const SERIES_GUESS_PATH = '/v1/series-guess';
 
 /** POST { email }：寄出 6 位數驗證碼，204。 */
 export const SEND_CODE_PATH = '/v1/auth/send-code';
-/** POST { email, code }：驗證成功回 VerifyCodeResponse；第一次驗證成功時建立 Account。 */
+/**
+ * POST { email, code }：驗證成功回 VerifyCodeResponse。不再建立 Account（#411）：驗證碼正確但這個 email 沒有 Account 時回 403 serviceEnding。
+ * 確認過驗證碼才說，沒有收信能力的人看不出這個 email 有沒有 Account。
+ */
 export const VERIFY_CODE_PATH = '/v1/auth/verify';
 /** POST（帶 token）：撤銷這個 token，204。 */
 export const SIGN_OUT_PATH = '/v1/auth/sign-out';
@@ -43,6 +46,11 @@ export const ACCOUNT_PATH = '/v1/account';
  */
 export const DEV_OUTBOX_PATH = '/v1/dev/outbox';
 /**
+ * POST { email }：這個 email 還沒有 Account 就建立一個並發放 Free Pages，回傳 { accountId }。只有 DEV_ENDPOINTS 的 env（dev、test）有：
+ * 登入不再建立 Account（#411），測試與本機開發用它準備「現有的 Account」；production 一律 404。
+ */
+export const DEV_ACCOUNT_PATH = '/v1/dev/account';
+/**
  * POST { email, remaining }：把這個 email 的 Account 的免費額度改成 remaining 頁，204。只有 DEV_ENDPOINTS 的 env（dev、test）有，
  * browser test 與本機開發用它試「快用完」「用完」的畫面；production 一律 404。
  */
@@ -54,13 +62,11 @@ export const DEV_FREE_PAGES_PATH = '/v1/dev/free-pages';
 export const DEV_DAILY_FREE_PAGES_PATH = '/v1/dev/daily-free-pages';
 
 /**
- * POST CheckoutRequest（帶 token）：用 Paddle API 建立這個 Billing Period 的 Subscription 的 transaction（custom_data 放這個 Account 的 id，
- * client 指定不了），回傳 CheckoutResponse：產品網站 checkout 頁的網址，外掛用新分頁打開。
- * 沒給或不認得的 billingPeriod 回 400（扣款週期由外掛選，checkout 頁不能改）；已經訂閱中回 409 alreadySubscribed。
+ * POST CheckoutRequest（帶 token）：不再開始新的 Subscription（#411），一律回 403 serviceEnding。
  */
 export const CHECKOUT_PATH = '/v1/subscription/checkout';
 /**
- * 舊版外掛（#257 以前，只有年繳）的 checkout：POST { locale }，一律建立年繳的 transaction，其他跟 CHECKOUT_PATH 一樣。
+ * 舊版外掛（#257 以前，只有年繳）的 checkout：POST { locale }，跟 CHECKOUT_PATH 一樣一律回 403 serviceEnding。
  * 新版外掛不呼叫；還有人用舊版就留著（CODING_STANDARDS「The hosted API only adds」）。
  */
 export const LEGACY_CHECKOUT_PATH = '/v1/checkout';
@@ -216,7 +222,9 @@ export interface AccountResponse {
  * - freePagesPausedToday：沒有訂閱、還有免費額度，但今天（UTC）全站送出的 Free Pages 已經到了 Daily Free Pages Cap（402，#241）；
  *   不是這個 Account 的額度用完，隔天 UTC 0 點恢復
  * - monthlyLimitReached：訂閱中、本月額度用完（402）；重置日期在 GET /v1/account 的 quota.resetsAt
- * - alreadySubscribed：已經訂閱中，不再建立 checkout（409）
+ * - alreadySubscribed：已經訂閱中，不再建立 checkout（409）；停止新訂閱（#411）之後 Worker 不再回這個
+ * - serviceEnding：即將停止免費試用與訂閱服務，不再建立 Account、不再開始新的 Subscription（403，#411）。
+ *   舊版外掛不認得這個 reason，會直接顯示 error 的文字，所以 error 要是讀者看得懂的句子
  * - refund*：不能申請退款的原因（409，見 REFUND_PATH）
  */
 export type HostedErrorReason =
@@ -229,6 +237,7 @@ export type HostedErrorReason =
   | 'freePagesPausedToday'
   | 'monthlyLimitReached'
   | 'alreadySubscribed'
+  | 'serviceEnding'
   | RefundRefusal;
 
 /** 退款 API 拒絕的原因（409）。refundPending／refundRejected／refundRefunded 對應 RefundStatus 的 pending／rejected／refunded。 */

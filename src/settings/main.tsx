@@ -7,6 +7,7 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { useHostedQuota, useHostedSession, useTranslationMode } from '../shared/hosted-account-hooks.ts';
+import { useHostedStopped } from '../shared/hosted-clock.ts';
 import { onboardingUrl, watchOnboarding, type OnboardingProgress } from '../shared/onboarding.ts';
 import { Button } from '../ui/components.tsx';
 import { FinishSetup } from '../ui/side-panel.tsx';
@@ -44,16 +45,19 @@ function useRoute(): [SettingsRoute, (next: SettingsRoute) => void] {
   return [route, go];
 }
 
-const openOnboarding = (step?: 'signIn') => detach(chrome.tabs.create({ url: onboardingUrl(step) }), '打開 onboarding');
+const openOnboarding = (step?: 'signIn' | 'ownKey') => detach(chrome.tabs.create({ url: onboardingUrl(step) }), '打開 onboarding');
 
 function App() {
   const [route, go] = useRoute();
   const onboarding = useOnboarding();
   const mode = useTranslationMode();
   const session = useHostedSession();
-  const quota = useHostedQuota(session);
+  // 停止之後這裡不自動呼叫後端（#412）；帳號與訂閱頁的取消、退款、刪除照常
+  const stopped = useHostedStopped();
+  const quota = useHostedQuota(stopped ? null : session);
   if (onboarding === undefined || mode === undefined || session === undefined) return null;
-  if (onboarding !== 'done')
+  // 內建翻譯的讀者停在舊的 onboarding 也直接看設定，跟側邊欄一樣（#412）
+  if (onboarding !== 'done' && mode !== 'hosted')
     return (
       <div class="st-finish">
         <FinishSetup logoSrc={LOGO} onFinishSetup={() => openOnboarding()} />

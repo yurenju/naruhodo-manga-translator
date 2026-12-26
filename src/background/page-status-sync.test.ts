@@ -23,7 +23,8 @@ const fromCache = (page: PageView): PageView => ({
   },
 });
 
-function setup({ hosted = true, active = [] as number[] } = {}) {
+function setup({ hosted = true, active = [] as number[], reminders = 0 } = {}) {
+  let remindersLeft = reminders;
   const sent: [number, StatusPanel | undefined][] = [];
   const badges: [number, ActionBadge | undefined][] = [];
   const strips: [number, boolean][] = [];
@@ -32,6 +33,7 @@ function setup({ hosted = true, active = [] as number[] } = {}) {
     setBadge: (tabId, badge) => void badges.push([tabId, badge]),
     accessProblem: async () => undefined,
     stripBilled: async () => hosted,
+    claimReminder: async () => remindersLeft-- > 0,
     usesOwnKey: async () => !hosted,
     setStrip: (tabId, strip) => void strips.push([tabId, strip]),
     isActive: async (tabId) => active.includes(tabId),
@@ -41,6 +43,34 @@ function setup({ hosted = true, active = [] as number[] } = {}) {
 
 /** 送出的面板裡每一列的狀態文字。 */
 const rowTexts = (panel: StatusPanel | undefined) => panel?.rows.map(({ state }) => (state.kind === 'working' ? state.text : state.kind));
+
+describe('內建翻譯即將停止的提醒（#412）', () => {
+  const reminded = (sent: [number, StatusPanel | undefined][]) => sent.map(([tabId, panel]) => [tabId, panel?.header.kind, panel?.reminder !== undefined]);
+
+  it('這一批翻好時拿到今天那一次：跟著摘要送出，同一批重送時還在；下一批、別的分頁都不再有', async () => {
+    const { sync, sent } = setup({ reminders: 1 });
+    await sync.activated(1);
+    await sync.pagesUpdated(1, [analyzing('a1', 'h1')]);
+    await sync.pagesUpdated(1, [done(analyzing('a1', 'h1'))]);
+    await sync.quotaChanged(true);
+    await sync.pagesUpdated(1, [analyzing('a1', 'h2')]);
+    await sync.pagesUpdated(1, [done(analyzing('a1', 'h2'))]);
+    await sync.activated(2);
+    await sync.pagesUpdated(2, [analyzing('b1', 'h3')]);
+    await sync.pagesUpdated(2, [done(analyzing('b1', 'h3'))]);
+
+    expect(reminded(sent)).toEqual([
+      [1, undefined, false],
+      [1, 'working', false],
+      [1, 'settled', true],
+      [1, 'working', false],
+      [1, 'settled', false],
+      [2, undefined, false],
+      [2, 'working', false],
+      [2, 'settled', false],
+    ]);
+  });
+});
 
 describe('全站狀態送到 content script 與圖示 badge', () => {
   it('有頁在忙送出面板、badge 是 …；翻完換成完成摘要、badge 回到小點', async () => {

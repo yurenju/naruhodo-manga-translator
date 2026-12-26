@@ -1,14 +1,16 @@
 # Naruhodo Privacy Policy
 
-Effective date: 2026-12-11
+Effective date: 2026-12-26
 Publisher: Sad Coder, Inc.
 
 Naruhodo is a Chrome extension that translates Japanese manga on screen into Traditional Chinese, in place. This policy explains what data the extension and the Naruhodo service handle, where the data goes, and how long it is kept.
 
-Naruhodo can translate in two ways. You choose one in the extension's settings, and you can switch at any time:
+Naruhodo can translate in two ways:
 
-- **Hosted Translation** (the default): you sign in with your email address. Text is sent to the Naruhodo service, which has it translated by Anthropic. New accounts get 100 free pages; after that, translation requires a subscription (quarterly or yearly), paid through Paddle.
-- **Own API Key**: you enter your own Anthropic API key. Your browser sends text directly to Anthropic, and the Naruhodo service is not involved.
+- **Own API Key** (the default): you enter your own Anthropic API key. Your browser sends text directly to Anthropic, and the Naruhodo service is not involved.
+- **Hosted Translation** (ending; existing accounts only): you sign in with your email address. Text is sent to the Naruhodo service, which has it translated by Anthropic. It covers the free pages an account has left and subscriptions (quarterly or yearly) paid through Paddle.
+
+**Hosted Translation ends on January 20, 2027.** The Naruhodo service no longer creates new accounts or new subscriptions. People who already have an account can keep using it, and can switch to their own API key in the extension's settings at any time. After that day, by the clock of your computer, the extension stops sending text to the Naruhodo service and supports only Own API Key. It does not start using an API key you saved earlier until you choose to. After the service has ended, we delete the account data it keeps (see [Retention and deletion](#retention-and-deletion)).
 
 ## Our commitments
 
@@ -58,7 +60,7 @@ When you press the speaker button on a line, the extension asks Chrome to speak 
 - **Anthropic (api.anthropic.com)**, the translation service. It receives the text described above: from the Naruhodo service under our agreement with Anthropic, or from your browser under your own agreement with Anthropic. See the [Anthropic Privacy Policy](https://www.anthropic.com/legal/privacy).
 - **Cloudflare** hosts the Naruhodo service and its database. Like any web host, Cloudflare processes your IP address and the requests you send to the service. See the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/).
 - **Resend** sends the sign-in code email. It receives your email address and the code. See the [Resend Privacy Policy](https://resend.com/legal/privacy-policy).
-- **Paddle (Paddle.com)** is our reseller and Merchant of Record and processes subscription payments. When you subscribe, the checkout opens on the Naruhodo website, and you enter your email address, payment details and billing address directly into Paddle's checkout; this information goes to Paddle, not to us. The Naruhodo service never sends your email address to Paddle: it sends only your account's random identifier (and, to open Paddle's subscription management page, Paddle's own identifiers for your subscription), and Paddle tells the service your subscription's identifiers, status and dates. See the [Paddle Privacy Policy](https://www.paddle.com/legal/privacy).
+- **Paddle (Paddle.com)** is our reseller and Merchant of Record and processes subscription payments. New subscriptions are no longer sold. When people subscribed before that, they entered their email address, payment details and billing address directly into Paddle's checkout; this information went to Paddle, not to us. The Naruhodo service never sends your email address to Paddle: it sends only your account's random identifier (and, to open Paddle's subscription management page, Paddle's own identifiers for your subscription), and Paddle tells the service your subscription's identifiers, status and dates. See the [Paddle Privacy Policy](https://www.paddle.com/legal/privacy).
 - **Google**, through Chrome's online speech service, receives the Japanese text of a line you ask to be read aloud when your computer has no Japanese voice (see [Read Aloud](#read-aloud)). See the [Google Privacy Policy](https://policies.google.com/privacy).
 - **Hugging Face (huggingface.co)**: the extension downloads its text-detection and OCR models from here (about 128 MB, or about 472 MB on computers with WebGPU), in the background during setup or, if that did not finish, the first time you translate. This is a plain file download and sends none of your data, although, as with any website, Hugging Face can see your IP address.
 
@@ -110,15 +112,15 @@ Data on your computer stays until you delete it:
 
 ### On the Naruhodo service
 
-- Your account data is kept until you delete your account.
+- Your account data is kept until you delete your account, or until Hosted Translation has ended: after January 20, 2027, we shut the service down and delete everything it keeps, including the accounts, the usage records and the hashes of email addresses described below.
 - When you sign out, the service marks that sign-in token as signed out, and it stops working. If the service cannot be reached when you sign out, the sign-in is still removed from your computer, and the token stops working after 180 days without use. The record of a token that is signed out or has stopped working is deleted later, the next time anyone requests a sign-in code.
 - A sign-in code is deleted as soon as it is used. A code that is never used expires after 10 minutes and is deleted later, the next time anyone requests a sign-in code.
 
-**Deleting your account** (Settings → Delete account in the extension):
+**Deleting your account** (in the extension, right-click the Naruhodo icon on the toolbar and choose 帳號與訂閱, Account and subscription):
 
 - If you have a subscription, it is cancelled first: it stays usable until the end of the paid quarter or year and will not renew. If a renewal payment has failed and is still being retried, or the subscription is paused, it is cancelled immediately, so no further payment is attempted. **Payments already made are not refunded automatically.** If the cancellation fails, nothing is deleted and you can try again.
 - The service then deletes your account, all of your sign-in tokens (signing you out on every computer), your page quota, your subscription record and payment records, any sign-in code not yet used for your email address, and the count of sign-in codes tried for it. Your usage records are kept anonymously: the link to your account and the random identifiers are removed, and only the numbers stay.
-- The service keeps only the SHA-256 hash of your email address, with when it received free pages and, if you have had a refund, when that was. Registering again with the same email address therefore does not give free pages again, and a later refund is requested by writing to us. It also keeps the anonymous usage records and the payment notification identifiers described above. **After deletion, the service keeps no copy of your email address.**
+- The service keeps only the SHA-256 hash of your email address, with when it received free pages and, if you have had a refund, when that was. New accounts can no longer be created, so you cannot register again. A later refund is requested by writing to us. It also keeps the anonymous usage records and the payment notification identifiers described above. **After deletion, the service keeps no copy of your email address.**
 - Data held by third parties is not deleted by the Naruhodo service: Paddle keeps its customer, subscription and transaction records under its own policy and its legal record-keeping obligations, and Resend keeps its email delivery records under its own policy.
 - On your computer, deleting your account only signs you out. The translation cache, Series, Series Notes and settings stay.
 
@@ -137,7 +139,7 @@ Naruhodo's use and transfer of information complies with the [Chrome Web Store U
 Wherever you live, you can:
 
 - **See your data.** The extension's settings show the email address and plan of your account. To get a copy of everything the Naruhodo service keeps about you, write to us.
-- **Correct your data.** Your account holds only your email address. To use a different one, delete the account and sign up with the new address, or write to us.
+- **Correct your data.** Your account holds only your email address. To use a different one, write to us.
 - **Delete your data.** Delete your account in the extension, as described above, or write to us and we will delete it for you.
 - **Take your data with you.** The extension's export feature saves your local data to a file. Write to us for a copy of what the Naruhodo service keeps.
 - **Withdraw consent.** Sign out or delete your account (Hosted Translation), or delete your API key (Own API Key). Nothing more is sent after that.

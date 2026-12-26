@@ -4,10 +4,11 @@
  * SW 設成圖示的 badge。面板照閱讀順序每頁一列（位置圖示＋「右頁 · 先讀」＋狀態），都翻好了就收起來。
  */
 import type { ModelStatus, PageView, QuotaExhausted } from './messages.ts';
-import type { RequestedStep } from './onboarding-step.ts';
+import { HOSTED_LAST_DAY_TEXT } from './hosted-stop.ts';
+import type { AccessProblem, RequestedStep } from './onboarding-step.ts';
 import { readingOrder, type OrderedPage, type SpreadSide } from './spread-order.ts';
 
-/** 紅色那一列的按鈕做什麼：plan＝打開帳號頁（#213）；signIn＝登入、consent＝補同意、ownKey＝設定 API key 打開 onboarding 的那一步；retry＝重試這一頁。 */
+/** 一列的按鈕做什麼：consent＝補同意、ownKey＝設定 API key，都打開 onboarding 的那一步；retry＝重試這一頁。 */
 export type StatusAction = RequestedStep | 'retry';
 
 /** 一列前面的位置圖示：Spread 亮左或右那格、只有一頁是一格、很多頁用編號、條漫是一條長的。 */
@@ -29,7 +30,7 @@ export interface StatusRow {
   state: RowState;
 }
 
-/** 所有卡住的頁都是同一個原因（額度用完、沒登入）：合成一列，不每頁重複。 */
+/** 所有卡住的頁都是同一個原因（額度用完、沒有 key）：合成一列，不每頁重複。 */
 export interface SharedProblem {
   title: string;
   detail: string;
@@ -53,6 +54,8 @@ export interface StatusPanel {
   /** 列不下（MAX_ROWS）的頁數。 */
   more: number;
   problems: SharedProblem[];
+  /** 停止通知（#412）：一天最多一次，跟在這一批的摘要（或要讀者處理的）後面。 */
+  reminder?: SharedProblem;
   /** 有要讀者處理的：一直展開，不等滑過。 */
   expanded: boolean;
 }
@@ -71,14 +74,16 @@ export interface PageStatusInput {
   inLocalPipeline: ReadonlySet<string>;
   /** 已經送出 LLM 的 Page（pageHash）。 */
   translating: ReadonlySet<string>;
-  /** 現在不能翻譯的原因（沒登入 → signIn，還登入著但沒同意 → consent，自備金鑰沒有 key 或沒同意 → ownKey）；能翻是 undefined。 */
-  access: Exclude<RequestedStep, 'plan'> | undefined;
+  /** 現在不能翻譯的原因；能翻是 undefined。 */
+  access: AccessProblem | undefined;
   /** 內建翻譯的額度快用完（shared/quota-indicator.ts）；額度是全域的，每個 tab 都一樣。 */
   lowQuota: boolean;
   /** 這個 tab 正在讀 Strip、而且用內建翻譯（照句數計頁，#282）。 */
   strip?: boolean;
   /** 這一批處理過的 Page（pageHash，page-status-sync.ts 記的）：都處理完、也沒問題時，面板換成這幾頁的完成摘要。 */
   batch?: ReadonlySet<string>;
+  /** 這一次要提醒內建翻譯即將停止（一天一次，page-status-sync.ts 記）。 */
+  reminder?: boolean;
   /** 用自備金鑰：沒有額度，套用快取時不說「沒扣額度」。 */
   usesOwnKey?: boolean;
 }
@@ -153,7 +158,7 @@ function settled(rows: StatusRow[], { usesOwnKey }: PageStatusInput): StatusPane
   return { kind: 'settled', text: strip ? '翻譯完成' : `翻譯完成，${cached} 頁套用快取` };
 }
 
-type Blocked = QuotaExhausted | Exclude<RequestedStep, 'plan'>;
+type Blocked = QuotaExhausted | AccessProblem;
 
 /** 卡住、不是這一頁自己的問題（額度、帳號）：同一個原因的頁合成一列。 */
 function blocked({ transcript }: PageView, access: PageStatusInput['access']): Blocked | undefined {
@@ -163,15 +168,17 @@ function blocked({ transcript }: PageView, access: PageStatusInput['access']): B
 }
 
 /** 合併那一列的標題、按鈕；detail 沒寫的是「這 N 頁沒有翻」。 */
-const BLOCKED: Record<Blocked, Omit<SharedProblem, 'pageHash' | 'detail'> & { detail?: string }> = {
-  free: { title: '免費額度用完了', action: 'plan', label: '查看方案' },
-  monthly: { title: '本月額度用完了', action: 'plan', label: '查看方案' },
+const BLOCKED: Record<Blocked, Omit<SharedProblem, 'pageHash' | 'detail'> & { detail?: string | ((pages: number) => string) }> = {
+  free: { title: '免費額度用完了', action: 'ownKey', label: '設定' },
+  monthly: { title: '本月額度用完了', action: 'ownKey', label: '設定' },
   // 不是讀者自己的額度用完，不能說成「免費額度用完了」（#241）
-  pausedToday: { title: '今天的免費額度已經發完', detail: '明天再試', action: 'plan', label: '查看方案' },
-  signIn: { title: '還沒登入', action: 'signIn', label: '登入' },
+  pausedToday: { title: '今天的免費額度已經發完', detail: '明天再試', action: 'ownKey', label: '設定' },
   consent: { title: '資料使用說明更新了', detail: '同意後才能繼續翻', action: 'consent', label: '查看' },
   ownKey: { title: '還沒設定 API key', action: 'ownKey', label: '設定' },
+  hostedStopped: { title: '免費試用與訂閱已停止', detail: (pages) => `這 ${pages} 頁沒有翻，請設定 API Key`, action: 'ownKey', label: '設定' },
 };
+
+const REMINDER = { title: '免費試用與訂閱即將停止', detail: `${HOSTED_LAST_DAY_TEXT}後僅支援自備 API Key`, action: 'ownKey', label: '設定' } as const;
 
 export function pageStatus(input: PageStatusInput): {
   panel: StatusPanel | undefined;
@@ -189,12 +196,13 @@ export function pageStatus(input: PageStatusInput): {
   });
   const problems = [...stuck].map(([reason, pageHashes]): SharedProblem => {
     const { detail, ...problem } = BLOCKED[reason];
-    return { ...problem, detail: detail ?? `這 ${pageHashes.length} 頁沒有翻`, pageHash: pageHashes[0]! };
+    return { ...problem, detail: typeof detail === 'function' ? detail(pageHashes.length) : (detail ?? `這 ${pageHashes.length} 頁沒有翻`), pageHash: pageHashes[0]! };
   });
   const busy = rows.some(isBusy);
   const problem = problems.length > 0 || rows.some(({ state }) => state.kind === 'failed');
   const current = (rows.find(({ state }) => state.kind === 'working') ?? rows.find(({ state }) => state.kind === 'queued'))?.icon;
   const batch = busy || problem ? [] : rows.filter(({ pageHash }) => input.batch?.has(pageHash));
+  const reminder = !busy && input.reminder && ordered.length > 0 ? { reminder: { ...REMINDER, pageHash: ordered[0]!.page.pageHash } } : undefined;
   const panel: StatusPanel | undefined =
     busy || problem
       ? {
@@ -202,10 +210,14 @@ export function pageStatus(input: PageStatusInput): {
           ...(current && { current }),
           ...fit(rows),
           problems,
+          ...reminder,
           expanded: problem,
         }
       : batch.length > 0
-        ? { header: settled(batch, input), ...fit(batch), problems: [], expanded: false }
+        ? reminder
+          ? // 提醒要看得到：展開，只留摘要那一行
+            { header: settled(batch, input), rows: [], more: 0, problems: [], ...reminder, expanded: true }
+          : { header: settled(batch, input), ...fit(batch), problems: [], expanded: false }
         : undefined;
   return {
     panel,
@@ -222,5 +234,7 @@ export function pageStatus(input: PageStatusInput): {
 export interface StatusTiming {
   showDelayMs: number;
   settledMs: number;
+  /** 摘要帶著停止通知時停久一點，讀得完、按得到。 */
+  reminderMs: number;
   fadeMs: number;
 }

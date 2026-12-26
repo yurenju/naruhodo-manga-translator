@@ -1,10 +1,12 @@
 /**
- * 產品網站頁首的「討論區」連結。對 `npm run site:build` 產生的 site/dist 開靜態 server，用一般的瀏覽器（不載入外掛）。
+ * 產品網站頁首的「討論區」連結，以及結帳頁的舊網址轉到公告。對 `npm run site:build` 產生的 site/dist 開靜態 server，用一般的瀏覽器（不載入外掛）。
  * unit 抓不到的是真正的排版：手機寬度下頁首塞得下討論區而不撐出橫向捲動；法律文件兩種語言都輸出，
- * 藏起另一種語言的 CSS 不能被連結自己的 display 蓋掉（加討論區時就發生過，兩種語言同時出現）。
+ * 藏起另一種語言的 CSS 不能被連結自己的 display 蓋掉（加討論區時就發生過，兩種語言同時出現）；
+ * 舊網址的轉址是 build 產生的頁面在瀏覽器裡跳轉。
  */
 import { test as base, expect } from '@playwright/test';
-import { DISCUSSIONS_URL } from '../src/ui/links.ts';
+import { HOSTED_LAST_DAY_TEXT } from '../src/shared/hosted-stop.ts';
+import { ANNOUNCEMENT_URL, DISCUSSIONS_URL } from '../src/ui/links.ts';
 import { startSiteServer } from './site-server.ts';
 
 const test = base.extend<{ siteOrigin: string }>({
@@ -35,4 +37,12 @@ test('頁首討論區：手機寬度也看得到且不撐出橫向捲動，法�
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);
   }
+});
+
+test('結帳頁的舊網址轉到公告，就是外掛連結的那一頁', async ({ page, siteOrigin }) => {
+  await page.goto(`${siteOrigin}/zh-tw/checkout/?_ptxn=txn_01abc`);
+  await page.waitForURL(`${siteOrigin}${new URL(ANNOUNCEMENT_URL).pathname}`);
+  await expect(page.getByRole('article')).toContainText(`在 ${HOSTED_LAST_DAY_TEXT}停止免費試用與訂閱服務`);
+  await page.goto(`${siteOrigin}/en/checkout/`);
+  await page.waitForURL(`${siteOrigin}/en/announcement/`);
 });

@@ -6,7 +6,7 @@ import { readingOrder, type SpreadSide } from '../shared/spread-order.ts';
 import type { TranslationMode } from '../shared/translation-mode.ts';
 import type { BadgeTone } from './components.tsx';
 import { CONTACT_EMAIL } from './links.ts';
-import { billingPeriodOffer, SUBSCRIPTION_OFFERS, subscriptionHeadline, usd, type BillingPeriodOffer } from './pricing.ts';
+import { billingPeriodOffer, usd, type BillingPeriodOffer } from './pricing.ts';
 
 
 /** 頁首：單頁是「第 N 頁」；Spread 是「右頁」＋「先讀」。 */
@@ -90,13 +90,16 @@ export function sidePanelView(pages: PageView[], mode: TranslationMode): SidePan
   };
 }
 
-/** 能不能翻譯取決於翻譯模式（spec #86）：內建翻譯看有沒有登入，自備金鑰看有沒有 key。 */
-export type TranslationAccess = { mode: 'hosted'; signedIn: boolean } | { mode: 'ownKey'; hasKey: boolean };
+/** 能不能翻譯取決於翻譯模式（spec #86）：內建翻譯看有沒有登入、過了停止日期沒（stopped，#412），自備金鑰看有沒有 key。 */
+export type TranslationAccess = { mode: 'hosted'; signedIn: boolean; stopped?: boolean } | { mode: 'ownKey'; hasKey: boolean };
 
 /** 現在送得出翻譯嗎：目前翻譯模式已登入／有 key，而且同意了。不能時「翻譯此頁」按了也沒用，改由設定提示帶路。 */
 export function canTranslate(access: TranslationAccess, consented: boolean | undefined): boolean {
-  return consented === true && (access.mode === 'hosted' ? access.signedIn : access.hasKey);
+  return consented === true && (access.mode === 'hosted' ? usesHosted(access) : access.hasKey);
 }
+
+/** 正在用內建翻譯：登入了、也還沒停止（額度、條漫計頁只在這時有意義）。 */
+export const usesHosted = (access: TranslationAccess): boolean => access.mode === 'hosted' && access.signedIn && access.stopped !== true;
 
 /**
  * 底部的翻譯按鈕：translate＝「翻譯此頁」，只翻還沒翻譯的頁（沒有 key、翻譯失敗），翻好的不重翻；
@@ -118,60 +121,53 @@ export function hasUntranslated(pages: PageView[]): boolean {
 const isUntranslated = ({ transcript: t }: PageView): boolean => t.state === 'done' && !t.translated;
 
 /**
- * 逐字稿上方的提示：signedOut＝「尚未登入」（內建翻譯），noKey＝「尚未設定 API key」（自備金鑰），
- * hostedHint＝「現在也可以改用內建翻譯」（從舊版更新、仍用自備金鑰，只出現一次，#93）。
+ * 逐字稿上方的提示：noKey＝「尚未設定 API key」（自備金鑰）。內建翻譯的讀者看的是最上方的停止通知（showsHostedStop）。
  */
-export type SetupNotice = 'signedOut' | 'noKey' | 'hostedHint' | undefined;
+export type SetupNotice = 'noKey' | undefined;
 
 /** 資料使用說明卡（Data Use Consent）：first＝沒同意過，「翻譯前請先確認資料怎麼使用」；updated＝同意過舊版，「資料使用說明更新了」。 */
 export type ConsentCard = 'first' | 'updated' | undefined;
 
 /**
  * 翻譯前的設定提示（#91）。同意依翻譯模式各自記（shared/data-consent.ts），consent 是目前模式的。
- * 沒同意就顯示說明卡；內建翻譯沒登入時同意在登入時取得（按「同意並寄送驗證碼」），所以只顯示「尚未登入」。
+ * 沒同意就顯示說明卡；內建翻譯沒登入、或已經停止時送不出文字，不問同意，由停止通知帶去設定 API Key。
  * 還登入著、只是說明改版了：只補同意，不用重新登入。consent 還在讀（undefined）時什麼都不顯示。
  */
 export function setupNotices({
   access,
   consent,
   untranslated,
-  hostedHint = false,
 }: {
   access: TranslationAccess;
   consent: ConsentState | undefined;
-  /** 有沒翻譯的頁（自備金鑰的提示只在這時出現）。 */
+  /** 有沒翻譯的頁，或還沒啟動（沒有 key 的提示只在這兩種時候出現）。 */
   untranslated: boolean;
-  /** 內建翻譯提示還沒關掉。 */
-  hostedHint?: boolean;
 }): { consentCard: ConsentCard; notice: SetupNotice } {
   if (consent === undefined) return { consentCard: undefined, notice: undefined };
-  if (access.mode === 'hosted' && !access.signedIn) return { consentCard: undefined, notice: 'signedOut' };
+  if (access.mode === 'hosted' && !usesHosted(access)) return { consentCard: undefined, notice: undefined };
   const consentCard = consent === 'agreed' ? undefined : consent === 'outdated' ? 'updated' : 'first';
   if (access.mode === 'hosted') return { consentCard, notice: undefined };
-  const notice = untranslated && !access.hasKey ? 'noKey' : hostedHint ? 'hostedHint' : undefined;
-  return { consentCard, notice };
+  return { consentCard, notice: untranslated && !access.hasKey ? 'noKey' : undefined };
 }
 
 /** 逐字稿上方提示位置裡的一則（U14）。 */
-export type PanelNotice = 'modelError' | 'consent' | 'signedOut' | 'noKey' | 'quotaExhausted' | 'seriesAsk' | 'subscribed' | 'strip' | 'hostedHint';
+export type PanelNotice = 'modelError' | 'consent' | 'noKey' | 'quotaExhausted' | 'seriesAsk' | 'subscribed' | 'strip';
 
 /**
- * 由要緊到不要緊：什麼都翻不了（辨識模型壞了、還沒同意、沒登入或沒 key）→ 新的頁翻不了（額度用完）
- * →「已訂閱」（讀者剛付完款，是那個動作的回應，不能被藏起來）→ 要回答但不擋翻譯（作品確認）→ 看過就好（條漫說明、改用內建翻譯）。
+ * 由要緊到不要緊：什麼都翻不了（辨識模型壞了、沒 key、還沒同意；沒 key 排在同意前面，設定 key 時會一起同意）→ 新的頁翻不了（額度用完）
+ * →「已訂閱」（讀者剛付完款，是那個動作的回應，不能被藏起來）→ 要回答但不擋翻譯（作品確認）→ 看過就好（條漫說明）。
  */
-const NOTICE_ORDER: readonly PanelNotice[] = ['modelError', 'consent', 'signedOut', 'noKey', 'quotaExhausted', 'subscribed', 'seriesAsk', 'strip', 'hostedHint'];
+const NOTICE_ORDER: readonly PanelNotice[] = ['modelError', 'noKey', 'consent', 'quotaExhausted', 'subscribed', 'seriesAsk', 'strip'];
 
 /** 「還有 N 則提示」後面寫的名稱。 */
 const NOTICE_NAMES: Record<PanelNotice, string> = {
   modelError: '辨識模型',
   consent: '資料使用說明',
-  signedOut: '尚未登入',
   noKey: '尚未設定 API key',
   quotaExhausted: '額度用完',
   seriesAsk: '確認作品',
   subscribed: '已訂閱',
   strip: '條漫計頁',
-  hostedHint: '內建翻譯',
 };
 
 /**
@@ -188,7 +184,7 @@ export function panelNotices(present: {
   subscribed: boolean;
   strip: boolean;
 }): { shown: PanelNotice | undefined; rest: PanelNotice[]; more: { count: number; names: string } | undefined } {
-  const on = (n: PanelNotice) => (n === 'signedOut' || n === 'noKey' || n === 'hostedHint' ? present.setup === n : present[n]);
+  const on = (n: PanelNotice) => (n === 'noKey' ? present.setup === n : present[n]);
   const [shown, ...rest] = NOTICE_ORDER.filter(on);
   return { shown, rest, more: rest.length > 0 ? { count: rest.length, names: rest.map((n) => NOTICE_NAMES[n]).join('、') } : undefined };
 }
@@ -265,7 +261,7 @@ const fullDate = (ms: number) => `${new Date(ms).getFullYear()} 年 ${monthDay(m
 
 /**
  * 內建翻譯的額度在 side panel 上怎麼顯示（#92、#94 畫面定案；spec #254 的購買流程設計稿）。
- * 購買入口都叫「查看方案」、打開帳號頁（跟 Page 上的紅色標籤一致），side panel 自己不建立 checkout。
+ * 不再開始新的訂閱（#411），所以沒有購買入口：額度用完也是由最上方的停止通知帶去設定 API Key。
  */
 /** Strip（條漫，#282）改照句數計頁時 side panel 多顯示的東西。 */
 export interface StripView {
@@ -280,7 +276,7 @@ export interface StripView {
  * 文案用「條漫」不用「直式漫畫」：真的頁疊成直式時不會出現這則說明。
  */
 export function stripView(access: TranslationAccess, strip: { lines: number; pages: number } | undefined): StripView | undefined {
-  if (!strip || access.mode !== 'hosted' || !access.signedIn) return undefined;
+  if (!strip || !usesHosted(access)) return undefined;
   return {
     notice: `偵測到條漫（一長條切成多張圖）。這類作品改為每翻譯 ${STRIP_LINES_PER_PAGE} 句計 1 頁，留白不計。`,
     line: strip.lines > 0 ? `本話已計 ${pageCount(strip.pages)} 頁（${pageCount(strip.lines)} 句）` : undefined,
@@ -288,15 +284,14 @@ export function stripView(access: TranslationAccess, strip: { lines: number; pag
 }
 
 export interface QuotaView {
-  /** 底部狀態列（系列與翻譯狀態之間）多的那一行；plansLink＝右邊的「查看方案」小字連結。undefined＝不顯示。 */
-  line: { text: string; warn: boolean; plansLink: boolean } | undefined;
+  /** 底部狀態列（系列與翻譯狀態之間）多的那一行。undefined＝不顯示。 */
+  line: { text: string; warn: boolean } | undefined;
   /**
-   * 額度用完：逐字稿上方的 warn Callout（粗體標題、說明，「使用自備金鑰」一定有）。offers＝年繳、季繳兩行價格與「查看方案」，
-   * undefined＝沒有（本月額度用完，等重置）。exhausted 是 undefined＝還能翻。
+   * 額度用完：逐字稿上方的 warn Callout（粗體標題、說明）；undefined＝還能翻。
    */
-  exhausted: { title: string; body: string; offers: readonly BillingPeriodOffer[] | undefined } | undefined;
-  /** 底部狀態列右邊的按鈕：translate＝「翻譯此頁」（還要有沒翻譯的頁、送得出翻譯才出現），plans＝primary「查看方案」，none＝不放（本月額度用完，等重置）。 */
-  footerButton: 'translate' | 'plans' | 'none';
+  exhausted: { title: string; body: string } | undefined;
+  /** 底部狀態列右邊的按鈕：translate＝「翻譯此頁」（還要有沒翻譯的頁、送得出翻譯才出現），none＝不放（額度用完）。 */
+  footerButton: 'translate' | 'none';
 }
 
 /**
@@ -304,19 +299,19 @@ export interface QuotaView {
  * 數字一律是 Worker 給的，這裡不自己扣。訂閱者不顯示免費額度；扣款失敗、排定取消照常可以翻，side panel 不提示。
  */
 export function quotaView(access: TranslationAccess, quota: Quota | undefined): QuotaView {
-  if (access.mode !== 'hosted' || !access.signedIn || !quota) return { line: undefined, exhausted: undefined, footerButton: 'translate' };
+  if (!usesHosted(access) || !quota) return { line: undefined, exhausted: undefined, footerButton: 'translate' };
   if (quota.plan === 'subscribed') {
     const reset = monthDay(quota.resetsAt);
     if (quota.remaining === 0) {
       const title = `本月額度已用完，${reset}重置`;
       return {
-        line: { text: title, warn: true, plansLink: false },
-        exhausted: { title, body: '已翻過的頁面照常顯示譯文；新的頁面先顯示原文與讀音，重置後就能繼續翻。', offers: undefined },
+        line: { text: title, warn: true },
+        exhausted: { title, body: '已翻過的頁面照常顯示譯文；新的頁面先顯示原文與讀音，重置後就能繼續翻。' },
         footerButton: 'none',
       };
     }
     return {
-      line: { text: `本月剩 ${pageCount(quota.remaining)} 頁・${reset}重置`, warn: lowQuota(quota), plansLink: false },
+      line: { text: `本月剩 ${pageCount(quota.remaining)} 頁・${reset}重置`, warn: lowQuota(quota) },
       exhausted: undefined,
       footerButton: 'translate',
     };
@@ -324,16 +319,15 @@ export function quotaView(access: TranslationAccess, quota: Quota | undefined): 
   // 沒有訂閱、免費額度是 0（包含訂閱結束後也用完的讀者）就是用完
   if (quota.remaining === 0)
     return {
-      line: { text: '免費額度已用完', warn: true, plansLink: false },
+      line: { text: '免費額度已用完', warn: true },
       exhausted: {
         title: '免費額度已用完',
-        body: `已翻過的頁面照常顯示譯文；新的頁面先顯示原文與讀音。訂閱後每月可翻 ${pageCount(MONTHLY_PAGES)} 頁。`,
-        offers: SUBSCRIPTION_OFFERS,
+        body: '已翻過的頁面照常顯示譯文；新的頁面先顯示原文與讀音。設定自己的 API Key 就能繼續翻。',
       },
-      footerButton: 'plans',
+      footerButton: 'none',
     };
   return {
-    line: { text: `免費額度剩 ${quota.remaining} 頁`, warn: lowQuota(quota), plansLink: true },
+    line: { text: `免費額度剩 ${quota.remaining} 頁`, warn: lowQuota(quota) },
     exhausted: undefined,
     footerButton: 'translate',
   };
@@ -351,7 +345,7 @@ export function chargeNote(
   pages: number,
 ): { text: string; enough: boolean } | undefined {
   if (access.mode === 'ownKey') return { text: '會再呼叫一次 API，費用另計', enough: true };
-  if (!access.signedIn) return undefined;
+  if (!usesHosted(access)) return undefined;
   if (stripBilling) return { text: '條漫依句數重新計頁', enough: true };
   if (!quota) return { text: `會再扣 ${pageCount(pages)} 頁`, enough: true };
   if (quota.remaining < pages) return { text: `額度剩 ${pageCount(quota.remaining)} 頁，不夠重新翻譯這 ${pageCount(pages)} 頁`, enough: false };
@@ -366,13 +360,12 @@ export function chargeNote(
 export type QuotaLineView = NonNullable<QuotaView['line']>;
 
 /**
- * 底部固定列（按鈕放置方案）：有事才出現，最多一顆按鈕（額度那行的「查看方案」小字連結不算）。
- * quota 只在快用完、用完（warn）時上來，plans＝同一行右邊的 primary「查看方案」；row＝「N 頁還沒翻譯」＋「翻譯此頁」。
+ * 底部固定列（按鈕放置方案）：有事才出現，最多一顆按鈕。
+ * quota 只在快用完、用完（warn）時上來；row＝「N 頁還沒翻譯」＋「翻譯此頁」。
  * 辨識中、翻譯中不在這裡：各頁的頁首已經說了（PageEntry 的 progress），這裡再說一次看起來像多了一頁。
  */
 export interface FooterView {
   quota: QuotaLineView | undefined;
-  plans: boolean;
   /** 辨識模型的下載進度（bytes），loading＝下載好了、正在載入（U14：進度不是提示，不佔逐字稿上方）。 */
   model: { loaded: number; total: number } | 'loading' | undefined;
   row: { kind: 'translate'; untranslated: number } | undefined;
@@ -414,14 +407,13 @@ export function panelLayout({
   const row: FooterView['row'] =
     status?.kind !== 'translating' && action === 'translate' ? { kind: 'translate', untranslated: pages.filter(isUntranslated).length } : undefined;
   const footerQuota = q.line?.warn ? q.line : undefined;
-  const plans = q.footerButton === 'plans';
   const model: FooterView['model'] =
     modelStatus.state === 'downloading'
       ? { loaded: modelStatus.loaded, total: modelStatus.total }
       : modelStatus.state === 'loading'
         ? 'loading'
         : undefined;
-  const footer = footerQuota || plans || model || row ? { quota: footerQuota, plans, model, row } : undefined;
+  const footer = footerQuota || model || row ? { quota: footerQuota, model, row } : undefined;
 
   const charge = action === 'retranslate' ? chargeNote(access, quota, strip !== undefined, pages.length) : undefined;
   const end: EndView = {
@@ -608,8 +600,6 @@ export interface AccountPageView {
    * （還開著就切過去，關掉了就重新建一個）。
    */
   payment: { title: string; chosen: BillingPeriodOffer | undefined; body: string; button: string; billingPeriod: BillingPeriod } | undefined;
-  /** 「訂閱」那一段（只有免費方案；付款分頁開著時收起，免得付兩次）：設計稿 A 版的兩張並排卡片。 */
-  subscribe: { headline: string; offers: readonly BillingPeriodOffer[]; note: string } | undefined;
   /** 自備金鑰模式但帳號還登入著：說明不會用到這個帳號的頁數。 */
   ownKeyNote: boolean;
   /** 沒登入：「登入」上面的說明。 */
@@ -623,8 +613,8 @@ const UNTRANSLATED_PAGES_KEEP_ORIGINAL = '已翻過的頁面照常顯示譯文�
 /** 帳號頁沒登入時「登入」上面的說明：正在用自備金鑰的話說不需要登入。 */
 export const signedOutText = (mode: TranslationMode): string =>
   mode === 'ownKey'
-    ? `目前用自備金鑰翻譯，不需要登入。想改用內建翻譯的話可以登入，新帳號有 ${FREE_PAGES} 頁免費額度。`
-    : `尚未登入。登入後就能用內建翻譯，新帳號有 ${FREE_PAGES} 頁免費額度。`;
+    ? '目前用自備金鑰翻譯，不需要登入。以前建立過帳號的話，可以登入管理訂閱、申請退款或刪除帳號。'
+    : '尚未登入。以前建立過帳號的話，可以登入管理訂閱、申請退款或刪除帳號。';
 
 /** 付款中（付款分頁開著）或付款頁已經關閉（SW 還在查有沒有付款）。 */
 function paymentView({ billingPeriod, checkoutClosed }: NonNullable<AccountPageInput['payment']>): NonNullable<AccountPageView['payment']> {
@@ -633,7 +623,7 @@ function paymentView({ billingPeriod, checkoutClosed }: NonNullable<AccountPageI
     ? {
         title: '付款頁已經關閉',
         chosen: undefined,
-        body: '還沒付款的話，可以重新打開付款頁，或在下面改選另一種扣款週期。如果你已經付款，確認後這裡會自動更新。',
+        body: '還沒付款的話，可以重新打開付款頁。如果你已經付款，確認後這裡會自動更新。',
         button: `重新打開付款頁（${offer.name}）`,
         billingPeriod,
       }
@@ -646,14 +636,8 @@ function paymentView({ billingPeriod, checkoutClosed }: NonNullable<AccountPageI
       };
 }
 
-const SUBSCRIBE_SECTION: NonNullable<AccountPageView['subscribe']> = {
-  headline: subscriptionHeadline(),
-  offers: SUBSCRIPTION_OFFERS,
-  note: '從訂閱那天起每月同一天重置，隨時可以取消。付款頁會在新分頁打開（由 Paddle 處理付款）。',
-};
-
 export function accountPageView({ mode, signedIn, quota, payment, justPaid, justSignedIn, hasOrigin, refund, now }: AccountPageInput): AccountPageView {
-  const empty = { notice: undefined, plan: undefined, payment: undefined, subscribe: undefined, ownKeyNote: false, signedOut: undefined };
+  const empty = { notice: undefined, plan: undefined, payment: undefined, ownKeyNote: false, signedOut: undefined };
   if (!signedIn) return { ...empty, signedOut: signedOutText(mode) };
   if (!quota) return { ...empty, payment: payment && paymentView(payment), ownKeyNote: mode === 'ownKey' };
   const usedUp = quota.remaining === 0;
@@ -682,7 +666,7 @@ export function accountPageView({ mode, signedIn, quota, payment, justPaid, just
       plan: {
         name: '免費',
         badge: undefined,
-        note: `新帳號一次 ${FREE_PAGES} 頁，不會過期`,
+        note: undefined,
         manage: false,
         rows: [],
         quotaLabel: '免費額度',
@@ -691,7 +675,6 @@ export function accountPageView({ mode, signedIn, quota, payment, justPaid, just
         refund: undefined,
       },
       payment: payment && paymentView(payment),
-      subscribe: payment && !payment.checkoutClosed ? undefined : SUBSCRIBE_SECTION,
       ownKeyNote: !usesAccount,
     };
   }

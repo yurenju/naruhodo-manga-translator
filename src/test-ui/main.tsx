@@ -82,8 +82,6 @@ globalThis.__testUi = {
         onRetranslate={noop}
         onLineHover={noop}
         onAcceptConsent={noop}
-        onUseOwnKey={noop}
-        onSignIn={noop}
       />,
       mount,
     );

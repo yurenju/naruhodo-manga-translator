@@ -3,8 +3,8 @@
  * 所以 Worker 收到 adjustment.updated 時自己立即取消。從 HTTP 觀察：webhook 的回應與送給（假的）Paddle API 的請求。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { signIn } from './test/http.ts';
-import { adjustmentEvent, checkoutAccountId, fakePaddle, subscriptionEvent, webhook } from './test/paddle.ts';
+import { accountIdOf, signIn } from './test/http.ts';
+import { adjustmentEvent, fakePaddle, subscriptionEvent, webhook } from './test/paddle.ts';
 
 const canceled = () => Response.json({ data: { id: 'sub_test', status: 'canceled' } });
 
@@ -14,7 +14,7 @@ afterEach(() => {
 
 /** 有一筆 active 訂閱的 Account，回傳它的 Paddle subscription id。 */
 async function subscribed(status = 'active'): Promise<string> {
-  const accountId = await checkoutAccountId(await signIn());
+  const accountId = await accountIdOf(await signIn());
   await webhook(subscriptionEvent({ accountId, status }));
   return `sub_test_${accountId}`;
 }

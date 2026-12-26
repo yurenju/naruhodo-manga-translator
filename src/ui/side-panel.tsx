@@ -5,7 +5,8 @@
  */
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import { FREE_PAGES, pageCount, type BillingPeriod, type Quota } from '../shared/hosted-api.ts';
+import { hostedStopText } from '../shared/hosted-stop.ts';
+import { pageCount, type BillingPeriod, type Quota } from '../shared/hosted-api.ts';
 import type { LineRef, ModelStatus, PageView, StripStatus } from '../shared/messages.ts';
 import { megabytes } from '../shared/model-download.ts';
 import type { PageMode } from '../shared/page-mode.ts';
@@ -19,9 +20,8 @@ import type { TranslationMode } from '../shared/translation-mode.ts';
 import { Button, Callout, PageHeader, SegmentedControl, type SegmentOption } from './components.tsx';
 import type { ConsentState } from '../shared/data-consent.ts';
 import { ConsentDisclosure } from './data-flow.tsx';
-import { PRIVACY_URL } from './links.ts';
+import { ANNOUNCEMENT_URL, PRIVACY_URL } from './links.ts';
 import { recopyReport, reportLine, reportToastText, type ReportActions, type ReportToast } from './report-toast.ts';
-import { SubscriptionPrice } from './subscribe-button.tsx';
 import { Transcript, TranscriptHeading } from './transcript.tsx';
 import {
   canTranslate,
@@ -47,7 +47,6 @@ import {
   type QuotaView,
   type SeriesAsk,
   type ConsentCard,
-  type SetupNotice,
   type TranslationAccess,
 } from './view.ts';
 
@@ -265,106 +264,63 @@ function DataConsentCard({ mode, card, onAccept }: { mode: TranslationMode; card
   );
 }
 
-/**
- * 逐字稿上方的設定提示（view.ts 的 setupNotices 決定顯示哪一個）。「尚未登入」的版面與文案照 #91 畫面定案、
- * 內建翻譯提示照 #93：「登入」「改用內建翻譯」打開 onboarding 的第 2 步，「使用自備金鑰」打開設定頁。
- */
-function SetupNoticeCallout({
-  notice,
-  onSignIn,
-  onUseOwnKey,
-  onDismissHostedHint,
-}: {
-  notice: SetupNotice;
-  onSignIn: () => void;
-  onUseOwnKey: () => void;
-  onDismissHostedHint: () => void;
-}) {
-  if (notice === 'noKey')
-    return <Callout tone="warn">尚未設定 API key：只顯示原文與讀音（kuromoji 推測），未翻譯。請按右上角的 ⚙ 打開設定，輸入 key。</Callout>;
-  if (notice === 'hostedHint')
-    return (
-      <Callout class="naru-callout--stack" role="group" aria-label="內建翻譯提示">
-        <p>現在也可以改用內建翻譯：用 email 登入就能翻，不用自備 API key。新帳號有 {FREE_PAGES} 頁免費額度。</p>
-        <div class="naru-row">
-          {/* 按任何一個都算關掉，不再出現 */}
-          <Button
-            onClick={() => {
-              onDismissHostedHint();
-              onSignIn();
-            }}
-          >
-            改用內建翻譯
-          </Button>
-          <Button variant="ghost" onClick={onDismissHostedHint}>
-            不用了
-          </Button>
-        </div>
-      </Callout>
-    );
-  if (notice !== 'signedOut') return null;
+/** 自備金鑰、還沒有 key（view.ts 的 setupNotices）：「設定 API Key」打開 onboarding 的那一步。 */
+function NoKeyCallout({ onSetUpKey }: { onSetUpKey: () => void }) {
   return (
-    <Callout tone="warn" class="naru-callout--stack" role="group" aria-label="尚未登入">
+    <Callout tone="warn" class="naru-callout--stack" role="group" aria-label="尚未設定 API key">
       <p>
-        <strong>尚未登入</strong>：只顯示原文與讀音。
+        <strong>尚未設定 API key</strong>：只顯示原文與讀音（kuromoji 推測），未翻譯。
       </p>
       <div class="naru-row">
-        <Button variant="primary" onClick={onSignIn}>
-          登入
-        </Button>
-        <Button variant="link" onClick={onUseOwnKey}>
-          使用自備金鑰
+        <Button variant="primary" onClick={onSetUpKey}>
+          設定 API Key
         </Button>
       </div>
     </Callout>
   );
 }
 
-/** 「查看方案」：打開帳號頁（跟 Page 上的紅色標籤一樣）。沒給 onViewPlans（網站上的展示）時停用。 */
-function ViewPlansButton({ variant, onViewPlans }: { variant: 'primary' | 'link'; onViewPlans: (() => void) | undefined }) {
+/**
+ * 內建翻譯的停止通知（#412）：用內建翻譯的讀者（不管登入了沒）在側邊欄最上方一直看得到，設定好自己的 key 之前不能關掉。
+ * 不佔下面的提示位置（NoticeSlot），辨識模型壞了、要補同意這些照常看得到。
+ */
+function HostedStopCallout({ stopped, onSetUpKey }: { stopped: boolean; onSetUpKey: () => void }) {
+  const { title, body } = hostedStopText(stopped);
   return (
-    <Button variant={variant} disabled={!onViewPlans} onClick={onViewPlans}>
-      查看方案
-    </Button>
+    <Callout tone={stopped ? 'danger' : 'warn'} class="naru-callout--stack" role="group" aria-label={stopped ? '內建翻譯已停止' : '內建翻譯即將停止'}>
+      <p>
+        <strong>{title}</strong>
+      </p>
+      <p>{body}</p>
+      <div class="naru-row">
+        <Button variant="primary" onClick={onSetUpKey}>
+          設定 API Key
+        </Button>
+        <a href={ANNOUNCEMENT_URL} target="_blank" rel="noreferrer">
+          查看說明
+        </a>
+      </div>
+    </Callout>
   );
 }
 
-/**
- * 額度用完（#92、#94 畫面定案）：逐字稿上方的 warn Callout。已翻過的頁照常顯示快取的譯文，新的頁只有原文與讀音。
- * 免費額度用完有年繳、季繳兩行價格與「查看方案」；本月額度用完只有「使用自備金鑰」（等重置）。
- */
-function QuotaExhaustedCallout({
-  exhausted,
-  onViewPlans,
-  onUseOwnKey,
-}: {
-  exhausted: NonNullable<QuotaView['exhausted']>;
-  onViewPlans: (() => void) | undefined;
-  onUseOwnKey: () => void;
-}) {
+/** 額度用完（#92）：已翻過的頁照常顯示快取的譯文，新的頁只有原文與讀音。沒有按鈕：上面的停止通知就是「設定 API Key」。 */
+function QuotaExhaustedCallout({ exhausted }: { exhausted: NonNullable<QuotaView['exhausted']> }) {
   return (
     <Callout tone="warn" class="naru-callout--stack" role="group" aria-label="額度已用完">
       <p>
         <strong>{exhausted.title}</strong>
       </p>
       <p>{exhausted.body}</p>
-      {exhausted.offers && <SubscriptionPrice offers={exhausted.offers} />}
-      <div class="naru-row">
-        {exhausted.offers && <ViewPlansButton variant="primary" onViewPlans={onViewPlans} />}
-        <Button variant="link" onClick={onUseOwnKey}>
-          使用自備金鑰
-        </Button>
-      </div>
     </Callout>
   );
 }
 
 /** 剩餘頁數那一行：平常在逐字稿最下面，快用完、用完時在固定列並用警告色（按鈕放置方案）。 */
-function QuotaLine({ line, onViewPlans }: { line: QuotaLineView; onViewPlans: (() => void) | undefined }) {
+function QuotaLine({ line }: { line: QuotaLineView }) {
   return (
     <div role="status" aria-label="剩餘額度" class={`status-row quota-row${line.warn ? ' quota-row--warn' : ''}`}>
       <span>{line.text}</span>
-      {line.plansLink && <ViewPlansButton variant="link" onViewPlans={onViewPlans} />}
     </div>
   );
 }
@@ -374,16 +330,14 @@ function QuotaLine({ line, onViewPlans }: { line: QuotaLineView; onViewPlans: ((
  * 辨識中、翻譯中不在這裡：各頁的頁首已經說了。
  * 放在 main 外面才是 contentinfo landmark。
  */
-function PanelFooter({ footer, onTranslate, onViewPlans }: { footer: FooterView; onTranslate: () => void; onViewPlans: (() => void) | undefined }) {
-  const { quota, plans, model, row } = footer;
+function PanelFooter({ footer, onTranslate }: { footer: FooterView; onTranslate: () => void }) {
+  const { quota, model, row } = footer;
   return (
     <footer aria-label="狀態列">
       {model && <ModelProgress model={model} />}
       {quota && (
-        // 免費額度用完：primary「查看方案」跟那行同一行，但放在 status 外面，狀態只念剩餘頁數
         <div class="status-row">
-          <QuotaLine line={quota} onViewPlans={onViewPlans} />
-          {plans && <ViewPlansButton variant="primary" onViewPlans={onViewPlans} />}
+          <QuotaLine line={quota} />
         </div>
       )}
       {row && (
@@ -407,11 +361,9 @@ function PanelFooter({ footer, onTranslate, onViewPlans }: { footer: FooterView;
 function ScreenEnd({
   end,
   onRetranslate,
-  onViewPlans,
 }: {
   end: EndView;
   onRetranslate: () => void;
-  onViewPlans: (() => void) | undefined;
 }) {
   const { retranslate } = end;
   const noteId = useId();
@@ -426,7 +378,7 @@ function ScreenEnd({
               {end.summary}
             </p>
           )}
-          {end.quota && <QuotaLine line={end.quota} onViewPlans={onViewPlans} />}
+          {end.quota && <QuotaLine line={end.quota} />}
           {end.strip && (
             <div role="status" aria-label="條漫計費" class="status-row quota-row">
               <span>{end.strip}</span>
@@ -670,24 +622,16 @@ export interface SidePanelProps {
   readAloud?: SidePanelReadAloud;
   /** 說明卡的「同意並啟用翻譯」：記下目前翻譯模式的同意。 */
   onAcceptConsent: () => void;
-  /** 「尚未登入」與額度用完的「使用自備金鑰」：切到自備金鑰（設定頁同時打開）。 */
-  onUseOwnKey: () => void;
-  /** 「登入」「改用內建翻譯」：外掛打開 onboarding 的第 2 步（同意並登入）。 */
-  onSignIn: () => void;
   /** onboarding 做完了沒（#93）；false＝只顯示「完成設定」。沒給＝完成（網站上）。 */
   setupComplete?: boolean;
   /** 「完成設定」：打開 onboarding，回到停下來的那一步。 */
   onFinishSetup?: () => void;
-  /** 從舊版更新、仍用自備金鑰：顯示一次「現在也可以改用內建翻譯」。 */
-  hostedHint?: boolean;
-  /** 內建翻譯提示的任何一個按鈕：記下已經關掉。 */
-  onDismissHostedHint?: () => void;
+  /** 「設定 API Key」：打開 onboarding 的那一步（ui/key-setup.tsx）；網站上的展示沒有。 */
+  onSetUpKey?: () => void;
   /** 內建翻譯的剩餘額度（Worker 的 GET /v1/account）；undefined＝還在讀、沒登入或自備金鑰。 */
   quota?: Quota;
   /** 這個分頁正在讀 Strip（條漫，#282）時，它到目前計了幾句、幾頁；不是 Strip 時 undefined。 */
   strip?: StripStatus;
-  /** 「查看方案」：打開帳號與訂閱頁（spec #254）；沒給時（網站上的展示）按鈕停用。 */
-  onViewPlans?: () => void;
   /** 帳號頁發起的付款確認了（#176）：顯示一次「已訂閱」，帶付款的扣款週期。 */
   subscribedNotice?: BillingPeriod;
   onDismissSubscribedNotice?: () => void;
@@ -808,7 +752,8 @@ export function SidePanel(props: SidePanelProps) {
   const view = sidePanelView(pages, access.mode);
 
   const close = () => setPage(undefined);
-  const screen = sidePanelScreen({ setupComplete: props.setupComplete ?? true, page: !running && onSeriesPage ? undefined : page });
+  // 內建翻譯的讀者停在舊的 onboarding 也直接進主畫面：停止通知裡就有「設定 API Key」（#412）
+  const screen = sidePanelScreen({ setupComplete: access.mode === 'hosted' || (props.setupComplete ?? true), page: !running && onSeriesPage ? undefined : page });
   if (screen === 'finishSetup') return <FinishSetup logoSrc={props.logoSrc} onFinishSetup={props.onFinishSetup} />;
   if (screen !== 'transcript') {
     const back = () => setPage(parentPage(screen));
@@ -840,18 +785,15 @@ export function SidePanel(props: SidePanelProps) {
   );
   const done = pages.filter((p) => p.transcript.state === 'done');
   const untranslated = hasUntranslated(pages);
-  const setup = setupNotices({ access, consent, untranslated, hostedHint: props.hostedHint });
-  const useOwnKey = () => {
-    props.onUseOwnKey();
-    setPage('settings');
-  };
+  const setup = setupNotices({ access, consent, untranslated: untranslated || !running });
+  const setUpKey = () => props.onSetUpKey?.();
   const quota = quotaView(access, props.quota);
   const strip = stripView(access, props.strip);
   // 沒啟動的畫面只有說明卡與「已訂閱」（付款確認後讀者被帶回來時，side panel 不一定已經啟動）
   const notices = panelNotices({
     modelError: running && modelStatus.state === 'error',
     consent: setup.consentCard !== undefined,
-    setup: running ? setup.notice : undefined,
+    setup: setup.notice,
     quotaExhausted: running && quota.exhausted !== undefined,
     seriesAsk: series?.ask !== undefined,
     subscribed: props.subscribedNotice !== undefined,
@@ -863,14 +805,10 @@ export function SidePanel(props: SidePanelProps) {
         return modelStatus.state === 'error' && <ModelErrorCallout message={modelStatus.message} onRetry={onScan} />;
       case 'consent':
         return setup.consentCard && <DataConsentCard mode={access.mode} card={setup.consentCard} onAccept={props.onAcceptConsent} />;
-      case 'signedOut':
       case 'noKey':
-      case 'hostedHint':
-        return (
-          <SetupNoticeCallout notice={notice} onSignIn={props.onSignIn} onUseOwnKey={useOwnKey} onDismissHostedHint={() => props.onDismissHostedHint?.()} />
-        );
+        return <NoKeyCallout onSetUpKey={setUpKey} />;
       case 'quotaExhausted':
-        return quota.exhausted && <QuotaExhaustedCallout exhausted={quota.exhausted} onViewPlans={props.onViewPlans} onUseOwnKey={useOwnKey} />;
+        return quota.exhausted && <QuotaExhaustedCallout exhausted={quota.exhausted} />;
       case 'seriesAsk':
         return (
           series?.ask && (
@@ -901,7 +839,12 @@ export function SidePanel(props: SidePanelProps) {
   };
   // 翻頁（畫面上的 Page 全換掉，規則在 view.ts 的 pageTurn）就重設：「還有 N 則提示」回到收起
   turn.current = pageTurn(turn.current, pages.map((p) => p.pageHash));
-  const noticeSlot = <NoticeSlot key={turn.current.turn} notices={notices} render={renderNotice} />;
+  const noticeSlot = (
+    <>
+      {access.mode === 'hosted' && <HostedStopCallout stopped={access.stopped === true} onSetUpKey={setUpKey} />}
+      <NoticeSlot key={turn.current.turn} notices={notices} render={renderNotice} />
+    </>
+  );
   if (!running)
     return (
       <div class="naru-side-panel">
@@ -980,7 +923,6 @@ export function SidePanel(props: SidePanelProps) {
           <ScreenEnd
             end={layout.end}
             onRetranslate={props.onRetranslate}
-            onViewPlans={props.onViewPlans}
           />
         )}
       </main>
@@ -988,7 +930,7 @@ export function SidePanel(props: SidePanelProps) {
       {(toast || layout.footer) && (
         <div class="panel-dock">
           {toast && <ReportToastView toast={toast} onRecopy={() => toast.state !== 'failed' && recopy(toast)} onClose={closeToast} />}
-          {layout.footer && <PanelFooter footer={layout.footer} onTranslate={translate} onViewPlans={props.onViewPlans} />}
+          {layout.footer && <PanelFooter footer={layout.footer} onTranslate={translate} />}
         </div>
       )}
     </div>

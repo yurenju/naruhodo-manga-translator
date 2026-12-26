@@ -16,8 +16,8 @@ import type { Page } from '@playwright/test';
 import type { TranslationMode } from '../../src/shared/translation-mode.ts';
 import { localWorkerGateway } from '../../src/testing/gateway-forwarder.ts';
 import { anthropicEndpoint, gatewayProblem, KEY_HELD_BY_GATEWAY } from '../../src/testing/test-api-key.ts';
-import { activateOnMockSite, expect, modelProgress, openSettings, selectTranslationMode, statusLines, test } from '../fixtures.ts';
-import { signInFromPanel } from '../sign-in.ts';
+import { activateOnMockSite, expect, modelProgress, openSettings, statusLines, test } from '../fixtures.ts';
+import { signInOnPanel } from '../sign-in.ts';
 import { startWorker } from '../worker.ts';
 
 const missing = gatewayProblem(process.env);
@@ -65,12 +65,8 @@ test.describe('e2e build', () => {
         extensionId,
         mockSite,
         async beforeActivate(panel) {
-          await openSettings(panel);
-          const settings = panel.getByRole('region', { name: '設定' });
-          await selectTranslationMode(panel, '內建翻譯');
           // 在 onboarding 登入時就取得資料使用同意，不另外按說明卡
-          await signInFromPanel(context, () => settings.getByRole('button', { name: '登入' }).click(), `smoke-${Date.now()}@example.com`);
-          await panel.getByRole('button', { name: '返回' }).click();
+          await signInOnPanel(panel, context, `smoke-${Date.now()}@example.com`);
         },
       });
 

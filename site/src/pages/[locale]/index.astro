@@ -1,11 +1,10 @@
 ---
-/** 首頁就是價格頁（#89 A 版）：大標題 → 展示 → 怎麼用 → 方案 → 常見問題。 */
-import Copy from '../../components/Copy.astro';
+/** 首頁（#89 A 版）：大標題 → 展示 → 怎麼用 → 邊看邊學 → 需要的 API Key → 常見問題。 */
 import StepBody from '../../components/StepBody.astro';
 import Base from '../../layouts/Base.astro';
 import '../../styles/demo.css';
 import { copy } from '../../copy.ts';
-import { DISCUSSIONS_URL, INSTALL_URL, legalHref } from '../../links.ts';
+import { DISCUSSIONS_URL, INSTALL_URL, announcementHref, legalHref } from '../../links.ts';
 import { type Locale, LOCALES, byLocale } from '../../locale.ts';
 
 export function getStaticPaths() {
@@ -23,7 +22,7 @@ const t = copy[locale];
         <p class="lead">{t.hero.lead}</p>
         <div class="cta">
           <a class="btn btn-primary" href={INSTALL_URL}>{t.hero.install}</a>
-          <a class="btn btn-ghost" href="#pricing">{t.hero.pricing}</a>
+          <a class="btn btn-ghost" href="#api-key">{t.hero.apiKey}</a>
         </div>
       </div>
       <!-- 互動展示（#109）：假 Chrome 視窗＋外掛真正的 side panel 與覆蓋層，由 demo/mount.tsx render -->
@@ -62,44 +61,19 @@ const t = copy[locale];
     </div>
   </section>
 
-  <section class="section" id="pricing">
+  <section class="section" id="api-key">
     <div class="wrap">
-      <h2>{t.pricing.title}</h2>
-      <p class="pricing-lead">{t.pricing.lead}</p>
-      <div class="plans">
-        <div class="card plan">
-          <div class="plan-head"><h3>{t.pricing.free.title}</h3><span class="plan-tag plan-tag--soft">{t.pricing.free.tag}</span></div>
-          {/* 跟訂閱卡的實際扣款那一行同高，三張卡的價格大字對齊 */}
-          <p class="charge" aria-hidden="true"></p>
-          <p class="price"><strong>{t.pricing.free.price}</strong></p>
-          <ul>
-            <li>{t.pricing.free.grant.lead} <strong>{t.pricing.free.grant.pages}</strong>{t.pricing.free.grant.note}</li>
-            {t.pricing.free.items.map((item) => <li><Copy text={item} /></li>)}
-          </ul>
-        </div>
-        {t.pricing.plans.map((plan) => (
-          <div class:list={['card plan', { featured: plan.featured }]}>
-            <div class="plan-head"><h3>{plan.title}</h3>{plan.tag && <span class="plan-tag">{plan.tag}</span>}</div>
-            <p class="charge">{plan.charge}{plan.saving && <span class="saving">{plan.saving}</span>}</p>
-            <p class="price"><small>{plan.averageLabel}</small><strong>{plan.average}</strong>{plan.per}</p>
-            <ul>{plan.items.map((item) => <li><Copy text={item} /></li>)}</ul>
-          </div>
+      <h2>{t.apiKey.title}</h2>
+      <p class="api-key-lead">{t.apiKey.lead}</p>
+      <ol class="steps">
+        {t.apiKey.steps.map((step) => (
+          <li class="card">
+            <h3>{step.title}</h3>
+            <p>{step.body}</p>
+          </li>
         ))}
-      </div>
-      <p class="plans-note">{t.pricing.note}</p>
-      <!-- 卡片裡不放按鈕：訂閱要先有帳號、只能在外掛裡付款（#94），所以唯一的入口是安裝；網站打不開外掛，已安裝的人看旁邊那一行 -->
-      <div class="card start">
-        <ol class="start-steps">
-          {t.pricing.start.steps.map((step, i) => (
-            <li><span class="start-num" aria-hidden="true">{i + 1}</span><span><b>{step.title}</b>{step.body}</span></li>
-          ))}
-        </ol>
-        <div class="start-cta">
-          <a class="btn btn-primary" href={INSTALL_URL}>{t.pricing.start.cta}</a>
-          <p>{t.pricing.start.installed}</p>
-        </div>
-      </div>
-      <p class="own-key">{t.pricing.ownKey}</p>
+      </ol>
+      <p class="api-key-note">{t.apiKey.note}</p>
     </div>
   </section>
 
@@ -112,6 +86,8 @@ const t = copy[locale];
           <p>{item.a.split('{link}').map((part, j) => (
             <>{j > 0 && item.link && (item.link === 'discussions'
               ? <a href={DISCUSSIONS_URL}>{t.faq.discussions}</a>
+              : item.link === 'announcement'
+              ? <a href={announcementHref(locale)}>{t.faq.announcement}</a>
               : <a href={legalHref(item.link, locale)}>{t.legal[item.link]}</a>)}{part}</>
           ))}</p>
         </details>

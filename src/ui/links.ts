@@ -16,5 +16,13 @@ export const PROBLEM_REPORT_URL = `${DISCUSSIONS_URL}/new?category=${encodeURICo
 /** 帳號、付款、個資這類不該公開貼出來的問題寄這裡（TERMS.md 第 14 節）。官網也用這個。 */
 export const CONTACT_EMAIL = 'dev@sadcoder.com';
 
-/** 網站上的試翻頁（#169）：onboarding 第 4 步用新分頁打開。外掛介面只有中文，所以固定中文版。 */
+/** 網站上的試翻頁（#169）：onboarding 第 3 步用新分頁打開。外掛介面只有中文，所以固定中文版。 */
 export const PRACTICE_URL = 'https://naruhodo.page/zh-tw/try/';
+
+/** 停止免費試用與訂閱的公告（site/src/pages/[locale]/announcement.astro）。 */
+export const ANNOUNCEMENT_URL = 'https://naruhodo.page/zh-tw/announcement/';
+
+/** Claude Console：登入、買額度、建立 API key（ui/key-setup.tsx 的三步）。 */
+export const CONSOLE_URL = 'https://platform.claude.com/';
+export const CONSOLE_BILLING_URL = 'https://platform.claude.com/spending/billing';
+export const CONSOLE_API_KEYS_URL = 'https://platform.claude.com/keys/api-keys';

@@ -1,6 +1,6 @@
 ---
 /**
- * 每一頁的外框：頁首（討論區、語言切換）與頁尾（三份法律文件連結、聯絡 email 與公司名稱，Paddle 網域審核的要求）。
+ * 每一頁的外框：頁首（討論區、語言切換）與頁尾（三份法律文件、公告、原始碼與討論區的連結，聯絡 email 與公司名稱）。
  * `locale` 是 'auto' 的是法律文件：只有一個網址，頁首頁尾的語言由那一頁的 script 在瀏覽器決定（設定 `<html data-locale>`）。
  */
 import '../../../src/shared/tokens.css';
@@ -9,7 +9,7 @@ import logo from '../../../src/icons/naruhodo-small.svg';
 import ChatIcon from '../components/ChatIcon.astro';
 import L from '../components/L.astro';
 import { copy } from '../copy.ts';
-import { CONTACT_EMAIL, DISCUSSIONS_URL, LEGAL_DOCS, INSTALL_URL, REPO_URL, legalHref } from '../links.ts';
+import { CONTACT_EMAIL, DISCUSSIONS_URL, LEGAL_DOCS, INSTALL_URL, REPO_URL, announcementHref, legalHref } from '../links.ts';
 import { type Locale, LOCALES, byLocale, languageTag } from '../locale.ts';
 
 interface Props {
@@ -17,13 +17,8 @@ interface Props {
   title: string;
   /** 語言切換到各語言時的網址 */
   alternates: Record<Locale, string>;
-  /**
-   * 頁首只留 logo，沒有導覽、語言切換與「安裝」（checkout 頁，#176）：來的人一定已經裝好外掛，
-   * 付完款看到「安裝」會以為下一步是去安裝；logo 也不連回首頁，不讓讀者在付款分頁裡逛走。
-   */
-  bare?: boolean;
 }
-const { locale, title, alternates, bare = false } = Astro.props;
+const { locale, title, alternates } = Astro.props;
 // 'auto' 先當英文輸出：script 沒跑時（例如關掉 JavaScript）頁首頁尾仍然是完整的英文
 const initial: Locale = locale === 'auto' ? 'en' : locale;
 const text = <K extends keyof (typeof copy)['en']['nav']>(key: K) => byLocale((l) => copy[l].nav[key]);
@@ -41,14 +36,10 @@ const home = locale === 'auto' ? '/' : `/${locale}/`;
   <body>
     <header class="site-header">
       <div class="wrap">
-        {/* 有導覽時，窄螢幕的品牌只留 logo（.brand-name 只給螢幕閱讀器），把位置讓給「討論區」 */}
-        {bare ? (
-          <span class="brand"><img src={logo.src} alt="" width="30" height="30" />Naruhodo</span>
-        ) : (
-          <a class="brand" href={home}><img src={logo.src} alt="" width="30" height="30" /><span class="brand-name">Naruhodo</span></a>
-        )}
-        {!bare && <nav class="nav">
-          <L locale={locale} class="hide-sm" text={text('pricing')} href={byLocale((l) => `/${l}/#pricing`)} />
+        {/* 窄螢幕的品牌只留 logo（.brand-name 只給螢幕閱讀器），把位置讓給「討論區」 */}
+        <a class="brand" href={home}><img src={logo.src} alt="" width="30" height="30" /><span class="brand-name">Naruhodo</span></a>
+        <nav class="nav">
+          <L locale={locale} class="hide-sm" text={text('apiKey')} href={byLocale((l) => `/${l}/#api-key`)} />
           <L locale={locale} class="hide-sm" text={text('faq')} href={byLocale((l) => `/${l}/#faq`)} />
           {/* 討論區放在頁首、手機上也不藏：讀者有問題或想法時，第一眼就知道去哪裡說 */}
           <L locale={locale} class="nav-discussions" text={text('discussions')} href={byLocale(() => DISCUSSIONS_URL)}><ChatIcon /></L>
@@ -58,7 +49,7 @@ const home = locale === 'auto' ? '/' : `/${locale}/`;
             ))}
           </span>
           <L locale={locale} class="btn btn-primary btn-small" text={text('install')} href={byLocale(() => INSTALL_URL)} />
-        </nav>}
+        </nav>
       </div>
     </header>
     <main>
@@ -70,6 +61,7 @@ const home = locale === 'auto' ? '/' : `/${locale}/`;
           {LEGAL_DOCS.map((doc) => (
             <L locale={locale} text={byLocale((l) => copy[l].legal[doc])} href={byLocale((l) => legalHref(doc, l))} />
           ))}
+          <L locale={locale} text={byLocale((l) => copy[l].legal.announcement)} href={byLocale(announcementHref)} />
           <L locale={locale} text={byLocale((l) => copy[l].legal.source)} href={byLocale(() => REPO_URL)} />
           <L locale={locale} text={byLocale((l) => copy[l].legal.discussions)} href={byLocale(() => DISCUSSIONS_URL)} />
           <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>

@@ -26,6 +26,7 @@ const STYLE = `${TOKENS}
 .panel.leaving { opacity: 0; }
 .panel.open { width: 250px; padding: 6px; border-radius: var(--naru-radius-md); }
 .head { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.panel.open.wide { width: 330px; }
 .panel.open .head { padding: 4px 8px 6px; }
 .panel.open .cur { display: none; }
 .bar { height: 4px; margin: 0 8px 6px; border-radius: var(--naru-radius-pill); background: var(--naru-tooltip-chip-on-line); overflow: hidden; }
@@ -184,10 +185,19 @@ export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
       row.append(el('span', 'ex', '!'), content, button(problem.label, problem.action, problem.pageHash));
       list.append(row);
     }
+    if (panel.reminder) {
+      const { title, detail, label, action, pageHash } = panel.reminder;
+      const row = el('div', 'row now');
+      const content = el('div', 'rc');
+      content.append(el('span', 'rt', title), el('span', 'rs', detail));
+      row.append(content, button(label, action, pageHash));
+      list.append(row);
+    }
     for (const row of panel.rows) list.append(rowElement(row));
     if (panel.more > 0) list.append(el('div', 'more', `還有 ${panel.more} 頁`));
     parts.push(list);
     root.replaceChildren(...parts);
+    root.classList.toggle('wide', panel.reminder !== undefined || panel.problems.length > 0);
     root.classList.remove('leaving');
     applyOpen();
   }
@@ -255,7 +265,7 @@ export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
     linger = setTimeout(() => {
       linger = undefined;
       fadeOut();
-    }, timing.settledMs);
+    }, shown?.reminder ? timing.reminderMs : timing.settledMs);
   }
 
   function show(panel: StatusPanel): void {
@@ -315,10 +325,10 @@ export function createStatusPanel({ onAction }: { onAction: OnStatusAction }) {
           return;
         case 'show':
           stopDelay();
-          if (step.linger) {
-            if (!hovered) startLinger();
-          } else if (panel!.header.kind !== 'settled') stopLinger();
+          if (!step.linger && panel!.header.kind !== 'settled') stopLinger();
           show(panel!);
+          // 畫好才計時：停多久看這一份有沒有停止通知
+          if (step.linger && !hovered) startLinger();
           return;
         case 'delay':
           if (delayed) {

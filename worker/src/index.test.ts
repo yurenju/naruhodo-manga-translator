@@ -5,11 +5,12 @@
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLAUDE_MODEL, notesRequest, translateRequest } from '../../src/shared/claude-request.ts';
-import { bearerHeader, CHECKOUT_PATH, HEALTH_PATH, NOTES_PATH, TRANSLATE_PATH } from '../../src/shared/hosted-api.ts';
+import { bearerHeader, HEALTH_PATH, NOTES_PATH, PORTAL_PATH, TRANSLATE_PATH } from '../../src/shared/hosted-api.ts';
 import type { NotesInput, TranslateInput } from '../../src/shared/translator.ts';
 import { fakeAnthropic, reply } from './test/anthropic.ts';
 import worker from './index.ts';
-import { get, post as postAs, signIn } from './test/http.ts';
+import { accountIdOf, get, post as postAs, signIn } from './test/http.ts';
+import { subscriptionEvent, webhook } from './test/paddle.ts';
 
 const input: TranslateInput = {
   seriesNotes: [],
@@ -234,15 +235,16 @@ describe('非預期的例外', () => {
   const extension = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
 
   it('route 丟出沒人接的例外：回 500 HostedError、帶 CORS 標頭，例外印進 Workers Logs', async () => {
+    await webhook(subscriptionEvent({ accountId: await accountIdOf(token) }));
     // Paddle 回 200 但 body 不是 JSON：response.json() 丟 SyntaxError，不是 PaddleError，viaPaddle 不接
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('<html>維護中</html>', { status: 200 }));
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const response = await exports.default.fetch(
-      new Request(`https://api.test${CHECKOUT_PATH}`, {
+      new Request(`https://api.test${PORTAL_PATH}`, {
         method: 'POST',
         headers: { origin: extension, 'content-type': 'application/json', ...bearerHeader(token) },
-        body: JSON.stringify({ locale: 'en', billingPeriod: 'yearly' }),
+        body: '{}',
       }),
     );
 

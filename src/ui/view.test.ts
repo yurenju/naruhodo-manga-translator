@@ -4,6 +4,7 @@ import type { ModelStatus, PageView } from '../shared/messages.ts';
 import type { RatioRect } from '../shared/page-text.ts';
 import type { TranslationMode } from '../shared/translation-mode.ts';
 import type { SeriesOption } from '../shared/series.ts';
+import { billingPeriodOffer } from './pricing.ts';
 import { accountPageView, accountPlanView, canTranslate, pageTurn, panelLayout, panelNotices, parentPage, quotaView, refundDialogView, seriesActions, setupNotices, sidePanelScreen, sidePanelView, stripView, subscribedNoticeText, translateAction, type PageTurn, type SubscribedQuota } from './view.ts';
 
 type Transcript = PageView['transcript'];
@@ -181,12 +182,15 @@ describe('底部的整體狀態列', () => {
 });
 
 describe('翻譯前的設定提示', () => {
-  it('內建翻譯、沒登入：顯示「尚未登入」，即使還沒有頁；不顯示資料使用說明卡（同意在登入時取得）', () => {
+  it('內建翻譯、沒登入或已經停止：不請讀者登入或同意，由最上方的停止通知帶去設定 API Key', () => {
     expect(setupNotices({ access: { mode: 'hosted', signedIn: false }, consent: 'none', untranslated: false })).toEqual({
       consentCard: undefined,
-      notice: 'signedOut',
+      notice: undefined,
     });
-    expect(setupNotices({ access: { mode: 'hosted', signedIn: false }, consent: 'outdated', untranslated: false }).notice).toBe('signedOut');
+    expect(setupNotices({ access: { mode: 'hosted', signedIn: true, stopped: true }, consent: 'outdated', untranslated: true })).toEqual({
+      consentCard: undefined,
+      notice: undefined,
+    });
   });
 
   it('內建翻譯、已登入而且同意了：什麼都不顯示', () => {
@@ -196,7 +200,7 @@ describe('翻譯前的設定提示', () => {
     });
   });
 
-  it('內建翻譯、還登入著但資料使用說明改版了：只補同意（「說明更新了」的卡），不是「尚未登入」', () => {
+  it('內建翻譯、還登入著但資料使用說明改版了：只補同意（「說明更新了」的卡）', () => {
     expect(setupNotices({ access: { mode: 'hosted', signedIn: true }, consent: 'outdated', untranslated: false })).toEqual({
       consentCard: 'updated',
       notice: undefined,
@@ -212,23 +216,17 @@ describe('翻譯前的設定提示', () => {
       consentCard: 'first',
       notice: undefined,
     });
+    expect(setupNotices({ access: { mode: 'ownKey', hasKey: false }, consent: 'none', untranslated: true })).toEqual({
+      consentCard: 'first',
+      notice: 'noKey',
+    });
+    expect(setupNotices({ access: { mode: 'ownKey', hasKey: true }, consent: 'none', untranslated: false }).consentCard).toBe('first');
     expect(setupNotices({ access: { mode: 'ownKey', hasKey: true }, consent: 'outdated', untranslated: false }).consentCard).toBe('updated');
     expect(setupNotices({ access: { mode: 'ownKey', hasKey: false }, consent: 'agreed', untranslated: true })).toEqual({
       consentCard: undefined,
       notice: 'noKey',
     });
     expect(setupNotices({ access: { mode: 'ownKey', hasKey: true }, consent: 'agreed', untranslated: true }).notice).toBeUndefined();
-  });
-
-  it('從舊版更新、仍用自備金鑰：還沒關掉內建翻譯提示時顯示一次；關掉後不再出現', () => {
-    const ownKey = { access: { mode: 'ownKey', hasKey: true }, consent: 'agreed', untranslated: false } as const;
-    expect(setupNotices({ ...ownKey, hostedHint: true }).notice).toBe('hostedHint');
-    expect(setupNotices({ ...ownKey, hostedHint: false }).notice).toBeUndefined();
-  });
-
-  it('內建翻譯提示只在自備金鑰時出現；「尚未設定 API key」優先', () => {
-    expect(setupNotices({ access: { mode: 'hosted', signedIn: true }, consent: 'agreed', untranslated: false, hostedHint: true }).notice).toBeUndefined();
-    expect(setupNotices({ access: { mode: 'ownKey', hasKey: false }, consent: 'agreed', untranslated: true, hostedHint: true }).notice).toBe('noKey');
   });
 
   it('同意狀態還在讀：什麼都不顯示，不會閃一下', () => {
@@ -246,6 +244,7 @@ describe('送得出翻譯嗎（底部的「翻譯此頁」）', () => {
     expect(canTranslate({ mode: 'ownKey', hasKey: true }, true)).toBe(true);
     expect(canTranslate({ mode: 'hosted', signedIn: false }, true)).toBe(false);
     expect(canTranslate({ mode: 'ownKey', hasKey: false }, true)).toBe(false);
+    expect(canTranslate({ mode: 'hosted', signedIn: true, stopped: true }, true)).toBe(false);
     expect(canTranslate({ mode: 'ownKey', hasKey: true }, false)).toBe(false);
     expect(canTranslate({ mode: 'hosted', signedIn: true }, undefined)).toBe(false);
   });
@@ -331,8 +330,8 @@ describe('作品頁與作品卡的操作（#191）', () => {
 });
 
 describe('內建翻譯的額度（底部那一行）', () => {
-  it('剩 37 頁：「免費額度剩 37 頁」，旁邊有「查看方案」連結，不用警告色', () => {
-    expect(quotaView(signedIn, free(37)).line).toEqual({ text: '免費額度剩 37 頁', warn: false, plansLink: true });
+  it('剩 37 頁：「免費額度剩 37 頁」，不用警告色', () => {
+    expect(quotaView(signedIn, free(37)).line).toEqual({ text: '免費額度剩 37 頁', warn: false });
   });
 
   it('Free Pages 剩 25 頁以下改用警告色（跟圖示的橘點同一個門檻，#237）', () => {
@@ -341,7 +340,8 @@ describe('內建翻譯的額度（底部那一行）', () => {
     expect(quotaView(signedIn, free(1)).line).toMatchObject({ warn: true });
   });
 
-  it('自備金鑰、沒登入、額度還在讀時不顯示', () => {
+  it('自備金鑰、沒登入、已經停止、額度還在讀時不顯示', () => {
+    expect(quotaView({ ...signedIn, stopped: true }, free(37))).toEqual({ line: undefined, exhausted: undefined, footerButton: 'translate' });
     expect(quotaView({ mode: 'ownKey', hasKey: true }, undefined).line).toBeUndefined();
     expect(quotaView({ mode: 'hosted', signedIn: false }, undefined).line).toBeUndefined();
     expect(quotaView(signedIn, undefined).line).toBeUndefined();
@@ -349,18 +349,14 @@ describe('內建翻譯的額度（底部那一行）', () => {
 });
 
 describe('內建翻譯的免費額度用完', () => {
-  it('底部那一行改成「免費額度已用完」（警告色、沒有連結），逐字稿上方的 Callout 列出年繳、季繳兩行價格與「查看方案」，底部按鈕換成「查看方案」', () => {
+  it('底部那一行改成「免費額度已用完」（警告色），逐字稿上方的 Callout 請讀者設定自己的 API Key，不提訂閱；底部不放按鈕', () => {
     expect(quotaView(signedIn, free(0))).toEqual({
-      line: { text: '免費額度已用完', warn: true, plansLink: false },
+      line: { text: '免費額度已用完', warn: true },
       exhausted: {
         title: '免費額度已用完',
-        body: '已翻過的頁面照常顯示譯文；新的頁面先顯示原文與讀音。訂閱後每月可翻 3,000 頁。',
-        offers: [
-          { billingPeriod: 'yearly', name: '年繳', charge: '每年扣款 US$48', average: 'US$4', saving: '省 20%', detail: '平均每月 US$4・省 20%', price: 'US$48', brief: '平均每月 US$4・省 20%', recommended: true, subscribe: '訂閱年繳' },
-          { billingPeriod: 'quarterly', name: '季繳', charge: '每 3 個月扣款 US$15', average: 'US$5', saving: undefined, detail: '平均每月 US$5', price: 'US$15', brief: '每 3 個月扣款', recommended: false, subscribe: '訂閱季繳' },
-        ],
+        body: '已翻過的頁面照常顯示譯文；新的頁面先顯示原文與讀音。設定自己的 API Key 就能繼續翻。',
       },
-      footerButton: 'plans',
+      footerButton: 'none',
     });
   });
 
@@ -398,9 +394,9 @@ describe('side panel 的「已訂閱」（付款確認後顯示一次）', () =>
 });
 
 describe('訂閱者的本月額度（#94 畫面定案）', () => {
-  it('底部那一行是「本月剩 612 頁・11 月 15 日重置」，沒有「查看方案」連結，不顯示免費額度', () => {
+  it('底部那一行是「本月剩 612 頁・11 月 15 日重置」，不顯示免費額度', () => {
     expect(quotaView(signedIn, subscribed())).toEqual({
-      line: { text: '本月剩 612 頁・11 月 15 日重置', warn: false, plansLink: false },
+      line: { text: '本月剩 612 頁・11 月 15 日重置', warn: false },
       exhausted: undefined,
       footerButton: 'translate',
     });
@@ -416,13 +412,12 @@ describe('訂閱者的本月額度（#94 畫面定案）', () => {
     expect(quotaView(signedIn, subscribed({ cancelScheduled: true }))).toEqual(quotaView(signedIn, subscribed()));
   });
 
-  it('本月額度用完：Callout 只有「使用自備金鑰」（沒有價格與查看方案），底部那一行同樣文字，底部不放按鈕', () => {
+  it('本月額度用完：Callout 說什麼時候重置，底部那一行同樣文字，底部不放按鈕', () => {
     expect(quotaView(signedIn, subscribed({ remaining: 0 }))).toEqual({
-      line: { text: '本月額度已用完，11 月 15 日重置', warn: true, plansLink: false },
+      line: { text: '本月額度已用完，11 月 15 日重置', warn: true },
       exhausted: {
         title: '本月額度已用完，11 月 15 日重置',
         body: '已翻過的頁面照常顯示譯文；新的頁面先顯示原文與讀音，重置後就能繼續翻。',
-        offers: undefined,
       },
       footerButton: 'none',
     });
@@ -459,23 +454,14 @@ describe('設定頁的方案（#94 畫面定案）', () => {
 
 describe('帳號與訂閱頁（#213）', () => {
   const hosted = { mode: 'hosted', signedIn: true, justPaid: undefined, payment: undefined, justSignedIn: false, hasOrigin: true, now: Date.now() } as const;
-  /** 帳號頁的「訂閱」區塊（設計稿 A 版：年繳在左、季繳在右）。 */
-  const subscribeSection = {
-    headline: '每月 3,000 頁・14 天內可全額退款',
-    offers: [
-      { billingPeriod: 'yearly', name: '年繳', charge: '每年扣款 US$48', average: 'US$4', saving: '省 20%', detail: '平均每月 US$4・省 20%', price: 'US$48', brief: '平均每月 US$4・省 20%', recommended: true, subscribe: '訂閱年繳' },
-      { billingPeriod: 'quarterly', name: '季繳', charge: '每 3 個月扣款 US$15', average: 'US$5', saving: undefined, detail: '平均每月 US$5', price: 'US$15', brief: '每 3 個月扣款', recommended: false, subscribe: '訂閱季繳' },
-    ],
-    note: '從訂閱那天起每月同一天重置，隨時可以取消。付款頁會在新分頁打開（由 Paddle 處理付款）。',
-  };
 
-  it('免費額度用完：warn 說明不提訂閱、進度條是空的、有訂閱段', () => {
+  it('免費額度用完：warn 說明不提訂閱、進度條是空的', () => {
     expect(accountPageView({ ...hosted, quota: free(0) })).toEqual({
       notice: { tone: 'warn', title: '免費額度已用完', body: '已翻過的頁面照常顯示譯文；新的頁面先顯示原文與讀音。', backToManga: false },
       plan: {
         name: '免費',
         badge: undefined,
-        note: '新帳號一次 100 頁，不會過期',
+        note: undefined,
         manage: false,
         rows: [],
         quotaLabel: '免費額度',
@@ -485,7 +471,6 @@ describe('帳號與訂閱頁（#213）', () => {
         warn: true,
       },
       payment: undefined,
-      subscribe: subscribeSection,
       ownKeyNote: false,
       signedOut: undefined,
     });
@@ -495,12 +480,11 @@ describe('帳號與訂閱頁（#213）', () => {
     expect(accountPageView({ ...hosted, quota: free(30) })).toMatchObject({
       notice: undefined,
       plan: { left: '剩 30 / 100 頁', fraction: 0.3, warn: false },
-      subscribe: subscribeSection,
     });
     expect(accountPageView({ ...hosted, quota: free(25) }).plan).toMatchObject({ left: '剩 25 / 100 頁', warn: true });
   });
 
-  it('年繳訂閱中（設計稿 B 版）：「訂閱」＋ok「訂閱中」、管理訂閱；扣款週期、下次續訂的日期與金額、本月額度與重置日；沒有訂閱段', () => {
+  it('年繳訂閱中（設計稿 B 版）：「訂閱」＋ok「訂閱中」、管理訂閱；扣款週期、下次續訂的日期與金額、本月額度與重置日', () => {
     expect(accountPageView({ ...hosted, quota: subscribed() })).toEqual({
       notice: undefined,
       plan: {
@@ -519,7 +503,6 @@ describe('帳號與訂閱頁（#213）', () => {
         warn: false,
       },
       payment: undefined,
-      subscribe: undefined,
       ownKeyNote: false,
       signedOut: undefined,
     });
@@ -602,34 +585,32 @@ describe('帳號與訂閱頁（#213）', () => {
     );
   });
 
-  it('付款中（付款分頁開著）：「你選的是」那一行、回到付款頁；收起訂閱區塊，也不顯示免費額度用完', () => {
+  it('付款中（付款分頁開著）：「你選的是」那一行、回到付款頁；不顯示免費額度用完', () => {
     const view = accountPageView({ ...hosted, quota: free(0), payment: { billingPeriod: 'yearly', checkoutClosed: false } });
     expect(view.payment).toEqual({
       title: '在付款分頁完成付款',
-      chosen: subscribeSection.offers[0],
+      chosen: billingPeriodOffer('yearly'),
       body: '付款頁已經在另一個分頁打開（由 Paddle 處理付款）。付款完成後，會自動帶你回到這裡。',
       button: '回到付款頁',
       billingPeriod: 'yearly',
     });
-    expect(view.subscribe).toBeUndefined();
     expect(view.notice).toBeUndefined();
   });
 
   it('付款中選的是季繳：「你選的是」季繳', () => {
     const view = accountPageView({ ...hosted, quota: free(30), payment: { billingPeriod: 'quarterly', checkoutClosed: false } });
-    expect(view.payment?.chosen).toEqual(subscribeSection.offers[1]);
+    expect(view.payment?.chosen).toEqual(billingPeriodOffer('quarterly'));
   });
 
-  it('付款頁已經關閉：可以重新打開那個週期的付款頁，訂閱區塊回來讓讀者改選另一種', () => {
+  it('付款頁已經關閉：可以重新打開那個週期的付款頁', () => {
     const view = accountPageView({ ...hosted, quota: free(0), payment: { billingPeriod: 'quarterly', checkoutClosed: true } });
     expect(view.payment).toEqual({
       title: '付款頁已經關閉',
       chosen: undefined,
-      body: '還沒付款的話，可以重新打開付款頁，或在下面改選另一種扣款週期。如果你已經付款，確認後這裡會自動更新。',
+      body: '還沒付款的話，可以重新打開付款頁。如果你已經付款，確認後這裡會自動更新。',
       button: '重新打開付款頁（季繳）',
       billingPeriod: 'quarterly',
     });
-    expect(view.subscribe).toEqual(subscribeSection);
     expect(view.notice).toBeUndefined();
   });
 
@@ -643,12 +624,11 @@ describe('帳號與訂閱頁（#213）', () => {
       notice: undefined,
       plan: undefined,
       payment: undefined,
-      subscribe: undefined,
       ownKeyNote: false,
-      signedOut: '尚未登入。登入後就能用內建翻譯，新帳號有 100 頁免費額度。',
+      signedOut: '尚未登入。以前建立過帳號的話，可以登入管理訂閱、申請退款或刪除帳號。',
     });
     expect(accountPageView({ ...hosted, mode: 'ownKey', signedIn: false, quota: undefined }).signedOut).toBe(
-      '目前用自備金鑰翻譯，不需要登入。想改用內建翻譯的話可以登入，新帳號有 100 頁免費額度。',
+      '目前用自備金鑰翻譯，不需要登入。以前建立過帳號的話，可以登入管理訂閱、申請退款或刪除帳號。',
     );
   });
 
@@ -765,7 +745,7 @@ describe('帳號頁的「✓ 已退款」（#261，設計稿 B 版）', () => {
   });
   const page = (quota: Quota, refund: RefundInfo, fields: Partial<Parameters<typeof accountPageView>[0]> = {}) => accountPageView({ ...hosted, now, quota, refund, ...fields });
 
-  it('訂閱結束：頂部是已退款的說明，卡片回到免費方案（剩下的 Free Pages），下面接著訂閱區塊', () => {
+  it('訂閱結束：頂部是已退款的說明，卡片回到免費方案（剩下的 Free Pages）', () => {
     const view = page({ plan: 'free', remaining: 62 }, refunded());
 
     expect(view.notice).toEqual({
@@ -775,7 +755,6 @@ describe('帳號頁的「✓ 已退款」（#261，設計稿 B 版）', () => {
       backToManga: false,
     });
     expect(view.plan).toMatchObject({ name: '免費', left: '剩 62 / 100 頁', manage: false, refund: undefined });
-    expect(view.subscribe).toBeDefined();
   });
 
   it('部分折扣：寫實付金額', () => {
@@ -834,13 +813,17 @@ describe('逐字稿上方的提示位置（U14）：只顯示最要緊的一張'
   });
 
   it('辨識模型壞了排最前：連原文都抓不到，其他提示都沒意義', () => {
-    expect(panelNotices({ ...none, modelError: true, consent: true, setup: 'noKey' })).toMatchObject({ shown: 'modelError', rest: ['consent', 'noKey'] });
+    expect(panelNotices({ ...none, modelError: true, consent: true, setup: 'noKey' })).toMatchObject({ shown: 'modelError', rest: ['noKey', 'consent'] });
+  });
+
+  it('沒有 key 排在資料使用說明前面：按「設定 API Key」會一起同意', () => {
+    expect(panelNotices({ ...none, setup: 'noKey', consent: true })).toMatchObject({ shown: 'noKey', rest: ['consent'] });
   });
 
   it('作品確認排在額度用完後面、看過就好的提示前面', () => {
-    expect(panelNotices({ ...none, setup: 'hostedHint', strip: true, seriesAsk: true, quotaExhausted: true })).toMatchObject({
+    expect(panelNotices({ ...none, strip: true, seriesAsk: true, quotaExhausted: true })).toMatchObject({
       shown: 'quotaExhausted',
-      rest: ['seriesAsk', 'strip', 'hostedHint'],
+      rest: ['seriesAsk', 'strip'],
     });
   });
 
@@ -904,7 +887,6 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
   it('第一次下載辨識模型：進度在固定列（U14：不是要讀者做事的提示，不佔逐字稿上方）', () => {
     expect(layout([{ state: 'analyzing' }], free(80), hosted, { state: 'downloading', loaded: 12_000_000, total: 38_000_000 }).footer).toEqual({
       quota: undefined,
-      plans: false,
       model: { loaded: 12_000_000, total: 38_000_000 },
       row: undefined,
     });
@@ -920,7 +902,7 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
       footer: undefined,
       end: {
         summary: '已翻譯 2 頁 · 6.5 秒',
-        quota: { text: '免費額度剩 80 頁', warn: false, plansLink: true },
+        quota: { text: '免費額度剩 80 頁', warn: false },
         strip: undefined,
         retranslate: { note: '從辨識開始重來、不用快取；會再用掉 2 頁免費額度（剩 80 頁）', disabled: false },
       },
@@ -935,7 +917,7 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
 
   it('有辨識好、還沒翻的頁：固定列是「N 頁還沒翻譯」＋「翻譯此頁」，沒有「重新翻譯」', () => {
     expect(layout([translated(), untranslatedPage, untranslatedPage])).toMatchObject({
-      footer: { quota: undefined, plans: false, row: { kind: 'translate', untranslated: 2 } },
+      footer: { quota: undefined, row: { kind: 'translate', untranslated: 2 } },
       end: { retranslate: undefined },
     });
   });
@@ -946,7 +928,7 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
 
   it('辨識中：進度只在那一頁的頁首，固定列不重複；另一頁已經可以翻時照樣放「翻譯此頁」', () => {
     expect(layout([{ state: 'analyzing' }, translated()]).footer).toBeUndefined();
-    expect(layout([{ state: 'analyzing' }, untranslatedPage]).footer).toEqual({ quota: undefined, plans: false, model: undefined, row: { kind: 'translate', untranslated: 1 } });
+    expect(layout([{ state: 'analyzing' }, untranslatedPage]).footer).toEqual({ quota: undefined, model: undefined, row: { kind: 'translate', untranslated: 1 } });
   });
 
   it('畫面上還沒有辨識好的頁：沒有「這個畫面」，剩餘額度也等有結果再出現', () => {
@@ -957,7 +939,7 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
   it('辨識好、還沒翻：「這個畫面」只有剩餘額度，沒有重新翻譯', () => {
     expect(layout([untranslatedPage]).end).toEqual({
       summary: undefined,
-      quota: { text: '免費額度剩 80 頁', warn: false, plansLink: true },
+      quota: { text: '免費額度剩 80 頁', warn: false },
       strip: undefined,
       retranslate: undefined,
     });
@@ -965,23 +947,22 @@ describe('底部固定列與逐字稿最下面的「這個畫面」（按鈕放�
 
   it('額度快用完：剩餘頁數回到固定列，最下面不再重複', () => {
     expect(layout([translated()], free(12))).toMatchObject({
-      footer: { quota: { text: '免費額度剩 12 頁', warn: true, plansLink: true }, plans: false, row: undefined },
+      footer: { quota: { text: '免費額度剩 12 頁', warn: true }, row: undefined },
       end: { quota: undefined, retranslate: { note: '從辨識開始重來、不用快取；會再用掉 1 頁免費額度（剩 12 頁）', disabled: false } },
     });
     expect(layout([translated(), translated()], subscribed({ remaining: 280 })).end?.retranslate?.note).toBe('從辨識開始重來、不用快取；會再扣 2 頁（本月剩 280 頁）');
   });
 
-  it('免費額度用完：固定列是警告那行＋「查看方案」，沒有重新翻譯', () => {
+  it('免費額度用完：固定列只有警告那行，沒有重新翻譯', () => {
     expect(layout([translated(), untranslatedPage], free(0))).toMatchObject({
-      footer: { quota: { text: '免費額度已用完', warn: true }, plans: true, row: undefined },
+      footer: { quota: { text: '免費額度已用完', warn: true }, row: undefined },
       end: { retranslate: undefined },
     });
   });
 
   it('訂閱者本月用完：固定列只有一行，沒有按鈕', () => {
     expect(layout([translated()], subscribed({ remaining: 0 })).footer).toEqual({
-      quota: { text: '本月額度已用完，11 月 15 日重置', warn: true, plansLink: false },
-      plans: false,
+      quota: { text: '本月額度已用完，11 月 15 日重置', warn: true },
       row: undefined,
     });
   });

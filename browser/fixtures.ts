@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, test as base, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test';
+import { HOSTED_LAST_DAY } from '../src/shared/hosted-stop.ts';
 import type { Message, PagesResponse, PipelineConfig, TestConfig } from '../src/shared/messages.ts';
 import type { NotesEntry } from '../src/shared/translator.ts';
 import { chromiumOverride } from '../scripts/installed-chromium.ts';
@@ -82,7 +83,7 @@ export async function configuredServiceWorker(
   context: BrowserContext,
   site: MockSite,
   fakeTranslator = false,
-  translatorOptions: Pick<TestConfig, 'requireApiKey' | 'unreadableTexts' | 'fakeNotes' | 'freshInstall' | 'statusTiming'> = {},
+  translatorOptions: Pick<TestConfig, 'requireApiKey' | 'unreadableTexts' | 'fakeNotes' | 'freshInstall' | 'statusTiming' | 'hostedNow'> = {},
   fakeOcr = false,
   fakeOcrDelayMs = 0,
   fakeOcrSlowPages?: string[],
@@ -92,6 +93,11 @@ export async function configuredServiceWorker(
   await sw.evaluate((config) => globalThis.__configureForTest!(config), config);
   return sw;
 }
+
+/** 內建翻譯停止之前與之後（shared/hosted-stop.ts 的最後一天的前五天、隔天）。 */
+const stopDay = (offset: number) => new Date(HOSTED_LAST_DAY.year, HOSTED_LAST_DAY.month - 1, HOSTED_LAST_DAY.day + offset, 12).getTime();
+export const BEFORE_STOP = stopDay(-5);
+export const AFTER_STOP = stopDay(1);
 
 /** playwright.config.ts／playwright.e2e.config.ts 的 use 設定的選項。 */
 export interface TestOptions {
@@ -120,10 +126,12 @@ export const test = base.extend<{
   unreadableTexts: string[];
   /** FakeTranslator 在 Balloon 裡看到就回傳成新增的 Notes 條目（#37）。 */
   fakeNotes: NonNullable<TestConfig['fakeNotes']>;
-  /** 當作全新安裝：預設內建翻譯、SW 打開 onboarding（#93）。預設 false＝自備金鑰、設定已完成（#93 以前的狀態）。 */
+  /** 當作全新安裝：SW 打開 onboarding（#93）。預設 false＝設定已完成（#93 以前的狀態）。 */
   freshInstall: boolean;
   /** 換掉全站狀態面板的時間（TestConfig.statusTiming）；預設不換。 */
   statusTiming: TestConfig['statusTiming'];
+  /** 判斷停止日期用的時間（shared/hosted-clock.ts）；預設在停止日期之前，測試不依賴今天的日期。 */
+  hostedNow: number;
   context: BrowserContext;
   sw: Worker;
   extensionId: string;
@@ -131,8 +139,10 @@ export const test = base.extend<{
 }>({
   realDeviceScaleFactor: [undefined, { option: true }],
   scrollbars: [false, { option: true }],
-  context: async ({ realDeviceScaleFactor, scrollbars }, use) => {
+  hostedNow: [BEFORE_STOP, { option: true }],
+  context: async ({ realDeviceScaleFactor, scrollbars, hostedNow }, use) => {
     const context = await launchWithExtension('', realDeviceScaleFactor, undefined, scrollbars);
+    await context.addInitScript((now) => (globalThis.__hostedNow = now), hostedNow);
     await use(context);
     await context.close();
   },
@@ -145,13 +155,13 @@ export const test = base.extend<{
   fakeNotes: [[], { option: true }],
   freshInstall: [false, { option: true }],
   statusTiming: [undefined, { option: true }],
-  sw: async ({ context, mockSite, fakeOcr, fakeOcrDelayMs, fakeOcrSlowPages, fakeTranslator, requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming }, use) => {
+  sw: async ({ context, mockSite, fakeOcr, fakeOcrDelayMs, fakeOcrSlowPages, fakeTranslator, requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming, hostedNow }, use) => {
     await use(
       await configuredServiceWorker(
         context,
         mockSite,
         fakeTranslator,
-        { requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming },
+        { requireApiKey, unreadableTexts, fakeNotes, freshInstall, statusTiming, hostedNow },
         fakeOcr,
         fakeOcrDelayMs,
         fakeOcrSlowPages,
@@ -224,16 +234,6 @@ export async function testActivate(fromExtensionPage: Page, tabId: number): Prom
 export async function openSettings(panel: Page): Promise<void> {
   await panel.getByRole('button', { name: '設定', exact: true }).click();
   await expect(panel.getByRole('region', { name: '設定' })).toBeVisible();
-}
-
-/**
- * 在設定頁選翻譯方式。radio 是 controlled：寫進 chrome.storage、watch 回來才勾上，中間 side panel 重新 render
- * （例如畫面上的頁正在辨識）會先把它改回去，所以不用 check()（點完立刻要看到勾上），改成點了等它勾上。
- */
-export async function selectTranslationMode(panel: Page, name: '內建翻譯' | '自備金鑰'): Promise<void> {
-  const radio = panel.getByRole('region', { name: '設定' }).getByRole('radio', { name });
-  await radio.click();
-  await expect(radio).toBeChecked();
 }
 
 /** e2e 測試入口：等同已啟動時再點一次外掛圖示（停止），但不關掉測試開的 side panel 視窗。 */

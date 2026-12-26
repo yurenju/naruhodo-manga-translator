@@ -5,7 +5,7 @@
  *
  * 由上到下：狀態說明（需要時）、付款中（需要時）、登入的帳號＋登出、目前方案（設計稿 B 版：狀態 Badge、扣款週期、下次續訂、本月額度的進度條，#259；
  * 底部的退款區塊與確認對話框，#260）、
- * 訂閱（只有免費方案；年繳、季繳兩張並排的卡片，#257）、刪除帳號。
+ * 刪除帳號。不再開始新的訂閱（#411），所以沒有訂閱那一段。
  * 要顯示什麼由 view.ts 的 accountPageView 決定；這裡只接上 chrome、Worker 與畫面。
  */
 import { Fragment } from 'preact';
@@ -36,7 +36,7 @@ import { DeleteAccount } from '../ui/delete-account.tsx';
 import { CONTACT_EMAIL } from '../ui/links.ts';
 import { SignIn } from '../ui/sign-in.tsx';
 import { RefundDialog } from '../ui/refund-dialog.tsx';
-import { OfferPrice, OfferText, PaymentUnavailable } from '../ui/subscribe-button.tsx';
+import { OfferText, PaymentUnavailable } from '../ui/subscribe-button.tsx';
 import { accountPageView, refundDialogView, signedOutText } from '../ui/view.ts';
 
 const { from } = accountRequest(location.search);
@@ -278,24 +278,6 @@ function Account({ session, mode, justSignedIn }: { session: HostedSession; mode
           {refunding && refundDialog && (
             <RefundDialog view={refundDialog} sending={refunding === 'busy'} failed={refundFailed} onConfirm={confirmRefund} onCancel={() => setRefunding(undefined)} />
           )}
-        </section>
-      )}
-      {view.subscribe && (
-        <section class="ac-sec" aria-label="訂閱">
-          <h2>訂閱</h2>
-          <p>{view.subscribe.headline}</p>
-          <div class="ac-offers">
-            {view.subscribe.offers.map((offer) => (
-              <div key={offer.billingPeriod} class={offer.recommended ? 'ac-offer ac-offer--recommended' : 'ac-offer'}>
-                {offer.recommended ? <Badge tone="solid">推薦</Badge> : <span class="ac-offer__badge-space" aria-hidden="true" />}
-                <OfferPrice offer={offer} />
-                <Button variant={offer.recommended ? 'primary' : 'secondary'} class="ac-big ac-offer__button" onClick={() => pay(offer.billingPeriod)}>
-                  {offer.subscribe}
-                </Button>
-              </div>
-            ))}
-          </div>
-          <p class="hint">{view.subscribe.note}</p>
         </section>
       )}
       {paymentFailed && <PaymentUnavailable />}

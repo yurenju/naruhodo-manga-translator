@@ -4,7 +4,7 @@ import { SETTINGS_CATEGORIES, settingsHash, settingsRoute } from './settings-rou
 describe('設定頁的分類（#326）', () => {
   it('三類照讀者想做的事排，每一類有一行副標寫出裡面有什麼', () => {
     expect(SETTINGS_CATEGORIES.map(({ label, sub }) => `${label}：${sub}`)).toEqual([
-      '翻譯與帳號：翻譯方式、帳號、方案與額度',
+      '翻譯與帳號：翻譯方式與 API Key',
       '閱讀與顯示：閱讀／學習、羅馬拼音、側邊欄',
       '資料與回饋：匯出匯入、回報問題',
     ]);

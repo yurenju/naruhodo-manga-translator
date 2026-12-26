@@ -209,12 +209,14 @@ export interface TestConfig {
   /** FakeTranslator 在 Balloon 原文裡看到這些條目、而 Notes 還沒有時，回傳成新增的條目（#37）。 */
   fakeNotes?: NotesChanges['added'];
   /**
-   * true：當作全新安裝處理 runtime.onInstalled（預設內建翻譯、打開 onboarding，#93）。
+   * true：當作全新安裝處理 runtime.onInstalled（自備金鑰、打開 onboarding，#410）。
    * 預設 false：e2e build 不處理安裝事件，翻譯模式與 onboarding 都是 #93 以前的狀態（自備金鑰、設定已完成）。
    */
   freshInstall?: boolean;
   /** 換掉全站狀態面板的時間（src/content/status-timing.ts）：browser test 只測接線，時間規則在 unit test（#347）。 */
   statusTiming?: Partial<StatusTiming>;
+  /** 判斷停止日期用的時間（ms，shared/hosted-clock.ts）：測試不依賴今天的日期。 */
+  hostedNow?: number;
 }
 
 /** e2e build 才有：offscreen 用 FakeTranslator 取代 Claude。 */

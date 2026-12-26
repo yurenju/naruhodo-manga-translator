@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { setupNotices } from '../ui/view.ts';
 import { deleteAccount, signOut, type AccountExitDeps } from './account-exit.ts';
 import type { AuthFailure } from './hosted-account-client.ts';
 import type { HostedSession } from './hosted-session.ts';
@@ -20,19 +19,17 @@ function fakeDeps(worker: { signOut?: AuthFailure; deleteAccount?: AuthFailure }
     },
     broadcast: () => calls.push('session:changed'),
   };
-  const panelNotice = () => setupNotices({ access: { mode: 'hosted', signedIn: session !== null }, consent: 'agreed', untranslated: false }).notice;
-  return { deps, calls, session: () => session, panelNotice };
+  return { deps, calls, session: () => session };
 }
 
 describe('登出', () => {
-  it('撤銷這個 token、清掉本機的 session 並廣播；side panel 回到「尚未登入」', async () => {
-    const { deps, calls, session, panelNotice } = fakeDeps();
+  it('撤銷這個 token、清掉本機的 session 並廣播', async () => {
+    const { deps, calls, session } = fakeDeps();
 
     await signOut(deps, 't1');
 
     expect(calls).toEqual(['signOut t1', 'session:changed']);
     expect(session()).toBeNull();
-    expect(panelNotice()).toBe('signedOut');
   });
 
   it('連不上 Worker 也一樣登出（本機不留 token）', async () => {
@@ -46,13 +43,12 @@ describe('登出', () => {
 
 describe('刪除帳號', () => {
   it('Worker 刪除成功：清掉本機的 session 並廣播', async () => {
-    const { deps, calls, session, panelNotice } = fakeDeps();
+    const { deps, calls, session } = fakeDeps();
 
     expect(await deleteAccount(deps, 't1')).toEqual({ ok: true });
 
     expect(calls).toEqual(['deleteAccount t1', 'session:changed']);
     expect(session()).toBeNull();
-    expect(panelNotice()).toBe('signedOut');
   });
 
   it('Worker 失敗（例如取消訂閱失敗）：保留登入狀態，回傳錯誤讓讀者再試一次', async () => {
