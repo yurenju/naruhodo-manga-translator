@@ -70,13 +70,14 @@ PR 開好後，在對話裡交給開發者一段回覆讀者的草稿。
 
 ## 合併後回覆讀者
 
-PR 合併後，直接在 Discussion 留言，跟讀者說已經修好、下一版會生效，不用再問開發者：
+PR 合併後，直接在 Discussion 留言，跟讀者說已經修好、下一版會生效，並以 `RESOLVED` 關閉它，不用再問開發者：
 
 - 用讀者寫 Discussion 的語言，寫給不懂程式的人看，不寫網站或作品名稱。開發者改過草稿就用改過的。
-- 雲端環境照 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md) 的「Replying from the cloud」；開發者的電腦用同一份文件的 `addDiscussionComment`。
-- 確認留言出現了，把連結給開發者。不關閉 Discussion，那是開發者的事。
+- 雲端環境照 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md) 的「Replying and closing from the cloud」；開發者的電腦用同一份文件的 `addDiscussionComment` 和 `closeDiscussion`。
+- 回報裡還有沒修到的部分，或還要等讀者補資料：只留言、不關閉，並在留言裡說明還差什麼。
+- 確認留言出現了、狀態也對，把連結給開發者，說明有沒有關閉。
 
-PR 沒有合併就關掉時，不留言。下面「停下來」的草稿也不自己貼，等開發者同意。
+PR 沒有合併就關掉時，不留言也不關閉。下面「停下來」的草稿也不自己貼，等開發者同意。
 
 ## 停下來
 
