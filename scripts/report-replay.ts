@@ -49,10 +49,12 @@ function versionWarnings(line: ReadReportOk): string[] {
   return warnings;
 }
 
-async function replay(line: ReadReportOk, times: number): Promise<void> {
+/** 回傳 false＝gateway 回 401 或 429，沒有翻完就停了；已經翻好的照樣印出來。 */
+async function replay(line: ReadReportOk, times: number): Promise<boolean> {
   const translator = createClaudeTranslator(nodeClaudeDeps());
   const input = replayInput(line);
   let cost = 0;
+  let completed = true;
   for (let i = 1; i <= times; i++) {
     try {
       const result = await translator.translatePage(input);
@@ -68,11 +70,15 @@ async function replay(line: ReadReportOk, times: number): Promise<void> {
       console.log(`${String(i).padStart(2)}. ${item?.unreadable ? '[unreadable] ' : ''}${item?.譯文 ?? '（沒有回傳這一句）'}`);
     } catch (error) {
       console.log(`${String(i).padStart(2)}. 失敗：${(error as Error).message}`);
-      if (error instanceof ClaudeHttpError && (error.status === 401 || error.status === 429)) fail('再試也一樣，先停在這裡。');
+      if (error instanceof ClaudeHttpError && (error.status === 401 || error.status === 429)) {
+        completed = false;
+        break;
+      }
     }
   }
   console.log(`\n讀者看到的譯文：${line.translation ?? '（沒有：Unreadable 或沒翻譯）'}`);
   console.log(`費用約 $${cost.toFixed(6)}`);
+  return completed;
 }
 
 async function main(): Promise<void> {
@@ -100,7 +106,7 @@ async function main(): Promise<void> {
   for (const warning of versionWarnings(report)) console.warn(`⚠ ${warning}`);
   for (const note of replayConditionNotes(report)) console.warn(`⚠ ${note}`);
   console.log(`\n用 ${CLAUDE_MODEL}、${PROMPT_VERSION} 重翻 ${times} 次：`);
-  await replay(report, times);
+  if (!(await replay(report, times))) fail('\n沒有翻完：先處理上面的 gateway 錯誤，再重跑。');
 }
 
 await main();

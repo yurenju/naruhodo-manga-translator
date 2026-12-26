@@ -53,7 +53,7 @@ The tools look only at these variables and never at which machine they run on. W
 
 The translation regression suite (`src/offscreen/translation-regressions.smoke.ts`) is part of `npm run smoke`: one rewritten case per fixed Translation Report, each re-translated 10 times and passing at 9 (`src/testing/translation-regression.ts`, unit-tested with a fake translator). `npm run smoke:regressions` runs only that file (add `-- -t "<case name>"` for one case).
 
-`npm run report:replay -- <Discussion number>` (`scripts/report-replay.ts`) re-translates the Line a Problem Report names, 10 times by default (`--times N`; `--file <path>` reads a report from disk instead): it parses the report first and asks for the token only when the report has the Line's text, so an old report fails without asking for it. A `401` or `429` from the gateway stops it at once.
+`npm run report:replay -- <Discussion number>` (`scripts/report-replay.ts`) re-translates the Line a Problem Report names, 10 times by default (`--times N`; `--file <path>` reads a report from disk instead): it parses the report first and asks for the token only when the report has the Line's text, so an old report fails without asking for it. A `401` or `429` from the gateway stops it, after the usual retries for a `429`.
 
 With `op run`, each run asks for 1Password approval once. That prompt is on purpose: it is how the developer sees that an agent is spending money on Claude. An agent runs these commands only when the developer is there to approve; a denied or timed-out approval fails the command, it does not skip. In a Docker Sandbox the approval happens on the host instead, about once an hour. In a cloud environment there is no approval; the gateway's spend limit caps the cost.
 

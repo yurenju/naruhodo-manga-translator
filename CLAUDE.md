@@ -27,7 +27,7 @@ This machine is read-only on Cloudflare (ADR 0011): never `wrangler login` or de
 
 ## Public repo: no real titles or sites
 
-Never write a real manga title, character, author, publisher, manga site or e-book reader brand in anything that gets published: docs, GLOSSARY, ADRs, code, commits, branches, issues, PRs. Test strings and code comments never copy a title's dialogue: rewrite it so it keeps the shape that triggered the bug. Name sites by layout (Canvas Site, E-book Reader) and keep concrete observations on this machine (`%LOCALAPPDATA%\naruhodo\`, scratchpad). One exception: an issue made from a user's Discussion may quote what that user wrote, names included. See `docs/agents/public-repo.md`.
+Never write a real manga title, character, author, publisher, manga site or e-book reader brand in anything that gets published: docs, GLOSSARY, ADRs, code, commits, branches, issues, PRs. Test strings and code comments never copy a title's dialogue: rewrite it so it keeps the shape that triggered the bug. Name sites by layout (Canvas Site, E-book Reader) and keep concrete observations on this machine (`%LOCALAPPDATA%\naruhodo\`, scratchpad) or, in a cloud session, in the Claude project's private files (`/mnt/project-files/`). One exception: an issue made from a user's Discussion may quote what that user wrote, names included. See `docs/agents/public-repo.md`.
 
 ## Coding standards
 
