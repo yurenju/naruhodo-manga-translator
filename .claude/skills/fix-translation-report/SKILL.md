@@ -66,7 +66,17 @@ PR、commit、案例、程式碼裡不寫作品、角色、網站的名稱。PR 
 - 被證實的原因：哪個假設、怎麼證實的。
 - 重翻結果：原句修正前後的重現率、改寫案例修正前後的通過次數；改 prompt 時加上整份回歸測試集修正前後的通過次數。
 
-Discussion 的回覆與關閉是開發者的事（issue-tracker.md 的「Marking a Discussion handled」）：不在 Discussion 留言，也不關閉它。PR 開好後，在對話裡交給開發者一段回覆讀者的草稿。
+PR 開好後，在對話裡交給開發者一段回覆讀者的草稿。
+
+## 合併後回覆讀者
+
+PR 合併後，直接在 Discussion 留言，跟讀者說已經修好、下一版會生效，不用再問開發者：
+
+- 用讀者寫 Discussion 的語言，寫給不懂程式的人看，不寫網站或作品名稱。開發者改過草稿就用改過的。
+- 雲端環境照 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md) 的「Replying from the cloud」；開發者的電腦用同一份文件的 `addDiscussionComment`。
+- 確認留言出現了，把連結給開發者。不關閉 Discussion，那是開發者的事。
+
+PR 沒有合併就關掉時，不留言。下面「停下來」的草稿也不自己貼，等開發者同意。
 
 ## 停下來
 

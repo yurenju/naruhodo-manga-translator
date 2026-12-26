@@ -1,0 +1,48 @@
+# 在一則 Discussion 留言。雲端環境的 agent 不能用 GraphQL（docs/agents/cloud-setup.md），而 GitHub 只有 GraphQL 能在 Discussion 留言，
+# 所以 agent 用 REST 觸發這個 workflow，由它代貼；留言者是 github-actions。指令見 docs/agents/issue-tracker.md 的「Replying from the cloud」。
+# 只有 repo 寫入權限的人能觸發。輸入一律經環境變數傳進 shell，不寫進 run 裡：留言內容不會被當成指令執行。
+name: Reply to Discussion
+
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Discussion 編號
+        type: string
+        required: true
+      body:
+        description: 留言全文（Markdown），原樣貼出
+        type: string
+        required: true
+
+permissions:
+  discussions: write
+
+jobs:
+  reply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # 防的是誤用別的 branch 上還沒 review 的版本，不是安全界線（同 webstore.yml）
+      - name: 只允許從 main 執行
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::只能在 main 上執行"
+          exit 1
+
+      - name: 留言
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          NUMBER: ${{ inputs.number }}
+          BODY: ${{ inputs.body }}
+        run: |
+          if ! [[ "$NUMBER" =~ ^[1-9][0-9]*$ ]]; then echo "::error::Discussion 編號要是正整數"; exit 1; fi
+          if [[ -z "${BODY//[[:space:]]/}" ]]; then echo "::error::留言是空的"; exit 1; fi
+          id=$(gh api graphql -f owner="$OWNER" -f repo="$REPO" -F number="$NUMBER" --jq .data.repository.discussion.id \
+            -f query='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){discussion(number:$number){id}}}')
+          # -f 不解讀內容；-F 會把 @ 開頭的留言當成檔名
+          url=$(gh api graphql -f id="$id" -f body="$BODY" --jq .data.addDiscussionComment.comment.url \
+            -f query='mutation($id:ID!,$body:String!){addDiscussionComment(input:{discussionId:$id,body:$body}){comment{url}}}')
+          echo "已留言：$url" | tee -a "$GITHUB_STEP_SUMMARY"
