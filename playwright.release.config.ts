@@ -8,6 +8,7 @@ export default defineConfig({
   globalSetup: './browser/global-setup.ts',
   // CI 沒有 GPU：載入模型加上第一頁的 OCR 要十幾秒
   timeout: 180_000,
+  expect: { timeout: 15_000 },
   workers: 1,
   // 不重試：要重跑才會過的版本，不該直接發出去
   retries: 0,

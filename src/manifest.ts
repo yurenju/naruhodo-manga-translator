@@ -32,7 +32,7 @@ export function buildManifest({ e2e, debug = false, allSites = e2e || debug }: {
     minimum_chrome_version: '142',
     icons,
     permissions: ['activeTab', 'scripting', 'sidePanel', 'offscreen', 'storage', 'unlimitedStorage', 'contextMenus'],
-    // e2e 與 debug build 不靠點圖示拿 activeTab，改由測試或 agent 送 test:activate 啟動（debug：#112）
+    // e2e 與 debug build 送 test:activate 就能啟動（#112），那時沒有點圖示、拿不到 activeTab，所以要 <all_urls>
     ...(allSites ? { host_permissions: ['<all_urls>'] } : {}),
     background: { service_worker: 'background.js', type: 'module' },
     // hover 提示：SW 依狀態改「點一下會怎樣」（ADR 0003），內建翻譯、已登入時再加上剩餘頁數（#237）

@@ -24,8 +24,6 @@ declare global {
       unsupported: string[];
       /** 扮演 SW 送訊息給 content script。 */
       send(message: Message): Promise<unknown>;
-      /** 扮演側邊欄或設定頁改設定。 */
-      setStorage(values: Record<string, unknown>): Promise<void>;
     };
   }
 }
@@ -69,7 +67,14 @@ function installFakeChrome(initialStorage: Record<string, unknown>): void {
     }),
     storage: strict('chrome.storage', {
       local: strict('chrome.storage.local', {
-        get: async (key: string) => (key in storage ? { [key]: storage[key] } : {}),
+        get: async (key: unknown) => {
+          // 真的還收陣列、物件、null；content script 沒用到，用了就要先補上，不能安靜地回傳空的
+          if (typeof key !== 'string') {
+            unsupported.push('chrome.storage.local.get（key 不是字串）');
+            throw new Error('假的 chrome.storage.local.get 只收字串 key');
+          }
+          return key in storage ? { [key]: storage[key] } : {};
+        },
         set: setStorage,
       }),
       onChanged: strict('chrome.storage.onChanged', onChanged.api),
@@ -79,7 +84,6 @@ function installFakeChrome(initialStorage: Record<string, unknown>): void {
   window.__fakeChrome = {
     sent,
     unsupported,
-    setStorage,
     // 跟真的一樣：listener 回傳 true 就等它之後回應，不然同步沒回應就是 undefined
     send: (message) =>
       new Promise((resolve) => {
@@ -112,10 +116,6 @@ export class ContentTab {
   async sent<T extends Message['type']>(type: T): Promise<Extract<Message, { type: T }>[]> {
     const all = await this.page.evaluate(() => window.__fakeChrome.sent);
     return all.filter((m): m is Extract<Message, { type: T }> => m.type === type);
-  }
-
-  setStorage(values: Record<string, unknown>): Promise<void> {
-    return this.page.evaluate((v) => window.__fakeChrome.setStorage(v), values);
   }
 
   /** 量畫面上的 Page 候選；蓋譯文之前一定要量過，content script 才找得到 anchor。 */

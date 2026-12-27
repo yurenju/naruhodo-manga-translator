@@ -98,10 +98,10 @@ A bug reproduced on a real manga site ([real-site debugging](real-site-debugging
 
 ## Choices made on purpose
 
-- **Each test gets its own Chromium context and mock site**, not one shared per worker: extension state (`chrome.storage`, IndexedDB, activation) would leak into the next test and make it flaky.
+- **Each test gets its own Chromium context and mock site**, not one shared per worker: extension state (`chrome.storage`, IndexedDB, activation) would leak into the next test and make it flaky. Page tests have no extension state, so they share one mock site per worker.
 - **vitest has no DOM environment** (happy-dom, jsdom): component logic is pulled out into plain functions instead, so no test depends on happy-dom behaving like real Chrome; real rendering stays in page and browser tests. Revisit only if a large piece of logic cannot leave the DOM.
 - **The side panel opens in its own window** (`openSidePanel` in `browser/fixtures.ts`): in the page's window it would be a background tab once the page is brought to the front, its `requestAnimationFrame` stops, and every Playwright click waits about 2 seconds for the element to be stable. The real side panel is visible next to the page too.
-- **Timeouts**: browser tests use the config defaults (30 s per test, 10 s per `expect`) and do not set longer ones; a slow wait under FakeEngine is a bug to fix, not a timeout to raise. The long timeouts real OCR needs live only in `playwright.e2e.config.ts`.
+- **Timeouts**: browser tests use the config defaults (30 s per test, 10 s per `expect`) and do not set longer ones; a slow wait under FakeEngine is a bug to fix, not a timeout to raise. The long timeouts real OCR needs live only in `playwright.e2e.config.ts` and the release smoke (`playwright.release.config.ts`).
 
 ## When to run e2e
 

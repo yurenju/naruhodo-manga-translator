@@ -1040,7 +1040,7 @@ chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
   // 回應靠 sendResponse、listener 要同步回傳 true，所以不能 await：用 detach 不等結果，失敗時有紀錄
   // __E2E__、__DEBUG__ 是 build 時的常數，正式 build 裡這段會被整段移除。
-  // debug build 也有：npm run debug:activate 不靠點圖示啟動（#112）。
+  // debug build 也有：npm run debug:activate 點不到圖示時改用這個（#112、#429）。
   if ((__E2E__ || __DEBUG__) && message.type === 'test:activate') {
     detach(activation.activate(message.tabId).then(() => sendResponse()), '測試入口：啟動並回應');
     return true;

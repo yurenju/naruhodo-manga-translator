@@ -2,16 +2,11 @@
  * 用讀者的權限啟動（#428）：外掛沒有 <all_urls>，真的點圖示，靠 Chrome 給的 activeTab 截圖與注入，打開真正的側邊欄。
  * 其他 browser test 有 <all_urls>、用 test:activate 啟動，權限不夠、使用者手勢斷掉這類問題只有這裡看得到。
  */
-import type { Worker } from '@playwright/test';
 import { expect, openMockSite, test } from './fixtures.ts';
 import { shownTranslations } from './overlay-helpers.ts';
-import { realClick } from './real-click.ts';
+import { canCapture, realClick } from './real-click.ts';
 
 test.use({ viewport: null, fakeTranslator: true, readerPermissions: true });
-
-/** 外掛現在能不能截目前的分頁。 */
-const canCapture = (sw: Worker): Promise<boolean> =>
-  sw.evaluate(() => chrome.tabs.captureVisibleTab({ format: 'png' }).then(() => true, () => false));
 
 test('點圖示前不能截圖；點了開始翻譯、打開真正的側邊欄；再點一次停止', async ({ context, sw, extensionId, mockSite }) => {
   const page = await openMockSite(context, mockSite);

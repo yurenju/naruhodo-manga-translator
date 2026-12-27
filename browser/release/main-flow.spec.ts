@@ -11,12 +11,9 @@ import { modelUrl } from '../../src/offscreen/models/model-files.ts';
 import { launchWithExtension, openMockSite } from '../fixtures.ts';
 import { startMockSite, type MockSite } from '../mock-site/server.ts';
 import { TEST_MODEL_FILES } from '../model-cache.ts';
-import { realClick } from '../real-click.ts';
+import { canCapture, realClick } from '../real-click.ts';
 
 const PROD_DIR = fileURLToPath(new URL('../../dist/prod', import.meta.url));
-
-const canCapture = (sw: Worker): Promise<boolean> =>
-  sw.evaluate(() => chrome.tabs.captureVisibleTab({ format: 'png' }).then(() => true, () => false));
 
 /** 把模型放進外掛的快取，外掛就不用每次從 Hugging Face 下載 128 MB；key 跟外掛自己下載時一樣。 */
 async function seedModels(sw: Worker, site: MockSite): Promise<void> {
@@ -41,7 +38,7 @@ test('正式版：點圖示後真正的側邊欄出現逐字稿，再點一次�
   try {
     const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     // 全新安裝會打開設定引導頁；等它出現，安裝的處理才算做完，不會蓋掉下面寫的設定
-    await expect.poll(() => context.pages().some((p) => p.url().includes('/onboarding.html'))).toBe(true);
+    await expect.poll(() => context.pages().some((p) => p.url().includes('/onboarding.html')), { message: '全新安裝打開設定引導頁' }).toBe(true);
     // 讀者在引導頁選「先不填 API key」之後的狀態：只有逐字稿，不翻譯
     await sw.evaluate(() => chrome.storage.local.set({ ownKeySkipped: true, onboarding: 'done' }));
     await seedModels(sw, site);

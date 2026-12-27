@@ -5,8 +5,8 @@
 import type { Locator } from '@playwright/test';
 import { HOVER_DWELL_MS } from '../../src/content/hover-intent.ts';
 import { groundTruthPageTexts } from '../../src/testing/synthetic.ts';
-import { shownTranslations } from '../overlay-helpers.ts';
-import { coverFirstPages, FIRST_PAGES, GREETING_ZH, greetingCenter, TWO_PAGES } from './canvas-site.ts';
+import { GREETING_ZH, shownTranslations } from '../overlay-helpers.ts';
+import { coverFirstPages, FIRST_PAGES, greetingCenter, TWO_PAGES } from './canvas-site.ts';
 import { expect, test, type ContentTab } from './fixtures.ts';
 
 test.use({ viewport: TWO_PAGES });

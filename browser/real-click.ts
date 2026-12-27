@@ -2,7 +2,7 @@
  * 真的點外掛圖示，並讀 Chrome 打開的真正側邊欄（#428）。側邊欄不是分頁，Playwright 的 context.pages() 裡沒有它，
  * 所以用 CDP attach 上去執行程式。
  */
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { clickExtensionIcon, type Send } from '../scripts/icon-click.ts';
 
 export interface RealClick {
@@ -17,6 +17,10 @@ export interface RealClick {
   /** 關掉 SW，跟閒置太久被 Chrome 回收一樣：記憶體裡的東西都不見，有事件時才再醒來。 */
   killServiceWorker(): Promise<void>;
 }
+
+/** 外掛現在能不能截目前的分頁（有沒有拿到 activeTab）。會用掉 Chrome 每秒 2 次的截圖額度，不要跟外掛的掃描同時做。 */
+export const canCapture = (sw: Worker): Promise<boolean> =>
+  sw.evaluate(() => chrome.tabs.captureVisibleTab({ format: 'png' }).then(() => true, () => false));
 
 /** target 或它的 session 已經不在了：不是錯誤，回傳 undefined。其他錯誤照丟。 */
 function ifClosed(error: Error): undefined {

@@ -34,6 +34,20 @@ test.beforeEach(async ({ context }) => {
 const statusTexts = (page: Page) => page.evaluate(() => window.__statusTexts ?? []);
 
 test.describe(() => {
+  // OCR 慢一點，處理中的狀態才會出現
+  test.use({ fakeOcrDelayMs: 1500 });
+
+  test('翻譯途中說「處理中」，翻完說翻譯完成、再收起', async ({ context, sw, extensionId, mockSite }) => {
+    const { page } = await activateOnMockSite({ context, sw, extensionId, mockSite });
+    await expect.poll(() => statusTexts(page)).toContainEqual(expect.stringContaining('2 頁翻譯完成'));
+    await expect(status(page)).toHaveCount(0);
+    const texts = await statusTexts(page);
+    expect(texts[0]).toMatch(/頁處理中/);
+    expect(texts.at(-1)).toContain('2 頁翻譯完成');
+  });
+});
+
+test.describe(() => {
   // 處理中要過很久才出現：命中快取在機器再忙時也趕得上，這裡只測「命中快取送出摘要、不畫處理中」的接線；
   // 命中快取要多快、處理中什麼時候出現的規則在 status-timing.test.ts
   test.use({ statusTiming: { showDelayMs: 10_000 } });

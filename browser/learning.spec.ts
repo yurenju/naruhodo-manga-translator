@@ -5,12 +5,9 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { activateOnMockSite, expect, openSidePanel, test } from './fixtures.ts';
-import { overlayTexts, pageMode, shownTranslations } from './overlay-helpers.ts';
+import { GREETING_ZH, overlayTexts, pageMode, shownTranslations } from './overlay-helpers.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
-
-/** p01 t1：おはよう！今日は早いね（おはよう！きょうははやいね） */
-const GREETING_ZH = '早安！今天好早喔';
 
 const firstTranscript = (panel: Page): Locator =>
   panel.getByRole('list', { name: 'Page' }).getByRole('listitem', { name: '第 1 頁' }).getByRole('list', { name: '逐字稿' });

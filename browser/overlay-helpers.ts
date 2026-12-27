@@ -1,6 +1,9 @@
 /** 覆蓋層的 e2e 共用量測。覆蓋層在 open shadow root 裡（[data-naruhodo-overlay] 是 shadow host）。 */
 import type { Locator, Page } from '@playwright/test';
 
+/** 第 1 頁（p01 t1）問候句的譯文；原文是「おはよう！今日は早いね」（きょうははやいね）。 */
+export const GREETING_ZH = '早安！今天好早喔';
+
 export interface ScreenRect {
   x: number;
   y: number;

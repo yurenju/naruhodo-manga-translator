@@ -6,11 +6,9 @@
 import type { Locator, Page } from '@playwright/test';
 import { activateOnMockSite, expect, test } from './fixtures.ts';
 import { fakeSpeechSynthesis, finishSpeaking, spoken } from './fake-speech.ts';
+import { GREETING_ZH } from './overlay-helpers.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
-
-/** p01 t1：おはよう！今日は早いね */
-const GREETING_ZH = '早安！今天好早喔';
 
 const firstTranscript = (panel: Page): Locator =>
   panel.getByRole('list', { name: 'Page' }).getByRole('listitem', { name: '第 1 頁' }).getByRole('list', { name: '逐字稿' });

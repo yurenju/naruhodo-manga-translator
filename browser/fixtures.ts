@@ -40,7 +40,6 @@ export async function launchWithExtension(
   userDataDir: string,
   realDeviceScaleFactor?: number,
   extensionDir = EXTENSION_DIR,
-  scrollbars = false,
 ): Promise<BrowserContext> {
   const temporary = userDataDir === '';
   if (temporary) userDataDir = await mkdtemp(join(tmpdir(), 'manga-e2e-'));
@@ -49,8 +48,6 @@ export async function launchWithExtension(
     channel: 'chromium',
     // 雲端環境沒有 repo 那一版的 Chromium，用它預先裝好的
     executablePath: chromiumOverride(chromium.executablePath(), existsSync),
-    // headless 預設 --hide-scrollbars：捲軸不占寬度。量「捲軸出現把版面擠窄」的測試要真的捲軸
-    ...(scrollbars ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}),
     args: [
       `--disable-extensions-except=${extensionDir}`,
       `--load-extension=${extensionDir}`,
@@ -117,8 +114,6 @@ export const test = base.extend<{
   realDeviceScaleFactor: number | undefined;
   /** 用讀者的權限：沒有 <all_urls>，要真的點圖示（browser/real-click.ts）才拿得到 activeTab；預設 false。 */
   readerPermissions: boolean;
-  /** 捲軸占寬度（拿掉 headless 的 --hide-scrollbars）；預設 false。 */
-  scrollbars: boolean;
   /** 用 FakeEngine 取代 OCR 模型（ADR 0007）。browser test 的設定檔設成 true，e2e 與 smoke 用預設的 false。 */
   fakeOcr: boolean;
   /** FakeEngine 每頁故意花的時間：測佇列排程的測試需要 OCR 慢到翻頁時還沒做完。 */
@@ -146,10 +141,9 @@ export const test = base.extend<{
 }>({
   realDeviceScaleFactor: [undefined, { option: true }],
   readerPermissions: [false, { option: true }],
-  scrollbars: [false, { option: true }],
   hostedNow: [BEFORE_STOP, { option: true }],
-  context: async ({ realDeviceScaleFactor, readerPermissions, scrollbars, hostedNow }, use) => {
-    const context = await launchWithExtension('', realDeviceScaleFactor, readerPermissions ? READER_EXTENSION_DIR : undefined, scrollbars);
+  context: async ({ realDeviceScaleFactor, readerPermissions, hostedNow }, use) => {
+    const context = await launchWithExtension('', realDeviceScaleFactor, readerPermissions ? READER_EXTENSION_DIR : undefined);
     await context.addInitScript((now) => (globalThis.__hostedNow = now), hostedNow);
     await use(context);
     await context.close();

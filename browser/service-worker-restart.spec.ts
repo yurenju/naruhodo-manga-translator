@@ -25,6 +25,8 @@ test('關掉背景程式後翻到新的一頁：譯文照常出現，側邊欄�
 
   await icon.evaluateInServiceWorker('globalThis.__sameWorker = true');
   await icon.killServiceWorker();
+  // 舊的 SW 收完才翻頁，不然可能是它處理的
+  await expect.poll(() => icon.evaluateInServiceWorker('globalThis.__sameWorker')).toBeUndefined();
 
   await page.keyboard.press('ArrowLeft');
 

@@ -20,7 +20,7 @@ export async function startByClick({
     return 'clicked';
   } catch (error) {
     const reason = `不能真的點外掛圖示：${(error as Error).message}`;
-    if (!allSites) throw new Error(`${reason}。外掛現在是讀者的權限，沒有別的方法啟動；用 npm run debug:chrome 重開瀏覽器再試`, { cause: error });
+    if (!allSites) throw new Error(`${reason}。外掛現在是讀者的權限，沒有別的方法啟動；排除上面的原因再試（Chrome 不支援就換新版）`, { cause: error });
     log(`${reason}。改送 test:activate，側邊欄開成獨立視窗`);
     await sendActivate();
     return 'sent';

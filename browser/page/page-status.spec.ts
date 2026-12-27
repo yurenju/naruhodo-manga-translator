@@ -24,7 +24,7 @@ test('處理中時出現在右上角，蓋在網站的控制列上面；翻完�
   const canvas = page.locator('.viewer canvas').first();
   const before = await canvas.boundingBox();
   const status = page.locator('[data-naruhodo-status]');
-  const timing = { showDelayMs: 0, settledMs: 200, fadeMs: 50 };
+  const timing = { showDelayMs: 0, settledMs: 1_000, fadeMs: 50 };
 
   await tab.send({ type: 'content:pageStatus', panel: panel({ kind: 'working', text: '2 頁處理中' }), timing });
   await expect(status.getByText('2 頁處理中')).toBeVisible();
@@ -40,6 +40,7 @@ test('處理中時出現在右上角，蓋在網站的控制列上面；翻完�
   expect(await canvas.boundingBox()).toEqual(before);
 
   await tab.send({ type: 'content:pageStatus', panel: panel({ kind: 'settled', text: '2 頁翻譯完成' }), timing });
+  await expect(status.getByText('2 頁翻譯完成')).toBeVisible();
   await expect(status).toHaveCount(0);
   expect(await canvas.boundingBox()).toEqual(before);
 });
