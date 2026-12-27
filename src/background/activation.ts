@@ -72,9 +72,10 @@ export interface ActivationDeps {
   blockedStep(): Promise<BlockedStep | undefined>;
   /** 用新分頁打開能解決問題的那一頁（額度 0 是帳號頁，#213；其他是 onboarding 的那一步）；完成後「回到漫畫」切回 tabId。 */
   openBlockedPage(tabId: number, step: BlockedStep): Promise<void>;
-  injectContentScript(tabId: number): Promise<void>;
+  /** 注入 content script。回傳這份文件是不是第一次注入；false＝已經在了（重複注入、不換文件的網址變更）。 */
+  injectContentScript(tabId: number): Promise<boolean>;
   stopContentScript(tabId: number): Promise<void>;
-  /** 啟動中的 tab 載入完成、重新注入好了：掃描一次。載入開始時忘掉了畫面上的 Page，靜止的頁面不會自己觸發掃描（#424）。 */
+  /** 啟動中的 tab 載入了新的文件、重新注入好了：掃描一次。靜止的頁面不會自己觸發掃描，譯文不會回來（#424）。 */
   onReinjected(tabId: number): void;
   onStatusChanged(tabId: number, active: boolean): void;
   /** 新的啟動要用的 Series：網址模式 → 原名命中 → 新建 Provisional Series（series-catalog.ts）。guess 只在網址模式對不上時呼叫。 */
@@ -228,7 +229,7 @@ export function createActivation(deps: ActivationDeps) {
   async function start(tabId: number, onStarted?: () => void): Promise<void> {
     const url = await deps.getTabUrl(tabId);
     if (url === undefined) return;
-    if (!(await tryInject(tabId))) {
+    if ((await tryInject(tabId)) === 'failed') {
       // 點圖示時已經把這個 tab 的 side panel 設成 enabled：沒啟動就收回來（#269）
       await ignoreFailure(deps.disableSidePanel(tabId), '注入失敗多半是 tab 關了或換到不能注入的頁面，side panel 跟著不在');
       return;
@@ -298,13 +299,13 @@ export function createActivation(deps: ActivationDeps) {
     if (state) await store.set(tabId, { ...state, seriesId, by: state.seriesId === seriesId ? state.by : 'manual' });
   }
 
-  async function tryInject(tabId: number): Promise<boolean> {
+  /** new＝這份文件第一次注入；kept＝content script 本來就在。 */
+  async function tryInject(tabId: number): Promise<'new' | 'kept' | 'failed'> {
     try {
-      await deps.injectContentScript(tabId);
-      return true;
+      return (await deps.injectContentScript(tabId)) ? 'new' : 'kept';
     } catch (e) {
       console.warn('content script injection failed', e);
-      return false;
+      return 'failed';
     }
   }
 
@@ -348,7 +349,8 @@ export function createActivation(deps: ActivationDeps) {
     if (change.url !== undefined && !(await followSeries(tabId, state, change.url))) guessAfterNavigation(tabId, change.status !== 'loading');
     if (change.status === 'complete') {
       // 重新注入失敗通常是 activeTab 授權已失效，只能等使用者再點一次圖示。
-      if (!(await tryInject(tabId))) {
+      const injected = await tryInject(tabId);
+      if (injected === 'failed') {
         await markInactiveAndDisablePanel(tabId);
         return;
       }
@@ -358,7 +360,9 @@ export function createActivation(deps: ActivationDeps) {
         return;
       }
       navigating.get(tabId)?.start?.();
-      deps.onReinjected(tabId);
+      // pushState、replaceState、換 hash 也會送 complete，但文件沒換、覆蓋層還在：翻頁由 content script 的訊號等動畫做完再掃，
+      // 這裡馬上掃會截到翻到一半的畫面，也會把還在翻譯的頁再送一次
+      if (injected === 'new') deps.onReinjected(tabId);
     }
   }
 

@@ -36,6 +36,8 @@ function fakeChrome(urls: Record<number, string>) {
   };
   const statusEvents: [number, boolean][] = [];
   const failInjectionFor = new Set<number>();
+  /** 文件沒換、content script 還在的 tab（pushState、replaceState）。 */
+  const sameDocumentFor = new Set<number>();
   const createdSeries: string[] = [];
   /** 網址模式：網址 → Series ID。 */
   const patterns = new Map<string, string>();
@@ -73,6 +75,7 @@ function fakeChrome(urls: Record<number, string>) {
     injectContentScript: async (tabId) => {
       if (failInjectionFor.has(tabId)) throw new Error('Cannot access contents of the page');
       calls.injected.push(tabId);
+      return !sameDocumentFor.has(tabId);
     },
     stopContentScript: async (tabId) => void calls.stopped.push(tabId),
     onStatusChanged: (tabId, active) => void statusEvents.push([tabId, active]),
@@ -105,6 +108,7 @@ function fakeChrome(urls: Record<number, string>) {
     panels,
     statusEvents,
     failInjectionFor,
+    sameDocumentFor,
     urls,
     createdSeries,
     patterns,
@@ -574,6 +578,20 @@ describe('tab 生命週期', () => {
     expect(injectedWhenScanned).toEqual([2]);
   });
 
+  it('網址變了但文件沒換（pushState、replaceState）：不掃描，翻頁由 content script 的訊號觸發', async () => {
+    // Chrome 這時也送 loading 與 complete（Chromium 159 實測）
+    const chrome = fakeChrome({ 1: EPISODE });
+    const activation = createActivation(chrome.deps);
+    await activation.activate(1);
+    chrome.sameDocumentFor.add(1);
+
+    await activation.handleTabUpdated(1, { status: 'loading', url: `${EPISODE}?page=2` });
+    await activation.handleTabUpdated(1, { status: 'complete' });
+
+    expect(chrome.reinjected).toEqual([]);
+    expect(await activation.isActive(1)).toBe(true);
+  });
+
   it('停止之後重新整理：不掃描', async () => {
     const chrome = fakeChrome({ 1: EPISODE });
     const activation = createActivation(chrome.deps);
@@ -606,6 +624,7 @@ describe('tab 生命週期', () => {
     chrome.deps.injectContentScript = async () => {
       await activation.stop(1);
       chrome.calls.stopped.length = 0;
+      return true;
     };
 
     await activation.handleTabUpdated(1, { status: 'complete' });
