@@ -9,6 +9,7 @@ let e2eDir: string;
 let debugDir: string;
 let e2eGatewayDir: string;
 let e2eReaderDir: string;
+let debugReaderDir: string;
 
 /** debug 與 e2e build 用：本地的翻譯經 AI Gateway（ADR 0019，src/testing/test-api-key.ts 的 anthropicEndpoint）。prod build 也給，證明會被忽略。 */
 const ENDPOINT = { url: 'https://gateway.example/anthropic/v1/messages', headers: { 'cf-aig-authorization': 'Bearer gw-token' } };
@@ -19,17 +20,19 @@ beforeAll(async () => {
   debugDir = await mkdtemp(join(tmpdir(), 'manga-debug-'));
   e2eGatewayDir = await mkdtemp(join(tmpdir(), 'manga-e2e-gateway-'));
   e2eReaderDir = await mkdtemp(join(tmpdir(), 'manga-e2e-reader-'));
+  debugReaderDir = await mkdtemp(join(tmpdir(), 'manga-debug-reader-'));
   await Promise.all([
     build({ e2e: false, outDir: prodDir, anthropicEndpoint: ENDPOINT }),
     build({ e2e: true, outDir: e2eDir }),
     build({ e2e: true, outDir: e2eReaderDir, allSites: false }),
+    build({ e2e: false, debug: true, outDir: debugReaderDir, allSites: false, anthropicEndpoint: ENDPOINT }),
     build({ e2e: false, debug: true, outDir: debugDir, anthropicEndpoint: ENDPOINT }),
     build({ e2e: true, outDir: e2eGatewayDir, workerPort: E2E_WORKER_PORTS.first, anthropicEndpoint: ENDPOINT }),
   ]);
 }, 30_000);
 
 afterAll(async () => {
-  await Promise.all([prodDir, e2eDir, debugDir, e2eGatewayDir, e2eReaderDir].map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all([prodDir, e2eDir, debugDir, e2eGatewayDir, e2eReaderDir, debugReaderDir].map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 const readJson = async (dir: string, file: string) => JSON.parse(await readFile(join(dir, file), 'utf8'));
@@ -216,6 +219,13 @@ describe('debug build', () => {
     expect(manifest.permissions).toEqual(prodManifest.permissions);
     expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(await readText(debugDir, 'background.js')).toContain('test:activate');
+  });
+
+  it('debug:chrome --reader-permissions 的那份（#429）：沒有 <all_urls>，其他一樣', async () => {
+    const [reader, debug] = await Promise.all([debugReaderDir, debugDir].map((dir) => readJson(dir, 'manifest.json')));
+
+    expect(reader).not.toHaveProperty('host_permissions');
+    expect({ ...reader, host_permissions: ['<all_urls>'] }).toEqual(debug);
   });
 
   it('Hosted Translation 連開發者自己跑的 `npm run worker:dev`（port 8787）', async () => {

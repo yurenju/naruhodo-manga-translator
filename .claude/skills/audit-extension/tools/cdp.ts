@@ -64,7 +64,7 @@ async function viewport(cdp: Cdp, sessionId: string): Promise<{ width: number; h
 /** 接上 side panel：cdp.ts 其他指令只認 http(s) 分頁，看不到 chrome-extension:// 的 side panel。 */
 async function attachPanel(cdp: Cdp, tab: string | undefined): Promise<string> {
   const { targetInfos } = (await cdp.send('Target.getTargets')) as { targetInfos: (PageTarget & { type: string })[] };
-  const panels = targetInfos.filter((t) => t.type === 'page' && t.url.includes('/sidepanel.html') && (tab === undefined || t.url.endsWith(`tabId=${tab}`)));
+  const panels = targetInfos.filter((t) => t.url.includes('/sidepanel.html') && (tab === undefined || t.url.endsWith(`tabId=${tab}`)));
   if (panels.length !== 1)
     throw new Error(`找到 ${panels.length} 個 side panel${tab === undefined ? '，用 --tab <tabId> 指定' : ''}：\n${panels.map((t) => t.url).join('\n')}`);
   const { sessionId } = (await cdp.send('Target.attachToTarget', { targetId: panels[0]!.targetId, flatten: true })) as { sessionId: string };

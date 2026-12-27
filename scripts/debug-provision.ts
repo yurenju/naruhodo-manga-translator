@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process';
 import { posix, win32 } from 'node:path';
 import { evalInExtensionsPage, isListening, poll, withExtensionPage, type Cdp } from './debug-cdp.ts';
+import { ALLOW_ICON_CLICK } from './icon-click.ts';
 import { INSTALLED_CHROMIUM } from './installed-chromium.ts';
 
 type Env = Record<string, string | undefined>;
@@ -63,7 +64,7 @@ export function browserPlan(options: {
   const executable = options.chrome ?? (classic ? options.windowsChrome : options.playwrightChromium);
   const profile = options.profile ?? path.join(options.dataDir, fresh ? 'fresh-profile' : headless ? 'headless-profile' : 'chrome-profile');
   const loadExtension = options.loadExtension ?? (options.chrome === undefined && !classic);
-  const args = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check'];
+  const args = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', ALLOW_ICON_CLICK];
   if (headless) args.push('--headless=new', `--window-size=${HEADLESS_WINDOW}`);
   // 跟 browser/fixtures.ts 一樣兩個都要帶，Chromium 才會載入
   if (loadExtension) args.push(`--disable-extensions-except=${options.extensionDir}`, `--load-extension=${options.extensionDir}`);

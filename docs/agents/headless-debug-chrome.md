@@ -51,7 +51,7 @@ Start the recorder in a Terminal panel tab (it runs until the browser closes):
 npm run debug:chrome -- --headless
 ```
 
-It builds the debug extension, launches Chromium with `--headless=new`, its own `headless-profile` and `--load-extension`, reloads the extension (re-enabling it: headless Chromium disables an unpacked extension after a reload), then sends `test:provision`, which sets Own API Key mode, the current data consent, onboarding done and a placeholder key (the real one is in the gateway). It is ready when it prints `錄製中 →`. Add `--fresh` to start from an empty `fresh-profile` instead (it is wiped on every `--fresh` launch; the other profiles are never touched).
+It builds the debug extension, launches Chromium with `--headless=new`, its own `headless-profile` and `--load-extension`, reloads the extension (re-enabling it: headless Chromium disables an unpacked extension after a reload), then sends `test:provision`, which sets Own API Key mode, the current data consent, onboarding done and a placeholder key (the real one is in the gateway). It is ready when it prints `錄製中 →`. Add `--fresh` to start from an empty `fresh-profile` instead (it is wiped on every `--fresh` launch; the other profiles are never touched), and `--reader-permissions` for a build with the published extension's permissions ([when to use it](real-site-debugging.md#testing-with-the-readers-permissions)).
 
 Setup always happens before activation, because activating while translation is not possible skips the series-name guess.
 
@@ -71,6 +71,6 @@ npm run debug:summary
 - `wheel <dy> [--x <n> --y <n>]`, `click <x> <y>`: mouse input in CSS px.
 - `--url <part>` picks the tab when several are open.
 
-`debug:activate`, `debug:panel`, `debug:eval`, `debug:find` and `debug:summary` work as in [real-site-debugging.md](real-site-debugging.md). After a code change: `npm run debug:reload`, then `goto` the page again and `debug:activate`. The translation endpoint is baked into the debug build, so `debug:reload` needs the same `NARUHODO_ANTHROPIC_BASE_URL` / `NARUHODO_AIG_TOKEN` (or re-runs itself under 1Password to get them); it prints where translation goes after every build.
+`debug:activate`, `debug:panel`, `debug:eval`, `debug:find` and `debug:summary` work as in [real-site-debugging.md](real-site-debugging.md): `debug:activate` clicks the real icon and opens the real side panel here too. After a code change: `npm run debug:reload`, then `goto` the page again and `debug:activate` (started with `--reader-permissions`? pass it to `debug:reload` too). The translation endpoint is baked into the debug build, so `debug:reload` needs the same `NARUHODO_ANTHROPIC_BASE_URL` / `NARUHODO_AIG_TOKEN` (or re-runs itself under 1Password to get them); it prints where translation goes after every build.
 
 To stop the browser, close it over CDP or kill it: `pkill -f naruhodo/headless-profile` (or `fresh-profile`).

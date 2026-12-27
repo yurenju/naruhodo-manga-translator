@@ -1,23 +1,25 @@
 /**
  * 在開著的 debug Chrome（npm run debug:chrome）裡，不靠點擊操作外掛與漫畫分頁（#112、#369）：
- *   npm run debug:panel      把漫畫分頁的 side panel 開成獨立視窗（真的 side panel 要使用者手勢才打得開）
- *   npm run debug:activate   打開（或沿用）那個 side panel 視窗，再送 test:activate，等同點外掛圖示
+ *   npm run debug:activate   真的點外掛圖示：Chrome 給 activeTab、打開真正的側邊欄；已經啟動就不動
+ *   npm run debug:panel      把漫畫分頁的 side panel 開成獨立視窗，不啟動
  *   npm run debug:drive -- goto <url> [--new]        漫畫分頁換到這個網址（沒有分頁或給了 --new 就開一個新的）
  *   npm run debug:drive -- screenshot [--out <檔案>] 漫畫分頁的截圖（含疊上去的譯文）；沒給 --out 就存在 DEBUG_DIR/screenshots/
  *   npm run debug:drive -- key <鍵>                  按一下鍵（ArrowLeft、ArrowRight、PageDown…，見 KEY_CODES）
  *   npm run debug:drive -- wheel <dy> [--x <n> --y <n>]  在 (x, y)（預設畫面中央）捲動 dy CSS px，負數往上
  *   npm run debug:drive -- click <x> <y>             在 (x, y) 點一下（CSS px，相對於分頁的可視範圍）
  *
- * debug build 跟 e2e build 一樣有 <all_urls> 與 test:activate，啟動不需要 activeTab。
- * 所以只跟 activeTab 有關的 bug 這樣重現不了，要請使用者點圖示（docs/agents/real-site-debugging.md）。
+ * Chrome 不讓點圖示時（scripts/debug-activate.ts），debug:activate 印出原因，開 side panel 視窗、送 test:activate：
+ * debug build 有 <all_urls>，啟動不需要 activeTab。
  *
  * 選項：--url <字串>（挑 url 含它的分頁；沒給：panel／activate 用最後聚焦視窗的作用中分頁，其他用最近用過的網頁分頁）、--port <n>
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { attachPage, connectCdp, extensionId, isListening, poll, WAIT_MS, withExtensionPage, type Cdp } from './debug-cdp.ts';
+import { startByClick } from './debug-activate.ts';
 import { DEBUG_DIR } from './debug-chrome.ts';
 import { sessionName } from './debug-session.ts';
+import { clickExtensionIcon } from './icon-click.ts';
 import { candidateTargets, KEY_CODES, panelTarget, pickMangaTab, type ChromeTab, type TargetInfo } from './debug-targets.ts';
 
 const DEFAULT_PORT = 9222;
@@ -46,60 +48,104 @@ const number = (value: string | undefined, name: string): number => {
   return n;
 };
 
-/** panel／activate：開外掛的 side panel 視窗，activate 再送 test:activate。 */
-async function drivePanel(cdp: Cdp, command: string, urlFilter: string | undefined): Promise<void> {
+/** 漫畫分頁：id 在讀者的權限下，要等點了圖示（拿到 activeTab）才查得到。 */
+interface MangaTab {
+  id: number | undefined;
+  url: string;
+}
+
+/**
+ * panel：開外掛的 side panel 視窗。activate：真的點圖示，打開真正的側邊欄；點不到才開 side panel 視窗、送 test:activate
+ * （scripts/debug-activate.ts）。
+ */
+async function drivePanel(cdp: Cdp, port: number, command: string, urlFilter: string | undefined): Promise<void> {
   const id = await extensionId(cdp);
   if (id === undefined) throw new Error('debug Chrome 裡還沒載入外掛：請使用者在 chrome://extensions 載入未封裝項目（只有第一次）');
   const origin = `chrome-extension://${id}`;
 
   await withExtensionPage(cdp, origin, async (helper) => {
-    const { tabs, lastFocusedWindowId } = (await helper(`(async () => {
-      const tabs = await chrome.tabs.query({});
-      const focused = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => undefined);
-      return { tabs: tabs.map((t) => ({ id: t.id, url: t.url || t.pendingUrl || '', active: t.active, windowId: t.windowId })), lastFocusedWindowId: focused?.id };
-    })()`)) as { tabs: ChromeTab[]; lastFocusedWindowId?: number };
-    const tab = pickMangaTab(tabs, lastFocusedWindowId, urlFilter);
+    const allSites = (await helper('chrome.runtime.getManifest().host_permissions !== undefined')) === true;
+    const queryTabs = async () =>
+      (await helper(`(async () => {
+        const tabs = await chrome.tabs.query({});
+        const focused = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => undefined);
+        return { tabs: tabs.map((t) => ({ id: t.id, url: t.url || t.pendingUrl || '', active: t.active, windowId: t.windowId })), lastFocusedWindowId: focused?.id };
+      })()`)) as { tabs: ChromeTab[]; lastFocusedWindowId?: number };
+    const tabIdOf = async (url: string) => (await queryTabs()).tabs.find((t) => t.url === url)?.id;
+
+    async function pickTab(): Promise<MangaTab | undefined> {
+      if (allSites) {
+        const { tabs, lastFocusedWindowId } = await queryTabs();
+        return pickMangaTab(tabs, lastFocusedWindowId, urlFilter);
+      }
+      // 讀者的權限下外掛看不到分頁的網址，改問 Chrome（最近用過的在前）
+      const url = candidateTargets(await listTargets(port), 'page', urlFilter)[0]?.url;
+      return url === undefined ? undefined : { id: await tabIdOf(url), url };
+    }
+    const tab = await pickTab();
     if (!tab)
       throw new Error(
         urlFilter === undefined ? '挑不出漫畫分頁：沒有開著的網頁，或好幾個視窗都有網頁（用 --url 指定）' : `找不到 url 含「${urlFilter}」的分頁`,
       );
-    console.error(`分頁 ${tab.id} → ${tab.url}`);
+    console.error(`分頁 → ${tab.url}`);
 
-    const panelUrl = `${origin}/sidepanel.html?tabId=${tab.id}`;
-    const findPanel = async () => {
+    const findPanel = async (tabId: number | undefined) => {
+      if (tabId === undefined) return undefined;
       const { targetInfos } = await cdp.send('Target.getTargets');
       return panelTarget(
         (targetInfos as { targetId: string; type: string; url: string }[]).map((t) => ({ id: t.targetId, type: t.type, url: t.url })),
         origin,
-        tab.id,
+        tabId,
       );
     };
-    if ((await findPanel()) === undefined) {
-      await helper(`chrome.windows.create({ url: ${JSON.stringify(panelUrl)}, focused: false, ...${JSON.stringify(PANEL_WINDOW)} }).then(() => true)`);
-      if (!(await poll(async () => (await findPanel()) !== undefined))) throw new Error('side panel 視窗沒有打開');
-      console.log(`已開 side panel 視窗：${panelUrl}`);
-    } else console.log(`沿用已開的 side panel 視窗：${panelUrl}`);
+    /** 已啟動的 side panel 標題列有「停止」（U16 起不再另外標「已啟動」）。 */
+    const isActive = async (tabId: number | undefined) => {
+      const panel = await findPanel(tabId);
+      return panel !== undefined && (await (await attachPage(cdp, panel.id))(`document.querySelector('.panel-header__stop') !== null`)) === true;
+    };
 
-    if (command !== 'activate') return;
-    // SW 卡住時 sendMessage 永遠不會回來，不能讓指令跟著卡住
-    const responded = await helper(`Promise.race([
-      chrome.runtime.sendMessage({ type: 'test:activate', tabId: ${tab.id} }).then(() => true),
-      new Promise((resolve) => setTimeout(() => resolve(false), ${ACTIVATE_TIMEOUT_MS})),
-    ])`);
-    if (responded !== true) throw new Error(`SW ${ACTIVATE_TIMEOUT_MS / 1000} 秒內沒有完成啟動：看 debug:summary`);
-    const panel = await attachPage(cdp, (await findPanel())!.id);
-    // 已啟動的 side panel 標題列有「停止」（U16 起不再另外標「已啟動」）
-    const active = await poll(async () => (await panel(`document.querySelector('.panel-header__stop') !== null`)) === true);
-    console.log(active ? '已啟動（side panel 有「停止」）' : `已送出啟動，但 side panel ${WAIT_MS / 1000} 秒內沒有出現「停止」：看 debug:summary`);
+    async function openPanelWindow(tabId: number): Promise<void> {
+      const panelUrl = `${origin}/sidepanel.html?tabId=${tabId}`;
+      if ((await findPanel(tabId)) !== undefined) return console.log(`沿用已開的 side panel：${panelUrl}`);
+      await helper(`chrome.windows.create({ url: ${JSON.stringify(panelUrl)}, focused: false, ...${JSON.stringify(PANEL_WINDOW)} }).then(() => true)`);
+      if (!(await poll(async () => (await findPanel(tabId)) !== undefined))) throw new Error('side panel 視窗沒有打開');
+      console.log(`已開 side panel 視窗：${panelUrl}`);
+    }
+
+    if (command === 'panel') {
+      if (tab.id === undefined) throw new Error('外掛現在是讀者的權限，還沒啟動就查不到分頁：用 npm run debug:activate');
+      return openPanelWindow(tab.id);
+    }
+
+    // 圖示是開關：已經啟動、側邊欄也開著時再點就停止了
+    if (await isActive(tab.id)) return console.log('已經啟動了');
+    const how = await startByClick({
+      click: () => clickExtensionIcon((method, params) => cdp.send(method, params), id, tab.url),
+      async sendActivate() {
+        await openPanelWindow(tab.id!);
+        // SW 卡住時 sendMessage 永遠不會回來，不能讓指令跟著卡住
+        const responded = await helper(`Promise.race([
+          chrome.runtime.sendMessage({ type: 'test:activate', tabId: ${tab.id} }).then(() => true),
+          new Promise((resolve) => setTimeout(() => resolve(false), ${ACTIVATE_TIMEOUT_MS})),
+        ])`);
+        if (responded !== true) throw new Error(`SW ${ACTIVATE_TIMEOUT_MS / 1000} 秒內沒有完成啟動：看 debug:summary`);
+      },
+      allSites,
+      log: (text) => console.log(text),
+    });
+    const active = await poll(async () => isActive(tab.id ?? (await tabIdOf(tab.url))));
+    const start = how === 'clicked' ? '已點外掛圖示' : '已送出啟動';
+    console.log(active ? `${start}，已啟動（側邊欄有「停止」）` : `${start}，但側邊欄 ${WAIT_MS / 1000} 秒內沒有出現「停止」：看 debug:summary`);
     if (!active) process.exitCode = 1;
   });
 }
 
+const listTargets = async (port: number) => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as TargetInfo[];
+
 /** goto／screenshot／key／wheel／click：直接用 CDP 操作漫畫分頁，跟外掛無關。 */
 async function drivePage(cdp: Cdp, port: number, command: string, urlFilter: string | undefined): Promise<void> {
   const args = positionals();
-  const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as TargetInfo[];
-  let tab = candidateTargets(targets, 'page', urlFilter)[0];
+  let tab = candidateTargets(await listTargets(port), 'page', urlFilter)[0];
 
   if (command === 'goto') {
     const url = args[0];
@@ -164,7 +210,7 @@ async function main(): Promise<void> {
 
   const cdp = await connectCdp(port);
   try {
-    if (PANEL_COMMANDS.includes(command)) await drivePanel(cdp, command, option('--url'));
+    if (PANEL_COMMANDS.includes(command)) await drivePanel(cdp, port, command, option('--url'));
     else await drivePage(cdp, port, command, option('--url'));
   } finally {
     cdp.close();

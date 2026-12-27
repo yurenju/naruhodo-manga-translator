@@ -1,6 +1,7 @@
 /**
  * 用 CDP 真的點外掛圖示（#428）：`Extensions.triggerAction` 走 Chrome 自己的 action，會給 activeTab、
- * 算使用者手勢（真正的側邊欄打得開），跟讀者點的一樣。瀏覽器啟動時要帶 ALLOW_ICON_CLICK。
+ * 算使用者手勢（真正的側邊欄打得開），跟讀者點的一樣。瀏覽器啟動時帶 ALLOW_ICON_CLICK
+ * （Chromium 159 走 --remote-debugging-port 時不帶也點得到，但這組 CDP 方法是用這個旗標開放的，不靠例外）。
  * browser test（browser/real-click.ts）與 debug 工具（scripts/debug-drive.ts）共用。
  */
 

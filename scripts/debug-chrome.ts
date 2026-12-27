@@ -11,10 +11,13 @@
  * 重新載入後用 test:provision 寫好自備金鑰的設定，不需要任何人點。--fresh：用每次清空的 profile，一樣自動設定。
  * 翻譯經 AI Gateway，Anthropic key 由 gateway 保管（ADR 0020），外掛裡只填佔位值；gateway 設定不在環境裡就用 1Password（scripts/with-op.ts）。
  *
+ * --reader-permissions：外掛不宣告 <all_urls>，權限跟讀者裝的一樣，用來看某個網站在讀者那邊能不能用（#429）。debug:reload 也要帶，
+ * 不然就換回平常的 build。
+ *
  * 錄到的東西寫在 DEBUG_DIR/<session>/：trace.jsonl 一行一筆（src/shared/debug-trace.ts 的記錄，加上外掛各 context 的
  * console 警告／錯誤與未捕捉的例外），圖片（截圖、縮圖、偵測疊圖）在 images/。真實網站的頁面只為了除錯暫存，不要 commit。
  *
- * 選項：--headless、--fresh、--chrome <path>（例如 Playwright 的 Chromium）、--profile <dir>、--port <n>、--load-extension（只有 Chromium 認得）
+ * 選項：--headless、--fresh、--reader-permissions、--chrome <path>（例如 Playwright 的 Chromium）、--profile <dir>、--port <n>、--load-extension（只有 Chromium 認得）
  * --profile 用短路徑：Chrome 在 profile 底下的 IndexedDB 路徑很深，超過 Windows 260 字元時外掛的 IndexedDB 會開不起來（LOCK: File not found）。
  */
 import { existsSync } from 'node:fs';
@@ -174,6 +177,7 @@ function option(name: string): string | undefined {
 async function main(): Promise<void> {
   const port = Number(option('--port') ?? DEFAULT_PORT);
   const reload = process.argv.includes('--reload');
+  const readerPermissions = process.argv.includes('--reader-permissions');
   const plan = browserPlan({
     platform: process.platform,
     headless: process.argv.includes('--headless'),
@@ -191,8 +195,8 @@ async function main(): Promise<void> {
   if (!readyOrRerunUnderOp(gatewayProblem(process.env), [process.execPath, ...process.argv.slice(1)])) return;
 
   const endpoint = anthropicEndpoint(process.env);
-  await build({ e2e: false, debug: true, outDir: EXTENSION_DIR, anthropicEndpoint: endpoint });
-  console.log(`built debug → ${EXTENSION_DIR}（翻譯送到 ${new URL(endpoint.url).origin}）`);
+  await build({ e2e: false, debug: true, outDir: EXTENSION_DIR, ...(readerPermissions ? { allSites: false } : {}), anthropicEndpoint: endpoint });
+  console.log(`built debug${readerPermissions ? '（讀者的權限）' : ''} → ${EXTENSION_DIR}（翻譯送到 ${new URL(endpoint.url).origin}）`);
 
   if (reload) {
     if (!(await isListening(port))) throw new Error(`port ${port} 沒有開著的瀏覽器；先跑 npm run debug:chrome`);

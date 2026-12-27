@@ -26,7 +26,12 @@ describe('browserPlan：開哪個瀏覽器、用哪個 profile、帶哪些參數
     expect(plan.executable).toBe('C:\\chrome.exe');
     expect(plan.profile).toBe('C:\\d\\chrome-profile');
     expect(plan.provision).toBe(false);
-    expect(plan.args).toEqual(['--remote-debugging-port=9222', '--user-data-dir=C:\\d\\chrome-profile', '--no-first-run', '--no-default-browser-check']);
+    expect(plan.args).toEqual(['--remote-debugging-port=9222', '--user-data-dir=C:\\d\\chrome-profile', '--no-first-run', '--no-default-browser-check', '--enable-unsafe-extension-debugging']);
+  });
+
+  it('每一種都帶上讓 debug:activate 真的點圖示的參數（#429）', () => {
+    for (const [headless, fresh] of [[true, false], [false, true], [false, false]] as const)
+      expect(browserPlan({ ...base, platform: 'linux', headless, fresh }).args).toContain('--enable-unsafe-extension-debugging');
   });
 
   it('headless：Playwright Chromium、專用的 profile、自己載入外掛、自動設定', () => {
