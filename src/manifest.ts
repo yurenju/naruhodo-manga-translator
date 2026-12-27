@@ -9,7 +9,8 @@ const icons = Object.fromEntries(ICON_SIZES.map((size) => [String(size), `icons/
 
 /**
  * 權限照 spec #27 第 6 節：沒有 host_permissions、沒有靜態 content_scripts，
- * 也不用 openPanelOnActionClick（ADR 0003）。e2e build 額外宣告 <all_urls>（第 12 節）；debug build 只改名字。
+ * 也不用 openPanelOnActionClick（ADR 0003）。e2e 與 debug build 額外宣告 <all_urls>（第 12 節、#112）、名字不同；
+ * allSites: false 不宣告，權限就跟讀者裝的一樣，要真的點圖示才能用（#428）。
  *
  * 與 ADR 0003 的差異：ADR 只列 activeTab＋scripting＋sidePanel，這裡多了 offscreen（ADR 0001）
  * 與 unlimitedStorage（ADR 0002）。spec #27 第 13 節第 6 項決定以合併後的清單為準。
@@ -19,7 +20,7 @@ const icons = Object.fromEntries(ICON_SIZES.map((size) => [String(size), `icons/
  * minimum_chrome_version 142：圖示當開關、停止時用 sidePanel.close() 關掉 side panel（141，#185）；
  * 已啟動時點圖示要知道 side panel 被讀者關掉了沒，靠 sidePanel.onClosed（142，ADR 0003）。
  */
-export function buildManifest({ e2e, debug = false }: { e2e: boolean; debug?: boolean }): chrome.runtime.ManifestV3 {
+export function buildManifest({ e2e, debug = false, allSites = e2e || debug }: { e2e: boolean; debug?: boolean; allSites?: boolean }): chrome.runtime.ManifestV3 {
   return {
     manifest_version: 3,
     // 名稱帶上用途，在 Web Store 搜尋結果裡跟同名的外掛分得開；空間小的地方用 short_name
@@ -32,7 +33,7 @@ export function buildManifest({ e2e, debug = false }: { e2e: boolean; debug?: bo
     icons,
     permissions: ['activeTab', 'scripting', 'sidePanel', 'offscreen', 'storage', 'unlimitedStorage', 'contextMenus'],
     // e2e 與 debug build 不靠點圖示拿 activeTab，改由測試或 agent 送 test:activate 啟動（debug：#112）
-    ...(e2e || debug ? { host_permissions: ['<all_urls>'] } : {}),
+    ...(allSites ? { host_permissions: ['<all_urls>'] } : {}),
     background: { service_worker: 'background.js', type: 'module' },
     // hover 提示：SW 依狀態改「點一下會怎樣」（ADR 0003），內建翻譯、已登入時再加上剩餘頁數（#237）
     action: { default_title: actionTitle({ click: 'start', quotaLine: undefined }), default_icon: icons },

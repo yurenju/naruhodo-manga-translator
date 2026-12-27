@@ -1,6 +1,7 @@
 /**
  * 用法：node scripts/build.ts [--e2e | --debug]
- *   正式 build → dist/prod；e2e build → dist/e2e（多 <all_urls> 與測試入口，spec #27 第 12 節）；
+ *   正式 build → dist/prod；e2e build → dist/e2e（多 <all_urls> 與測試入口，spec #27 第 12 節），
+ *   同時建一份沒有 <all_urls> 的 → dist/e2e-reader（權限跟讀者裝的一樣，真的點圖示的測試用，#428）；
  *   debug build → dist/debug（多印除錯記錄，src/shared/trace.ts；平常由 scripts/debug-chrome.ts 建到固定位置）
  *
  * 每個入口各自用 esbuild 打包，因為格式不同：
@@ -110,12 +111,15 @@ export async function build({
   e2e,
   debug = false,
   outDir,
+  allSites,
   workerPort = E2E_WORKER_PORTS.first,
   anthropicEndpoint,
 }: {
   e2e: boolean;
   debug?: boolean;
   outDir: string;
+  /** 宣告 <all_urls>：預設只有正式 build 不宣告；e2e 與 debug build 給 false 就是讀者的權限（src/manifest.ts）。 */
+  allSites?: boolean;
   /** 只有 e2e build 用到 */
   workerPort?: number;
   /** debug 與 e2e build 用：本地的翻譯經 AI Gateway（ADR 0019，src/testing/test-api-key.ts 的 anthropicEndpoint）；正式 build 一律直接打 api.anthropic.com。 */
@@ -172,7 +176,7 @@ export async function build({
       await copyFile(join(root, from), join(outDir, to));
     }),
     ...[...STATIC_DIRS, ...(e2e ? E2E_STATIC_DIRS : [])].map(([from, to]) => cp(join(root, from), join(outDir, to), { recursive: true })),
-    writeFile(join(outDir, 'manifest.json'), JSON.stringify(buildManifest({ e2e, debug }), null, 2)),
+    writeFile(join(outDir, 'manifest.json'), JSON.stringify(buildManifest({ e2e, debug, allSites }), null, 2)),
   ]);
   if (e2e) await writeFakeEngineThumbs(outDir);
 }
@@ -199,7 +203,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const workerPort = e2e ? await pickE2eWorkerPort() : undefined;
   // 本地的翻譯一律經 AI Gateway（ADR 0019）：debug build 沒設好就報錯；e2e build 有設才帶（CI 的 browser test 不打真 API、沒有 gateway 設定）
   const anthropicEndpoint = debug || (e2e && !gatewayProblem(process.env)) ? localAnthropicEndpoint(process.env) : undefined;
-  await build({ e2e, debug, outDir, workerPort, anthropicEndpoint });
+  await Promise.all([
+    build({ e2e, debug, outDir, workerPort, anthropicEndpoint }),
+    ...(e2e ? [build({ e2e, outDir: join(root, 'dist', 'e2e-reader'), allSites: false, workerPort, anthropicEndpoint })] : []),
+  ]);
   if (workerPort) await writeFile(E2E_WORKER_PORT_FILE, String(workerPort));
   const claude = anthropicEndpoint ? `，翻譯送到 ${new URL(anthropicEndpoint.url).origin}` : '';
   console.log(`built ${flavor} → ${outDir}${workerPort ? `（本機 Worker port ${workerPort}）` : ''}${claude}`);
