@@ -4,14 +4,10 @@
  * OCR 用 FakeEngine 重播（ADR 0007），讀音來自 kuromoji、譯文來自 FakeTranslator（ground truth）。
  */
 import type { Locator, Page } from '@playwright/test';
-import { HOVER_DWELL_MS } from '../src/content/hover-intent.ts';
-import { activateOnMockSite, expect, openSidePanel, rescan, test } from './fixtures.ts';
-import { overlayTexts, pageMode, shownTranslations } from './overlay-helpers.ts';
+import { activateOnMockSite, expect, openSidePanel, test } from './fixtures.ts';
+import { GREETING_ZH, overlayTexts, pageMode, shownTranslations } from './overlay-helpers.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
-
-/** p01 t1：おはよう！今日は早いね（おはよう！きょうははやいね） */
-const GREETING_ZH = '早安！今天好早喔';
 
 const firstTranscript = (panel: Page): Locator =>
   panel.getByRole('list', { name: 'Page' }).getByRole('listitem', { name: '第 1 頁' }).getByRole('list', { name: '逐字稿' });
@@ -237,13 +233,9 @@ test('panel 開著時滑過頁面 Balloon：只畫高亮框＋編號、panel 對
   expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, after)).toBe('CANVAS');
 });
 
-test('Page Mode 學習：頁面保留日文；滑過 Balloon 的 tooltip 有原文與振り仮名、沒有譯文；hover 雙向同步；不擋點擊', async ({
-  context,
-  sw,
-  extensionId,
-  mockSite,
-}) => {
-  const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
+// tooltip 在頁面上的行為（逐步揭露、截圖後還在、不擋點擊）在 browser/page/learning.spec.ts；這裡測切到學習後跟側邊欄同步
+test('Page Mode 學習：頁面保留日文；滑過 Balloon 與滑過逐字稿那行雙向同步', async ({ context, sw, extensionId, mockSite }) => {
+  const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
   // 譯文元素藏起來後 rect 不變（visibility），還是拿它當 Balloon 的位置
   const center = await greetingOnPage(page);
   // 學習時逐字稿也藏譯文，切換前先記下第幾行
@@ -259,67 +251,11 @@ test('Page Mode 學習：頁面保留日文；滑過 Balloon 的 tooltip 有原�
   // 頁面 → panel
   await page.mouse.move(1, 1);
   await page.mouse.move(center.x, center.y);
-  await expect(tooltip).toHaveCount(1);
-  await expect(tooltip.locator('rt')).toHaveText(['きょう', 'はや']);
-  await expect(tooltip).toContainText('今日');
-  const zh = tooltip.getByText(GREETING_ZH);
-  await expect(zh).toBeHidden();
-  await expect(line).toHaveClass(/\bhl\b/);
-
-  // 逐步揭露（#75）：從 Balloon 一路移進 tooltip 的「譯」區塊，tooltip 不會消失；進了區塊才出現譯文
-  const chip = tooltip.getByText('游標移到這裡看譯文');
-  await expect(chip).toBeVisible();
-  const tooltipBox = (await tooltip.boundingBox())!;
-  const chipBox = (await chip.boundingBox())!;
-  const inChip = { x: chipBox.x + chipBox.width / 2, y: chipBox.y + chipBox.height / 2 };
-  await page.mouse.move(inChip.x, inChip.y, { steps: 20 });
-  await expect(zh).toBeVisible();
-  await expect(chip).toBeHidden();
   await expect(tooltip).toContainText('今日');
   await expect(line).toHaveClass(/\bhl\b/);
-  // 譯文早就排進版面：揭露時 tooltip 不換大小、不換位置（不會跳）
-  expect(await tooltip.boundingBox()).toEqual(tooltipBox);
-  await page.mouse.move(inChip.x + 1, inChip.y);
-  await expect(zh).toBeVisible();
-
-  // 離開 tooltip 就收起；滑回同一句，譯文又藏起來
   await page.mouse.move(1, 1);
   await expect(tooltip).toHaveCount(0);
   await expect(line).not.toHaveClass(/\bhl\b/);
-  await page.mouse.move(center.x, center.y);
-  await expect(tooltip).toHaveCount(1);
-  await expect(zh).toBeHidden();
-  await expect(chip).toBeVisible();
-
-  // 滑鼠停在 Balloon 上時重新擷取（#356）：截圖前覆蓋層連 tooltip 一起暫時藏起，截完 tooltip 要回來，不必再動滑鼠。
-  // 先看到 host 藏起又顯示（確定真的截過一次），再斷言 tooltip 還在
-  // 學習時頁面上不算「顯示著覆蓋」（shownPages 是空的），擷取完 SW 會重送同一頁的譯文、換掉整層：
-  // 也要等到換完（舊的那層被拿掉）再斷言，不然斷言會搶在換層之前就過了
-  await tooltip.evaluate((tip) => (tip.dataset.beforeRescan = ''));
-  await page.evaluate(() => {
-    const g = globalThis as unknown as { __hostVisibility: string[] };
-    g.__hostVisibility = [];
-    const observer = new MutationObserver(() =>
-      g.__hostVisibility.push([...document.querySelectorAll<HTMLElement>('[data-naruhodo-overlay]')].map((h) => h.style.visibility).join()),
-    );
-    for (const host of document.querySelectorAll('[data-naruhodo-overlay]')) observer.observe(host, { attributeFilter: ['style'] });
-  });
-  await rescan(panel, tabId);
-  await expect
-    .poll(() => page.evaluate(() => (globalThis as unknown as { __hostVisibility: string[] }).__hostVisibility.join(';')))
-    .toMatch(/hidden.*;(visible,)*visible$/);
-  await expect(page.locator('[data-naruhodo-overlay] .tip[data-before-rescan]')).toHaveCount(0);
-  await expect(tooltip).toHaveCount(1);
-  await expect(tooltip).toContainText('今日');
-  await page.mouse.move(1, 1);
-  await expect(tooltip).toHaveCount(0);
-
-  // tooltip 沒顯示時，緩衝區不生效：直接移到剛才 tooltip 的位置，不會叫出這句的 tooltip。
-  // 測「沒發生」只能等固定時間：等得明顯比換句的停留時間長，機器忙時才不會還沒輪到判斷就檢查（#347）
-  await page.mouse.move(inChip.x, inChip.y);
-  await page.waitForTimeout(HOVER_DWELL_MS * 3);
-  await expect(tooltip.filter({ hasText: '今日' })).toHaveCount(0);
-  await page.mouse.move(1, 1);
 
   // panel → 頁面
   const highlight = page.locator('[data-naruhodo-overlay] .hl.on');
@@ -327,27 +263,17 @@ test('Page Mode 學習：頁面保留日文；滑過 Balloon 的 tooltip 有原�
   await expect(highlight).toHaveCount(1);
   await panel.mouse.move(1, 1);
   await expect(highlight).toHaveCount(0);
-
-  // 點擊落到主頁面的 canvas
-  await page.evaluate(() => {
-    const g = globalThis as unknown as { __clicked: number[] };
-    g.__clicked = [];
-    const canvases = [...document.querySelectorAll('.viewer canvas')];
-    document.addEventListener('click', (e) => g.__clicked.push(canvases.indexOf(e.target as Element)));
-  });
-  await page.mouse.click(center.x, center.y);
-  expect(await page.evaluate(() => (globalThis as unknown as { __clicked: number[] }).__clicked)).toEqual([0]);
 });
 
-// #330 羅馬拼音按詞：詞怎麼切、ルビ怎麼分是 unit（romaji.test.ts、word-units.test.ts）；這裡測真的 DOM 上滑過哪個詞、
-// 兩邊一起亮的串接：side panel 用滑鼠事件，tooltip 在 pointer-events:none 的覆蓋層裡、靠座標 hit-test
-test('羅馬拼音按詞：滑過原文或羅馬拼音的詞，兩邊同一個詞一起亮；逐字稿與 tooltip 都是', async ({ context, sw, extensionId, mockSite }) => {
+// #330 羅馬拼音按詞：詞怎麼切、ルビ怎麼分是 unit（romaji.test.ts、word-units.test.ts）；tooltip 裡滑過哪個詞在
+// browser/page/learning.spec.ts。這裡測側邊欄真的 DOM 上兩邊一起亮，以及 kuromoji 算的羅馬拼音送得到 tooltip
+test('羅馬拼音按詞：逐字稿滑過原文或羅馬拼音的詞，兩邊同一個詞一起亮；tooltip 也有羅馬拼音', async ({ context, sw, extensionId, mockSite }) => {
   const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
   const center = await greetingOnPage(page);
   await sw.evaluate(() => globalThis.__clickActionMenu!({ menuItemId: 'romaji', checked: true }));
   await pageMode(panel, '學習').click();
 
-  // 逐字稿：日文 → 羅馬拼音、羅馬拼音 → 日文，離開就熄
+  // 日文 → 羅馬拼音、羅馬拼音 → 日文，離開就熄
   const line = firstTranscript(panel).getByRole('listitem').filter({ hasText: 'hayai' });
   const latin = line.locator('[lang="ja-Latn"] .w');
   await expect(latin).toHaveText(['ohayō!', 'kyō', 'wa', 'hayai', 'ne']);
@@ -359,60 +285,8 @@ test('羅馬拼音按詞：滑過原文或羅馬拼音的詞，兩邊同一個�
   await panel.mouse.move(1, 1);
   await expect(lit).toHaveCount(0);
 
-  // tooltip：從 Balloon 移進 tooltip，tooltip 留著；滑到哪個詞就亮哪個
   await page.bringToFront();
-  const tooltip = page.locator('[data-naruhodo-overlay] .tip.on');
   await page.mouse.move(1, 1);
   await page.mouse.move(center.x, center.y);
-  await expect(tooltip).toHaveCount(1);
-  const tipLit = tooltip.locator('.w.on');
-  await expect(tipLit).toHaveCount(0);
-  const middle = async (word: Locator) => {
-    const box = (await word.boundingBox())!;
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  };
-  const kyo = await middle(tooltip.locator('.tip-romaji .w').filter({ hasText: 'kyō' }));
-  await page.mouse.move(kyo.x, kyo.y, { steps: 20 });
-  await expect(tipLit).toHaveText([/^今日/, 'kyō']);
-  const hayai = await middle(tooltip.locator('.tip-ja .w').filter({ hasText: '早' }));
-  await page.mouse.move(hayai.x, hayai.y, { steps: 5 });
-  await expect(tipLit).toHaveText([/^早/, 'hayai']);
-  // 高亮色塊蓋住振り仮名：帶ルビ的詞，色塊上緣在讀音上緣之上（rt 的盒子含行距，比字形高一點，容許次像素誤差）；
-  // 沒有漢字的詞（ね）色塊一樣高
-  const ruby = (await tooltip.locator('.tip-ja .w.on rt').boundingBox())!;
-  const block = (await tooltip.locator('.tip-ja .w.on').boundingBox())!;
-  expect(block.y).toBeLessThanOrEqual(ruby.y + 1);
-  const kana = (await tooltip.locator('.tip-ja .w').filter({ hasText: /^ね/ }).boundingBox())!;
-  expect(kana.height).toBeCloseTo(block.height, 0);
-  // 從 tooltip 直接跳回同一句的框上：還是這句，tooltip 留著，詞熄掉
-  await page.mouse.move(center.x, center.y);
-  await expect(tipLit).toHaveCount(0);
-  await expect(tooltip).toHaveCount(1);
-  await page.mouse.move(1, 1);
-  await expect(tooltip).toHaveCount(0);
-});
-
-test('學習時從 Balloon 斜著移向 tooltip、途中出了框：tooltip 留著；停住才收起', async ({ context, sw, extensionId, mockSite }) => {
-  // unit 測了安全三角形的幾何（hover-intent.test.ts）；這裡測 overlay 真的拿 tooltip 的畫面位置判斷、停住後計時器會換句
-  const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-  const center = await greetingOnPage(page);
-  await pageMode(panel, '學習').click();
-  await page.bringToFront();
-  const tooltip = page.locator('[data-naruhodo-overlay] .tip.on');
-  await page.mouse.move(1, 1);
-  await page.mouse.move(center.x, center.y);
-  await expect(tooltip).toHaveCount(1);
-
-  // 從中心朝 tooltip 左上角內側走，停在 Balloon 框左緣外一點：在三角形裡、不在框裡也不在 tooltip 裡
-  const box = (await page.locator('[data-naruhodo-overlay] .hl.on').boundingBox())!;
-  const tip = (await tooltip.boundingBox())!;
-  const corner = { x: tip.x + 5, y: tip.y };
-  expect(corner.x, 'tooltip 要比 Balloon 框寬，路徑才會出框').toBeLessThan(box.x - 3);
-  const t = (box.x - 3 - center.x) / (corner.x - center.x);
-  const outside = { x: box.x - 3, y: center.y + t * (corner.y - center.y) };
-  await page.mouse.move(outside.x, outside.y);
-  await expect(tooltip).toHaveCount(1);
-  await expect(tooltip).toContainText('今日');
-  // 停住：照實際位置（框外）收起
-  await expect(tooltip).toHaveCount(0);
+  await expect(page.locator('[data-naruhodo-overlay] .tip.on .tip-romaji .w')).toHaveText(['ohayō!', 'kyō', 'wa', 'hayai', 'ne']);
 });

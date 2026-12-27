@@ -128,6 +128,8 @@ npm run build
 | `npm run typecheck` | TypeScript 型別檢查（外掛與 `worker/`） |
 | `npm run lint` | Oxlint（type-aware），警告也算失敗（ADR 0017） |
 | `npm test` | 單元測試（Vitest） |
+| `npm run test:page` | 不裝外掛的瀏覽器測試：真的 content script 放進仿真網站，十幾秒跑完（ADR 0021） |
+| `npm run smoke:release` | 發版前的測試：先 `npm run build`，再用 `dist/prod` 真的點圖示、跑一次真的辨識；發版流程會自動跑 |
 | `npm run ci:browser` | 推上目前的 branch、在 CI 跑 browser test，失敗時印出原因（ADR 0016）；browser test 以這個為準 |
 | `npm run test:browser` | 在本機跑 browser test（mock 漫畫網站、Playwright；OCR 重播錄好的結果，不跑模型），寫新測試或重現 CI 失敗時用 |
 | `npm run e2e` | 少數主要流程跑真的 OCR 模型（改到 OCR／流水線、或開整合 PR 前才跑） |

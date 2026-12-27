@@ -8,6 +8,8 @@ let prodDir: string;
 let e2eDir: string;
 let debugDir: string;
 let e2eGatewayDir: string;
+let e2eReaderDir: string;
+let debugReaderDir: string;
 
 /** debug 與 e2e build 用：本地的翻譯經 AI Gateway（ADR 0019，src/testing/test-api-key.ts 的 anthropicEndpoint）。prod build 也給，證明會被忽略。 */
 const ENDPOINT = { url: 'https://gateway.example/anthropic/v1/messages', headers: { 'cf-aig-authorization': 'Bearer gw-token' } };
@@ -17,16 +19,20 @@ beforeAll(async () => {
   e2eDir = await mkdtemp(join(tmpdir(), 'manga-e2e-'));
   debugDir = await mkdtemp(join(tmpdir(), 'manga-debug-'));
   e2eGatewayDir = await mkdtemp(join(tmpdir(), 'manga-e2e-gateway-'));
+  e2eReaderDir = await mkdtemp(join(tmpdir(), 'manga-e2e-reader-'));
+  debugReaderDir = await mkdtemp(join(tmpdir(), 'manga-debug-reader-'));
   await Promise.all([
     build({ e2e: false, outDir: prodDir, anthropicEndpoint: ENDPOINT }),
     build({ e2e: true, outDir: e2eDir }),
+    build({ e2e: true, outDir: e2eReaderDir, allSites: false }),
+    build({ e2e: false, debug: true, outDir: debugReaderDir, allSites: false, anthropicEndpoint: ENDPOINT }),
     build({ e2e: false, debug: true, outDir: debugDir, anthropicEndpoint: ENDPOINT }),
     build({ e2e: true, outDir: e2eGatewayDir, workerPort: E2E_WORKER_PORTS.first, anthropicEndpoint: ENDPOINT }),
   ]);
 }, 30_000);
 
 afterAll(async () => {
-  await Promise.all([prodDir, e2eDir, debugDir, e2eGatewayDir].map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all([prodDir, e2eDir, debugDir, e2eGatewayDir, e2eReaderDir, debugReaderDir].map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 const readJson = async (dir: string, file: string) => JSON.parse(await readFile(join(dir, file), 'utf8'));
@@ -68,11 +74,12 @@ describe('正式 build', () => {
 
     expect(sw).not.toContain('test:activate');
     expect(sw).not.toContain('test:configure');
+    // SW 重新啟動後讀回測試設定（#430）
+    expect(sw).not.toContain('"testConfig"');
     // 沒 minify 時死分支的程式碼還在（if (false) {...}），但它引用的模組不會被打包進來。
     expect(sw).not.toContain('FakeTranslator：找不到對應的原文');
     expect(sw).not.toContain('早安！今天好早喔');
     expect(await exists(prodDir, 'test-pipeline.html')).toBe(false);
-    expect(await exists(prodDir, 'test-overlay.html')).toBe(false);
     // FakeTranslator 在 #31 搬到 offscreen
     const offscreen = await readText(prodDir, 'offscreen.js');
     expect(offscreen).not.toContain('FakeTranslator：找不到對應的原文');
@@ -162,6 +169,7 @@ describe('e2e build', () => {
 
     expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(sw).toContain('test:activate');
+    expect(sw).toContain('"testConfig"');
   });
 
   it('Hosted Translation 連測試啟動的本機 Worker（port 8788）', async () => {
@@ -170,9 +178,8 @@ describe('e2e build', () => {
     expect(sw).toContain('"http://localhost:8788"');
   });
 
-  it('多一個量 #7 指標用的流水線測試頁與覆蓋渲染測試頁', async () => {
+  it('多一個量 #7 指標用的流水線測試頁', async () => {
     expect(await readText(e2eDir, 'test-pipeline.html')).toContain('test-pipeline.js');
-    expect(await readText(e2eDir, 'test-overlay.html')).toContain('test-overlay.js');
   });
 
   it('多一個注入一般網頁的 UI 測試 script（#108），是傳統 script；正式 build 沒有', async () => {
@@ -182,6 +189,19 @@ describe('e2e build', () => {
 
   it('跟正式 build 一樣不包含除錯記錄', async () => {
     for (const file of CONTEXT_BUNDLES) expect(await readText(e2eDir, file), file).not.toContain('[manga-trace]');
+  });
+});
+
+describe('讀者權限的 e2e build（allSites: false，#428）', () => {
+  it('manifest 的權限跟正式 build 一樣，其他欄位與程式跟 e2e build 一樣', async () => {
+    const [reader, e2e, prod] = await Promise.all([e2eReaderDir, e2eDir, prodDir].map((dir) => readJson(dir, 'manifest.json')));
+
+    expect(reader.permissions).toEqual(prod.permissions);
+    expect(reader).not.toHaveProperty('host_permissions');
+    expect({ ...reader, host_permissions: ['<all_urls>'] }).toEqual(e2e);
+    // inline sourcemap 的路徑跟輸出資料夾有關，只比程式
+    const code = async (dir: string, file: string) => (await readText(dir, file)).replace(/\n\/\/# sourceMappingURL=.*/, '');
+    for (const file of CONTEXT_BUNDLES) expect(await code(e2eReaderDir, file) === await code(e2eDir, file), file).toBe(true);
   });
 });
 
@@ -199,6 +219,13 @@ describe('debug build', () => {
     expect(manifest.permissions).toEqual(prodManifest.permissions);
     expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(await readText(debugDir, 'background.js')).toContain('test:activate');
+  });
+
+  it('debug:chrome --reader-permissions 的那份（#429）：沒有 <all_urls>，其他一樣', async () => {
+    const [reader, debug] = await Promise.all([debugReaderDir, debugDir].map((dir) => readJson(dir, 'manifest.json')));
+
+    expect(reader).not.toHaveProperty('host_permissions');
+    expect({ ...reader, host_permissions: ['<all_urls>'] }).toEqual(debug);
   });
 
   it('Hosted Translation 連開發者自己跑的 `npm run worker:dev`（port 8787）', async () => {

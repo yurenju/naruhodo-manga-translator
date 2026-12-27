@@ -270,20 +270,19 @@ async function toggleToolbar(page: Page): Promise<void> {
 
 const captureCount = (sw: Worker) => sw.evaluate(() => globalThis.__captureLog?.length ?? 0);
 
-for (const bg of ['black', 'white'] as const) {
-  test(`#59 工具列蓋住頁面（${bg === 'black' ? '黑底' : '白底'}）：開著也翻，截圖前藏起工具列，譯文落在 Balloon 內`, async ({ context, sw, extensionId, mockSite }) => {
-    const url = `${mockSite.ebookReaderUrl}?toolbar=shown&bg=${bg}`;
-    const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite, url });
+// 白底在 browser/page/ebook-reader.spec.ts（不裝外掛，直接比截圖）；這裡測真的截圖、OCR 讀不到工具列
+test('#59 工具列蓋住頁面（黑底）：開著也翻，截圖前藏起工具列，譯文落在 Balloon 內', async ({ context, sw, extensionId, mockSite }) => {
+  const url = `${mockSite.ebookReaderUrl}?toolbar=shown&bg=black`;
+  const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite, url });
 
-    await waitForOverlay(page, 'p07-spread');
-    await expectAligned(page, 'p07-spread', `工具列開著（${bg}）`);
-    expect(await page.locator('#chrome').evaluate((el) => !el.classList.contains('hidden'))).toBe(true);
-    // 截到的 Page 裡沒有工具列：OCR 沒讀到工具列上的字
-    expect(await toolbarTextsSent(sw)).toEqual([]);
-    // #55 的遮擋提示拿掉了
-    await expect(panel.getByText('擋住')).toHaveCount(0);
-  });
-}
+  await waitForOverlay(page, 'p07-spread');
+  await expectAligned(page, 'p07-spread', '工具列開著');
+  expect(await page.locator('#chrome').evaluate((el) => !el.classList.contains('hidden'))).toBe(true);
+  // 截到的 Page 裡沒有工具列：OCR 沒讀到工具列上的字
+  expect(await toolbarTextsSent(sw)).toEqual([]);
+  // #55 的遮擋提示拿掉了
+  await expect(panel.getByText('擋住')).toHaveCount(0);
+});
 
 test('#55 工具列開了又收起：同一頁命中快取、不重翻', { tag: '@e2e' }, async ({ context, sw, extensionId, mockSite }) => {
   const { page } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.ebookReaderUrl });

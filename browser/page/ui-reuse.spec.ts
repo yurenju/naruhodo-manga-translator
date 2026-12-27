@@ -6,13 +6,13 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from '@playwright/test';
-import type { LineRef, PageView } from '../src/shared/messages.ts';
-import { groundTruthPageTexts } from '../src/testing/synthetic.ts';
+import type { LineRef, PageView } from '../../src/shared/messages.ts';
+import { groundTruthPageTexts } from '../../src/testing/synthetic.ts';
 import { expect, test } from './fixtures.ts';
-import type { StyleSnapshot } from '../src/test-ui/main.tsx';
+import type { StyleSnapshot } from '../../src/test-ui/main.tsx';
 
-const SCRIPT = fileURLToPath(new URL('../dist/e2e/test-ui.js', import.meta.url));
-const SYNTHETIC = new URL('../testdata/synthetic/out/', import.meta.url);
+const SCRIPT = fileURLToPath(new URL('../../dist/e2e/test-ui.js', import.meta.url));
+const SYNTHETIC = new URL('../../testdata/synthetic/out/', import.meta.url);
 const ID = 'p01-basic';
 
 /** 一般網頁：不是外掛頁面，也沒有被外掛注入任何東西。 */

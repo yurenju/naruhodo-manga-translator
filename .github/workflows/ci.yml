@@ -1,4 +1,4 @@
-# 型別檢查＋單元測試＋網站 build；browser test 另一個 job（FakeEngine，不下載模型），切 4 份平行跑。
+# 型別檢查＋單元測試＋網站 build；不裝外掛的瀏覽器測試（ADR 0021）一個 job；browser test 另一個 job（FakeEngine，不下載模型），切 4 份平行跑。
 # e2e 不在這裡跑：要下載模型，而且受機器速度影響。
 # 手動觸發（workflow_dispatch）是給 `npm run ci:browser` 在分支上只跑 browser test 用的（ADR 0016）；部署 job 只在 push 到 main 時跑。
 name: CI
@@ -32,6 +32,26 @@ jobs:
       - run: npm test
       - run: npm run site:build
 
+  # 不裝外掛的瀏覽器測試：本機十幾秒就跑完，所以 `ci:browser` 不等它
+  page:
+    if: github.event_name != 'workflow_dispatch' || inputs.only != 'browser'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:page
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-test-results
+          path: test-results/
+          retention-days: 7
+
   # 切成 4 台機器各跑一份（Playwright --shard）：fullyParallel 讓切分以單一測試為單位，每份的測試數差不多。
   # 每份各自 npm ci、裝 Chromium、build、起 wrangler dev，約 45 秒的固定成本，所以份數再多也不會更快多少。
   # fail-fast: false：一份紅了其他份照跑完，一次看到所有失敗的測試。
@@ -64,12 +84,12 @@ jobs:
             playwright-report/report.json
           retention-days: 7
 
-  # 合併到 main、上面兩個 job 都通過後自動部署網站與 Worker（ADR 0008）。
+  # 合併到 main、上面三個 job 都通過後自動部署網站與 Worker（ADR 0008）。
   # vars.DEPLOY_ENABLED 由 scripts/production-wizard.sh 第 5 步打開：D1 還沒建立、GitHub 的 token 還沒設好之前，合併不會部署。
   # CLOUDFLARE_API_TOKEN 只有部署網站、Worker 與 D1 的權限，Worker 的 secrets 只存在 Cloudflare，這裡讀不到。
   # 這把 token 寫得了 production D1，所以只給 wrangler 的 step，不放 job 層級：npm ci 時相依套件的 install script 和 build 讀不到它。
   deploy-site:
-    needs: [check, browser]
+    needs: [check, page, browser]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     concurrency:
@@ -92,7 +112,7 @@ jobs:
   # 先套用 migrations 再部署：中間有一段時間是新的資料表配舊的程式碼，所以 migration 只能加不能改（CODING_STANDARDS.md）。
   # 部署後打健康檢查，失敗就退回上一版程式碼（資料表結構不會跟著退）。cancel-in-progress: false：不中斷跑到一半的 migration。
   deploy-worker:
-    needs: [check, browser]
+    needs: [check, page, browser]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     concurrency:

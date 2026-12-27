@@ -11,10 +11,13 @@ import { chromium, test as base, type BrowserContext, type Locator, type Page, t
 import { HOSTED_LAST_DAY } from '../src/shared/hosted-stop.ts';
 import type { Message, PagesResponse, PipelineConfig, TestConfig } from '../src/shared/messages.ts';
 import type { NotesEntry } from '../src/shared/translator.ts';
+import { ALLOW_ICON_CLICK } from '../scripts/icon-click.ts';
 import { chromiumOverride } from '../scripts/installed-chromium.ts';
 import { startMockSite, type MockSite } from './mock-site/server.ts';
 
 const EXTENSION_DIR = fileURLToPath(new URL('../dist/e2e', import.meta.url));
+/** 沒有 <all_urls> 的 e2e build：權限跟讀者裝的一樣（#428）。 */
+const READER_EXTENSION_DIR = fileURLToPath(new URL('../dist/e2e-reader', import.meta.url));
 
 /**
  * Windows 上 Chromium 的密碼管理器會用空密碼呼叫 LogonUser，檢查 OS 密碼是不是空的，結果快取在 Local State。
@@ -37,7 +40,6 @@ export async function launchWithExtension(
   userDataDir: string,
   realDeviceScaleFactor?: number,
   extensionDir = EXTENSION_DIR,
-  scrollbars = false,
 ): Promise<BrowserContext> {
   const temporary = userDataDir === '';
   if (temporary) userDataDir = await mkdtemp(join(tmpdir(), 'manga-e2e-'));
@@ -46,11 +48,11 @@ export async function launchWithExtension(
     channel: 'chromium',
     // 雲端環境沒有 repo 那一版的 Chromium，用它預先裝好的
     executablePath: chromiumOverride(chromium.executablePath(), existsSync),
-    // headless 預設 --hide-scrollbars：捲軸不占寬度。量「捲軸出現把版面擠窄」的測試要真的捲軸
-    ...(scrollbars ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}),
     args: [
       `--disable-extensions-except=${extensionDir}`,
       `--load-extension=${extensionDir}`,
+      // 測試可以真的點圖示（scripts/icon-click.ts）
+      ALLOW_ICON_CLICK,
       // 真的視窗大小。用 test.use({ viewport: null }) 的測試靠它；其他測試的 viewport 是模擬的，不受影響。
       '--window-size=1280,1500',
       ...(realDeviceScaleFactor === undefined ? [] : [`--force-device-scale-factor=${realDeviceScaleFactor}`]),
@@ -110,8 +112,8 @@ export const test = base.extend<{
    * devicePixelRatio，captureVisibleTab 的截圖仍是 1×，而且不能跟 viewport: null 一起用。
    */
   realDeviceScaleFactor: number | undefined;
-  /** 捲軸占寬度（拿掉 headless 的 --hide-scrollbars）；預設 false。 */
-  scrollbars: boolean;
+  /** 用讀者的權限：沒有 <all_urls>，要真的點圖示（browser/real-click.ts）才拿得到 activeTab；預設 false。 */
+  readerPermissions: boolean;
   /** 用 FakeEngine 取代 OCR 模型（ADR 0007）。browser test 的設定檔設成 true，e2e 與 smoke 用預設的 false。 */
   fakeOcr: boolean;
   /** FakeEngine 每頁故意花的時間：測佇列排程的測試需要 OCR 慢到翻頁時還沒做完。 */
@@ -138,10 +140,10 @@ export const test = base.extend<{
   mockSite: MockSite;
 }>({
   realDeviceScaleFactor: [undefined, { option: true }],
-  scrollbars: [false, { option: true }],
+  readerPermissions: [false, { option: true }],
   hostedNow: [BEFORE_STOP, { option: true }],
-  context: async ({ realDeviceScaleFactor, scrollbars, hostedNow }, use) => {
-    const context = await launchWithExtension('', realDeviceScaleFactor, undefined, scrollbars);
+  context: async ({ realDeviceScaleFactor, readerPermissions, hostedNow }, use) => {
+    const context = await launchWithExtension('', realDeviceScaleFactor, readerPermissions ? READER_EXTENSION_DIR : undefined);
     await context.addInitScript((now) => (globalThis.__hostedNow = now), hostedNow);
     await use(context);
     await context.close();

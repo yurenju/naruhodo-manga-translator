@@ -16,7 +16,7 @@
 | A2 | 啟動前先捲動、翻頁，之後才啟動 | 啟動前沒有任何 `ctx: content` 的記錄 | — |
 | A3 | 按 side panel 標題列的 停止（`npm run debug:eval -- panel --url tabId=<N> -e "[...document.querySelectorAll('button')].find((b) => b.textContent.includes('停止')).click()"`，`<N>` 是 `debug:activate` 印出的分頁 id；開過不只一個分頁時有好幾個 side panel，不指定會按到別的。`debug:activate` 不會切換開關） | `status`（`active: false`），接著 `content:stop` 的 `overlaysLeft: 0` | `src/content/index.ts` |
 | A4 | 停止後翻頁 | 沒有新的 `pageTurn`、`scan`、`capture`；截圖跟沒裝外掛時一樣 | `src/content/page-turn.ts` |
-| A5 | 啟動中重新整理分頁，等 10 秒 | 同 origin 會重新注入：出現新的 `capture` 和 `overlay:show`（debug build 不會收回 `activeTab`，真正的授權路徑見 U1） | `src/background/index.ts` |
+| A5 | 啟動中重新整理分頁，等 10 秒 | 同 origin 會重新注入：出現新的 `capture` 和 `overlay:show`（一般的 debug build 有 `<all_urls>`，不靠 `activeTab`；讀者的權限見 U1） | `src/background/index.ts` |
 | A6 | 在網站的首頁或目錄頁（很多縮圖）啟動 | `candidates` 是空的或全部在 `small`／`rejected`；沒有 `translate:request` | `src/content/page-candidates.ts` |
 | A7 | 啟動中從作品頁連到別的 origin | `status`（`active: false`） | `src/background/index.ts` |
 
@@ -75,11 +75,13 @@
 | --- | --- | --- |
 | G1 | 整個過程 | `debug:summary` 的 event counts 沒有 `console-error`、`exception`、`analyze:error`、`translate:error`；`seriesGuess:error`、`notes:error` 若有，在 report 寫出行號和錯誤訊息（`trace.ts check` 最後一行會列出這六種） |
 
-## 使用者動手
+## H. 真的點圖示
 
-這兩項 debug build 測不到（原因見 `docs/agents/real-site-debugging.md` 的「When the user still has to click」）。只在第一次檢查一個網站，或是這次修正動到啟動或 side panel 時才請使用者做：
+`debug:activate` 點的是真的圖示，打開的是 Chrome 自己的側邊欄，所以這兩項自己做，不用請使用者。只在第一次檢查一個網站，或是這次修正動到啟動、權限或 side panel 時才做：
 
-| # | 使用者操作 | 通過條件 |
+| # | 操作 | 通過條件 |
 | --- | --- | --- |
-| U1 | 重新整理分頁，點一次工具列上的圖示 | trace 跟 A1 一樣；使用者看到 side panel 打開 |
-| U2 | 在 Chrome 自己的 side panel 裡看逐字稿 | 使用者回報版面正常 |
+| U1 | 用讀者的權限重開：`npm run debug:chrome -- --reader-permissions`，開作品頁，`debug:activate` | 印出「已點外掛圖示，已啟動」；trace 跟 A1 一樣，並且有 `capture` 和 `overlay:show`。做完用不帶選項的 `npm run debug:reload` 換回一般的 debug build |
+| U2 | 同一次啟動，看真正的側邊欄：`npm run debug:eval -- panel -e "innerWidth"`，再用 `cdp.ts panel shot` 截圖 | 寬度是側邊欄的寬度（約 360 px，不是獨立視窗的 400 px）；逐字稿的版面正常，沒有切掉或重疊 |
+
+`debug:activate` 印出「不能真的點外掛圖示」時，在 report 寫下原因，這兩項才請使用者重新整理分頁、點一次圖示。需要登入的網站，登入仍然由使用者做。

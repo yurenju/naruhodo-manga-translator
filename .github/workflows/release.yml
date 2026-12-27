@@ -1,5 +1,6 @@
 # 手動發版：在 Actions 頁面選 Release → Run workflow。
-# 先跑型別檢查與單元測試，再改 package.json 的版本號、build、commit 回 main 並打 tag，
+# 先跑型別檢查與單元測試，再改 package.json 的版本號、build，用 build 好的 dist/prod 跑一次主要流程（#431），
+# 通過才打包同一份 dist/prod、commit 回 main 並打 tag；任何一步失敗，後面的都不執行，main 和 tag 不會動。
 # 最後建立 GitHub Release，附上 naruhodo.zip（dist/prod 的內容）。
 # 預設不上傳 Chrome Web Store：勾了 webstore 才會在建好 Release 之後呼叫 webstore.yml；
 # 沒勾的話，之後隨時可以在 Actions 頁面手動跑 Publish to Chrome Web Store，把這個 Release 送審。
@@ -86,6 +87,17 @@ jobs:
           echo "version=$new" >> "$GITHUB_OUTPUT"
 
       - run: npm run build
+
+      # 測試載入的就是下面要打包的那份 dist/prod，之後不能再 build
+      - run: npx playwright install --with-deps chromium
+      - name: 測試用的模型（約 128 MB）
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/naruhodo/models
+          key: ocr-models-${{ hashFiles('src/offscreen/models/model-files.ts') }}
+      - name: 用正式版 build 跑一次主要流程
+        run: npm run smoke:release
+
       - name: 打包 zip
         run: cd dist/prod && zip -r ../../naruhodo.zip .
 

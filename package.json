@@ -23,6 +23,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p worker",
     "lint": "oxlint --type-aware --deny-warnings src worker scripts browser site/src",
     "test": "vitest run",
+    "test:page": "npm run build:e2e && playwright test --config playwright.page.config.ts",
     "test:browser": "npm run build:e2e && npm run site:build && playwright test",
     "ci:browser": "node scripts/ci-browser.ts",
     "cpu-load": "node scripts/cpu-load.ts",
@@ -37,6 +38,7 @@
     "prod:sql": "node scripts/prod-query.ts sql",
     "prod:logs": "node scripts/prod-query.ts logs",
     "prod:tail": "node scripts/prod-query.ts tail",
+    "smoke:release": "playwright test --config playwright.release.config.ts",
     "smoke:paddle": "npm run build:e2e && playwright test --config playwright.smoke-paddle.config.ts",
     "paddle:renewal-price": "node scripts/paddle-renewal-price.ts"
   },

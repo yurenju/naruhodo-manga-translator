@@ -66,5 +66,5 @@ When something fails:
 
 ## What stays on the developer's machine
 
-- Sites that need a login, `activeTab` behaviour, Chrome's real side panel, and performance measurements ([real-site-debugging.md](real-site-debugging.md)).
+- Sites that need a login, the context menu, and performance measurements ([real-site-debugging.md](real-site-debugging.md#when-the-user-still-has-to-step-in)).
 - Querying production ([prod-access.md](prod-access.md)): the read-only token can read every D1 database in the Cloudflare account, and in a cloud environment it would bypass the proxy of [ADR 0011](../adr/0011-local-cloudflare-access-is-read-only-through-a-proxy.md).
