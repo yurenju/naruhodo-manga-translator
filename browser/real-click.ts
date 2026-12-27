@@ -10,7 +10,12 @@ export interface RealClick {
   click(page: Page): Promise<void>;
   /** 真正的側邊欄上看得到的文字；沒有打開是 undefined。 */
   panelText(): Promise<string | undefined>;
-  send: Send;
+  /** 在真正的側邊欄裡執行一個運算式；沒有打開是 undefined。 */
+  evaluateInPanel(expression: string): Promise<unknown>;
+  /** 在現在這個 SW 裡執行一個運算式；沒在跑是 undefined。SW 被關掉再醒來時 Playwright 不會給新的 Worker，所以自己找。 */
+  evaluateInServiceWorker(expression: string): Promise<unknown>;
+  /** 關掉 SW，跟閒置太久被 Chrome 回收一樣：記憶體裡的東西都不見，有事件時才再醒來。 */
+  killServiceWorker(): Promise<void>;
 }
 
 export async function realClick(context: BrowserContext, extensionId: string): Promise<RealClick> {
@@ -25,23 +30,38 @@ export async function realClick(context: BrowserContext, extensionId: string): P
     pending.delete(id);
   });
 
+  async function find(path: string): Promise<string | undefined> {
+    const { targetInfos } = (await send('Target.getTargets')) as { targetInfos: { targetId: string; url: string }[] };
+    return targetInfos.find((t) => t.url.startsWith(`chrome-extension://${extensionId}/${path}`))?.targetId;
+  }
+
+  async function evaluate(targetId: string, expression: string): Promise<unknown> {
+    // Playwright 的 session 不能切到 flatten 的子 session，用舊的包一層訊息的方式
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: false });
+    const id = nextId++;
+    const answer = new Promise<any>((resolve) => pending.set(id, resolve));
+    const message = JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } });
+    await send('Target.sendMessageToTarget', { sessionId, message });
+    const { result, exceptionDetails } = await answer;
+    await send('Target.detachFromTarget', { sessionId });
+    if (exceptionDetails) throw new Error(`在 ${targetId} 裡執行失敗：${JSON.stringify(exceptionDetails)}`);
+    return result.value;
+  }
+
+  const evaluateIn = async (path: string, expression: string) => {
+    const targetId = await find(path);
+    return targetId === undefined ? undefined : evaluate(targetId, expression);
+  };
+
   return {
-    send,
     click: (page) => clickExtensionIcon(send, extensionId, page.url()),
-    async panelText() {
-      const { targetInfos } = await send('Target.getTargets');
-      const panel = targetInfos.find((t: { url: string }) => t.url.startsWith(`chrome-extension://${extensionId}/sidepanel.html`));
-      if (!panel) return undefined;
-      // Playwright 的 session 不能切到 flatten 的子 session，用舊的包一層訊息的方式
-      const { sessionId } = await send('Target.attachToTarget', { targetId: panel.targetId, flatten: false });
-      const id = nextId++;
-      const answer = new Promise<any>((resolve) => pending.set(id, resolve));
-      const params = { expression: 'document.body.innerText', returnByValue: true };
-      await send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id, method: 'Runtime.evaluate', params }) });
-      const { result, exceptionDetails } = await answer;
-      await send('Target.detachFromTarget', { sessionId });
-      if (exceptionDetails) throw new Error(`讀不到側邊欄：${JSON.stringify(exceptionDetails)}`);
-      return result.value as string;
+    evaluateInPanel: (expression) => evaluateIn('sidepanel.html', expression),
+    evaluateInServiceWorker: (expression) => evaluateIn('background.js', expression),
+    async killServiceWorker() {
+      const targetId = await find('background.js');
+      if (targetId === undefined) throw new Error('SW 沒在跑，沒有東西可關');
+      await send('Target.closeTarget', { targetId });
     },
+    panelText: () => evaluateIn('sidepanel.html', 'document.body.innerText') as Promise<string | undefined>,
   };
 }

@@ -71,6 +71,8 @@ describe('正式 build', () => {
 
     expect(sw).not.toContain('test:activate');
     expect(sw).not.toContain('test:configure');
+    // SW 重新啟動後讀回測試設定（#430）
+    expect(sw).not.toContain('"testConfig"');
     // 沒 minify 時死分支的程式碼還在（if (false) {...}），但它引用的模組不會被打包進來。
     expect(sw).not.toContain('FakeTranslator：找不到對應的原文');
     expect(sw).not.toContain('早安！今天好早喔');
@@ -164,6 +166,7 @@ describe('e2e build', () => {
 
     expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(sw).toContain('test:activate');
+    expect(sw).toContain('"testConfig"');
   });
 
   it('Hosted Translation 連測試啟動的本機 Worker（port 8788）', async () => {

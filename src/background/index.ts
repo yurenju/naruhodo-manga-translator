@@ -71,6 +71,7 @@ import { createSeriesCatalog } from './series-catalog.ts';
 import { indexedDbBackupRepo, indexedDbNotesStore, indexedDbSeriesRepo } from './series-store.ts';
 import { indexedDbTabStore } from './tab-store.ts';
 import { createTranscriber } from './transcribe.ts';
+import { readTestConfig, saveTestConfig } from './test-config.ts';
 import { detach, ignoreFailure, installErrorBoundary, toFailure } from '../shared/errors.ts';
 import { unwrap } from '../shared/offscreen-response.ts';
 
@@ -82,7 +83,7 @@ declare global {
   /** e2e build 才有：最近 3 張截好的圖（data URL）與開始截的時間，給測試確認截圖裡沒有覆蓋層。 */
   var __captures: { startedAt: number; screenshot: string }[] | undefined;
   /** e2e build 才有：在建立任何 Page 之前呼叫（browser/fixtures.ts）。 */
-  var __configureForTest: ((config: TestConfig) => void) | undefined;
+  var __configureForTest: ((config: TestConfig) => Promise<void>) | undefined;
   /** e2e build 才有：FakeTranslator 被呼叫的次數（確認命中快取時沒有翻譯）。 */
   var __translateCalls: number | undefined;
   /** e2e build 才有：每次送給 FakeTranslator 的內容（#37：確認前一頁新增的條目有送出）。 */
@@ -155,6 +156,8 @@ let fakeTranslator: FakeTranslatorConfig | undefined;
 let requireApiKey = true;
 /** e2e build 才用：TestConfig.statusTiming，跟著每份全站狀態送給 content script。 */
 let statusTimingForTest: TestConfig['statusTiming'];
+/** e2e build 才會換：SW 重新啟動後，存在 chrome.storage.session 的測試設定讀回來了（#430）。 */
+let testConfigRestored: Promise<void> = Promise.resolve();
 
 const apiKeys = indexedDbApiKeyStore();
 
@@ -245,6 +248,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
  * 翻譯與 Series Notes 都從這裡拿 Translator，所以送出文字的呼叫都會先過這道檢查。
  */
 async function getTranslator(): Promise<Translator | undefined> {
+  if (__E2E__) await testConfigRestored;
   if (__E2E__ && fakeTranslator && !requireApiKey) return offscreenTranslator;
   const mode = await loadTranslationMode();
   // 同意依模式各自記：自備金鑰的同意不代表同意把文字送到 Naruhodo 的服務，反之亦然
@@ -304,6 +308,7 @@ const pageCache = indexedDbPageCache();
 
 const transcriber = createTranscriber({
   async analyze(request) {
+    if (__E2E__) await testConfigRestored;
     await ensureOffscreenDocument();
     const response = unwrap(
       await chrome.runtime.sendMessage<Message, AnalyzeResponse>({
@@ -535,7 +540,9 @@ async function refreshModelsIfUpdated(reason: `${chrome.runtime.OnInstalledReaso
 if (!__E2E__) detach(installed.then(refreshModelsIfUpdated), '外掛更新後補下載模型');
 
 if (__E2E__) {
-  globalThis.__configureForTest = (config) => {
+  let configured = false;
+  const apply = (config: TestConfig) => {
+    configured = true;
     pipelineConfig = config.pipeline;
     globalThis.__translateCalls = 0;
     globalThis.__translateInputs = [];
@@ -544,6 +551,13 @@ if (__E2E__) {
     requireApiKey = config.requireApiKey ?? false;
     statusTimingForTest = config.statusTiming;
     globalThis.__hostedNow = config.hostedNow;
+  };
+  testConfigRestored = readTestConfig().then((stored) => {
+    if (stored && !configured) apply(stored);
+  });
+  globalThis.__configureForTest = async (config) => {
+    apply(config);
+    await saveTestConfig(config);
     if (config.freshInstall) detach(installed.then(handleInstalled), '處理安裝（e2e 的 freshInstall）');
   };
 }
@@ -750,6 +764,7 @@ async function refreshActionTitle(tabId: number): Promise<void> {
  * 讀不到額度（離線、Worker 出錯）就當作沒卡住，翻譯時再說。
  */
 async function blockedStep(): Promise<BlockedStep | undefined> {
+  if (__E2E__) await testConfigRestored;
   if (__E2E__ && fakeTranslator && !requireApiKey) return undefined;
   const mode = await loadTranslationMode();
   const consented = await hasDataConsent(mode);
