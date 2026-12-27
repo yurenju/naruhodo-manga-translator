@@ -1,4 +1,4 @@
-// e2e build 才有（#108）：證明產品網站能直接重用外掛的畫面（browser/ui-reuse.spec.ts）。
+// e2e build 才有（#108）：證明產品網站能直接重用外掛的畫面（browser/page/ui-reuse.spec.ts）。
 // 打包成傳統 script，測試注入到一般網頁（不是外掛頁面、沒有 chrome.runtime），做網站會做的事：
 // 在 shadow root 裡載入 tokens 與元件樣式再 render SidePanel；對一個 <img> 呼叫 createOverlay。
 import { render } from 'preact';

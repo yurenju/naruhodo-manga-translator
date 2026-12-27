@@ -1,59 +1,34 @@
 /**
- * 第 2 層（spec #27 第 12 節）：覆蓋渲染。在 e2e build 的外掛測試頁把合成頁的 ground truth 直接畫成覆蓋層
+ * 覆蓋渲染（spec #27 第 12 節第 2 層）：把合成頁的 ground truth 直接送給 content script 畫成覆蓋層
  * （不跑 OCR），量每個譯文元素的 rect、斷言落在對應的 Balloon 內，並存截圖。
  * 顯示寬度跟仿 canvas 網站一樣是 430（倍率約 0.49），最小畫面字級 9px 才有作用。
  */
-import { readFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
-import type { Rect } from '../src/shared/messages.ts';
-import type { PageMode } from '../src/shared/page-mode.ts';
-import { boxToRatio, tupleBox } from '../src/content/overlay-layout.ts';
-import type { EraseData, PageText, RatioRect } from '../src/shared/page-text.ts';
-import { eraseImage, type EraseImage } from '../src/offscreen/erase-image.ts';
-import { groundTruthPageTexts, pngDataUrl, readGroundTruth, readRgba, SYNTHETIC_IDS } from '../src/testing/synthetic.ts';
+import { boxToRatio, tupleBox } from '../../src/content/overlay-layout.ts';
+import type { EraseData, RatioRect } from '../../src/shared/page-text.ts';
+import { eraseImage, type EraseImage } from '../../src/offscreen/erase-image.ts';
+import { groundTruthPageTexts, pngDataUrl, readGroundTruth, readRgba, SYNTHETIC_IDS } from '../../src/testing/synthetic.ts';
+import { overlayTexts } from '../overlay-helpers.ts';
 import { expect, test } from './fixtures.ts';
-import { overlayTexts, type ScreenRect } from './overlay-helpers.ts';
-
-const SYNTHETIC = new URL('../testdata/synthetic/out/', import.meta.url);
+import { anchorRect, render } from './single-page.ts';
 
 /** 跟仿 canvas 網站一樣的單頁顯示寬度；Spread 兩倍。 */
 const PAGE_WIDTH = 430;
-
-declare global {
-  var __renderOverlay: (input: { image: string; width: number | 'fill'; pages: { sub: RatioRect; text: PageText }[]; pageMode?: PageMode }) => Promise<void>;
-  var __overlayCapture: (phase: 'hide' | 'restore', long: boolean) => Promise<void>;
-  var __overlayCovered: () => Rect[];
-}
-
-async function render(page: Page, id: string, width: number | 'fill', pages = groundTruthPageTexts(id), pageMode?: PageMode): Promise<void> {
-  const image = `data:image/png;base64,${(await readFile(new URL(`${id}.png`, SYNTHETIC))).toString('base64')}`;
-  await page.evaluate((input) => globalThis.__renderOverlay(input), { image, width, pages, pageMode });
-}
 
 /** offscreen 的 encodeErase 在 Node 裡的版本：小圖編成 PNG data URL、位置換成比例。 */
 function eraseData({ box, rgba }: EraseImage, page: { width: number; height: number }): EraseData {
   return { box: boxToRatio(tupleBox(box), page), image: pngDataUrl({ data: rgba, width: box[2], height: box[3] }) };
 }
 
-const anchorRect = (page: Page): Promise<ScreenRect> =>
-  // 擦除小圖也是 img（在覆蓋層的 shadow root 裡，locator 會穿進去）
-  page.locator('img:not(.er)').evaluate((img) => {
-    const r = img.getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
-  });
-
 test.describe('覆蓋渲染（ground truth）', () => {
   test.use({ viewport: { width: 1000, height: 1400 } });
 
   // 九張合成頁併成一題（#347）：每題的時間大多花在啟動瀏覽器。每頁開自己的分頁、各存一張截圖；用 expect.soft，一頁壞了其他頁照量
-  test('每張合成頁：每個譯文元素都落在對應的 Balloon 內，字級不小於畫面 9px', async ({ context, extensionId }, testInfo) => {
+  test('每張合成頁：每個譯文元素都落在對應的 Balloon 內，字級不小於畫面 9px', async ({ openTab, mockSite }, testInfo) => {
     for (const id of SYNTHETIC_IDS) {
       await test.step(id, async () => {
-        const page = await context.newPage();
-        await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
         const gt = readGroundTruth(id);
         const width = (PAGE_WIDTH * gt.width) / 880;
-        await render(page, id, width);
+        const { page } = await render({ openTab, mockSite }, id, width);
 
         const anchor = await anchorRect(page);
         const scale = anchor.width / gt.width;
@@ -73,7 +48,6 @@ test.describe('覆蓋渲染（ground truth）', () => {
         const shot = testInfo.outputPath(`${id}.png`);
         await page.screenshot({ path: shot, fullPage: true });
         await testInfo.attach(id, { path: shot, contentType: 'image/png' });
-        await page.close();
       });
     }
   });
@@ -82,13 +56,13 @@ test.describe('覆蓋渲染（ground truth）', () => {
    * 量某句譯文裡第一個 char 的墨跡（只讓它留下墨跡）。Windows 上把系統字型換成微軟正黑體：Windows 繁中的預設字型，
    * 直書標點最常出問題的就是它（裝了 Noto Sans TC 的電腦也量它）；打包的標點字型照舊排第一。ink 是在字的 em 正方形裡的範圍。
    */
-  async function glyphInk(page: Page, synthetic: string, id: string, char: string, 譯文?: string) {
+  async function glyphInk(site: Parameters<typeof render>[0], synthetic: string, id: string, char: string, 譯文?: string) {
     // 原尺寸顯示，字形才夠大到能量；給了譯文就換掉那一句（合成頁的參考譯文裡沒有的標點）
     const pages = groundTruthPageTexts(synthetic).map(({ sub, text }) => ({
       sub,
       text: { ...text, balloons: text.balloons.map((b) => (b.id === id && 譯文 !== undefined ? { ...b, 譯文 } : b)) },
     }));
-    await render(page, synthetic, 880, pages);
+    const { page } = await render(site, synthetic, 880, pages);
     const clip = await page.evaluate(({ id, char }) => {
       const host = document.querySelector('[data-naruhodo-overlay]')!;
       const tx = host.shadowRoot!.querySelector<HTMLElement>(`[data-balloon-id="${id}"], [data-loose-id="${id}"]`)!;
@@ -138,14 +112,8 @@ test.describe('覆蓋渲染（ground truth）', () => {
   }
 
   // 直書標點五個併成一題（#347）：每個字各開一個分頁量
-  test('直書標點：～ 是直的；……、！、―― 在欄的中間；，在格子正中間（台灣標點）', async ({ context, extensionId }) => {
-    const measure = async (synthetic: string, id: string, char: string, 譯文?: string) => {
-      const page = await context.newPage();
-      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-      const result = await glyphInk(page, synthetic, id, char, 譯文);
-      await page.close();
-      return result;
-    };
+  test('直書標點：～ 是直的；……、！、―― 在欄的中間；，在格子正中間（台灣標點）', async ({ openTab, mockSite }) => {
+    const measure = (synthetic: string, id: string, char: string, 譯文?: string) => glyphInk({ openTab, mockSite }, synthetic, id, char, 譯文);
     const centerX = (ink: { left: number; right: number }) => (ink.left + ink.right + 1) / 2;
     const centerY = (ink: { top: number; bottom: number }) => (ink.top + ink.bottom + 1) / 2;
 
@@ -191,27 +159,21 @@ test.describe('覆蓋渲染（ground truth）', () => {
     });
   });
 
-  test('Page 放在 direction: rtl 的容器裡（右翻左 viewer）：譯文不繼承 rtl，直書句尾的標點不被 bidi 排到句首', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
+  test('Page 放在 direction: rtl 的容器裡（右翻左 viewer）：譯文不繼承 rtl，直書句尾的標點不被 bidi 排到句首', async ({ openTab, mockSite }) => {
     // `all: initial` 不重設 direction 與 unicode-bidi，host 會繼承網站的 rtl。
     // 斷言 direction 本身：字形量到的位置跟字型有關，CI 與本機排出來的欄不同
-    await page.evaluate(() => (document.body.dir = 'rtl'));
-    await render(page, 'p01-basic', 880);
+    const { page } = await render({ openTab, mockSite }, 'p01-basic', 880, undefined, { before: (page) => page.evaluate(() => (document.body.dir = 'rtl')) });
     const direction = await page.evaluate(() => {
       const host = document.querySelector('[data-naruhodo-overlay]')!;
       return getComputedStyle(host.shadowRoot!.querySelector('[data-balloon-id="t1"]')!).direction;
     });
     expect(direction).toBe('ltr');
-    await page.close();
   });
 
   // p09-erase 的三題併成一題（#347）：同一張合成頁的擦除與 Loose Text，每段各開一個分頁
-  test('p09-erase：擦除小圖照原樣貼上、Loose Text 原地覆蓋、譯文落在擦除範圍內', async ({ context, extensionId }) => {
+  test('p09-erase：擦除小圖照原樣貼上、Loose Text 原地覆蓋、譯文落在擦除範圍內', async ({ openTab, mockSite }) => {
     // unit test 驗不到：content script 真的把 PNG data URL 貼在 Page 層的正確位置、縮放跟著 Page 層走
     await test.step('有擦除小圖的 Balloon 原樣貼上（橢圓外的角保留原本的底色）；舊快取沒有小圖的維持矩形', async () => {
-      const page = await context.newPage();
-      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
       const id = 'p09-erase';
       const gt = readGroundTruth(id);
       const image = readRgba(id);
@@ -221,7 +183,7 @@ test.describe('覆蓋渲染（ground truth）', () => {
       const erase = eraseImage(image, tupleBox(t1.bbox), tupleBox(t1.textBbox))!;
       const balloons = text.balloons.map((b) => (b.id === 't1' ? { ...b, erase: eraseData(erase, gt) } : b));
       // 原尺寸顯示，Page 像素＝畫面 px
-      await render(page, id, gt.width, [{ sub, text: { ...text, balloons } }]);
+      const { page } = await render({ openTab, mockSite }, id, gt.width, [{ sub, text: { ...text, balloons } }]);
 
       const tags = await page.evaluate(() => {
         const root = document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!;
@@ -247,12 +209,10 @@ test.describe('覆蓋渲染（ground truth）', () => {
 
     // unit test 驗不到：content script 真的把 Loose Text 畫上去、套上描邊，量到的譯文外框（真實排版）落在文字框內
     await test.step('不是 Sound Effect 的 Loose Text 原地覆蓋（譯文在文字框內、反色描邊），Sound Effect 不覆蓋', async () => {
-      const page = await context.newPage();
-      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
       const id = 'p09-erase';
       const gt = readGroundTruth(id);
       // 原尺寸顯示，Page 像素＝畫面 px
-      await render(page, id, gt.width);
+      const { page } = await render({ openTab, mockSite }, id, gt.width);
 
       const loose = await page.evaluate(() => {
         const root = document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!;
@@ -300,8 +260,6 @@ test.describe('覆蓋渲染（ground truth）', () => {
 
     // unit test 驗不到：瀏覽器真的排出來的譯文（字型、斷行、縮字之後）是不是落在擦除範圍內
     await test.step('有排版矩形時，譯文的實際外框落在擦除範圍內（#150）', async () => {
-      const page = await context.newPage();
-      await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
       const id = 'p09-erase';
       const gt = readGroundTruth(id);
       const image = readRgba(id);
@@ -317,7 +275,7 @@ test.describe('覆蓋渲染（ground truth）', () => {
         return erase ? { ...b, erase: { ...eraseData(erase, gt), fit: boxToRatio(tupleBox(erase.fit), gt) } } : b;
       });
       // 原尺寸顯示，Page 像素＝畫面 px
-      await render(page, id, gt.width, [{ sub, text: { ...text, balloons } }]);
+      const { page } = await render({ openTab, mockSite }, id, gt.width, [{ sub, text: { ...text, balloons } }]);
 
       const anchor = await anchorRect(page);
       const spans = await page.evaluate(() =>
@@ -344,14 +302,12 @@ test.describe('覆蓋渲染（ground truth）', () => {
   });
 
   // unit 測不到的：真的 DOM 量到的溢出（量的是 client 尺寸，溢出的留白用 box-shadow 才不會被量進去）與底色
-  test('譯文太長時溢出 Balloon、整句看得到且有底色，字級仍不小於畫面 9px，滑過時 tooltip 顯示原文＋ルビ＋譯文全文', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
+  test('譯文太長時溢出 Balloon、整句看得到且有底色，字級仍不小於畫面 9px，滑過時 tooltip 顯示原文＋ルビ＋譯文全文', async ({ openTab, mockSite }) => {
     const pages = groundTruthPageTexts('p01-basic').map(({ sub, text }) => ({
       sub,
       text: { ...text, balloons: text.balloons.map((b) => ({ ...b, 譯文: b.譯文.repeat(8) })) },
     }));
-    await render(page, 'p01-basic', PAGE_WIDTH, pages);
+    const { page } = await render({ openTab, mockSite }, 'p01-basic', PAGE_WIDTH, pages);
 
     const texts = await overlayTexts(page);
     console.log('譯文 ×8', texts.map((t) => `${t.id} 第${t.fit}階 ${t.screenFontPx.toFixed(1)}px`).join(' / '));
@@ -394,23 +350,23 @@ test.describe('覆蓋渲染（ground truth）', () => {
     await expect(tooltip).toBeHidden();
   });
 
-  // unit 測不到的：真的 DOM 上截圖時哪些元素看得到，以及 coveredRects 量到的是畫面上的擦除與譯文
-  test('長 Page 截圖時擦除與譯文留著、tooltip 與高亮框藏起來；covered 是畫面上的擦除與譯文', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    await render(page, 'p01-basic', PAGE_WIDTH);
-    const [text] = await overlayTexts(page);
-    const tooltip = page.locator('[data-naruhodo-overlay] .tip');
-    const highlight = page.locator('[data-naruhodo-overlay] .hl');
-    await page.mouse.move(text!.rect.x + text!.rect.width / 2, text!.rect.y + text!.rect.height / 2);
+  // unit 測不到的：真的 DOM 上截圖時哪些元素看得到，以及 covered 量到的是畫面上的擦除與譯文
+  test('長 Page 截圖時擦除與譯文留著、tooltip 與高亮框藏起來；covered 是畫面上的擦除與譯文', async ({ openTab, mockSite }) => {
+    const tab = await openTab(mockSite.singlePageUrl('p01-basic', PAGE_WIDTH));
+    const { page } = tab;
+    // 視窗比圖矮：content script 把它當成長 Page
+    await page.setViewportSize({ width: 1000, height: 500 });
+    const [candidate] = await tab.candidates();
+    expect(candidate!.visible, '比可見範圍高').toBeDefined();
+    await tab.cover(candidate!.anchorId, groundTruthPageTexts('p01-basic'));
+    const text = (await overlayTexts(page)).find((t) => t.rect.y > 0 && t.rect.y + t.rect.height < 400)!;
+    const tooltip = page.locator('[data-naruhodo-overlay] .tip.on');
+    const highlight = page.locator('[data-naruhodo-overlay] .hl.on');
+    await page.mouse.move(text.rect.x + text.rect.width / 2, text.rect.y + text.rect.height / 2);
     await expect(tooltip).toBeVisible();
     await expect(highlight).toBeVisible();
 
-    await page.evaluate(() => globalThis.__overlayCapture('hide', true));
-    await expect(tooltip).toBeHidden();
-    await expect(highlight).toBeHidden();
-    await expect(page.locator('[data-naruhodo-overlay] .tx').first()).toBeVisible();
-    const covered = await page.evaluate(() => globalThis.__overlayCovered());
+    const covered = (await tab.candidates())[0]!.covered!;
     expect(covered).toHaveLength(await page.locator('[data-naruhodo-overlay] .er, [data-naruhodo-overlay] .tx').count());
     const anchor = await anchorRect(page);
     for (const r of covered) {
@@ -418,13 +374,16 @@ test.describe('覆蓋渲染（ground truth）', () => {
       expect(r.y + r.height).toBeLessThanOrEqual(anchor.y + anchor.height + 1);
     }
 
-    await page.evaluate(() => globalThis.__overlayCapture('restore', true));
+    await tab.send({ type: 'content:prepareCapture', hideOverlay: true, mark: 0 });
+    await expect(tooltip).toBeHidden();
+    await expect(highlight).toBeHidden();
+    await expect(page.locator('[data-naruhodo-overlay] .tx').first()).toBeVisible();
+
+    await tab.send({ type: 'content:finishCapture' });
     await expect(tooltip).toBeVisible();
   });
 
-  test('學習時 Loose Text 的 tooltip 也有「譯」區塊、滑進才揭露；unreadable 的句子沒有「譯」區塊', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
+  test('學習時 Loose Text 的 tooltip 也有「譯」區塊、滑進才揭露；unreadable 的句子沒有「譯」區塊', async ({ openTab, mockSite }) => {
     // p04：t1「遅刻だー!!」當成 unreadable；t2「ドドドド」是狀聲詞（Loose Text）
     const pages = groundTruthPageTexts('p04-outside').map(({ sub, text }) => ({
       sub,
@@ -432,7 +391,7 @@ test.describe('覆蓋渲染（ground truth）', () => {
     }));
     const loose = pages[0]!.text.looseText.find((l) => l.id === 't2')!;
     expect(loose.譯文).not.toBe('');
-    await render(page, 'p04-outside', PAGE_WIDTH, pages, 'learn');
+    const { page } = await render({ openTab, mockSite }, 'p04-outside', PAGE_WIDTH, pages, { storage: { pageMode: 'learn' } });
     const anchor = await anchorRect(page);
     const centerOf = (r: RatioRect) => ({ x: anchor.x + (r.x + r.w / 2) * anchor.width, y: anchor.y + (r.y + r.h / 2) * anchor.height });
     const tooltip = page.locator('[data-naruhodo-overlay] .tip.on');
@@ -455,38 +414,5 @@ test.describe('覆蓋渲染（ground truth）', () => {
     await expect(tooltip).toContainText('這句讀不出來・頁面保留日文');
     await expect(tooltip.getByText('譯', { exact: true })).toHaveCount(0);
     await expect(tooltip).not.toContainText('游標移到這裡看譯文');
-  });
-});
-
-test.describe('覆蓋渲染（圖片剛好塞進視窗）', () => {
-  // p01 原尺寸 880×1280：撐滿 600 寬時高約 873，剛好塞進 900 高的視窗；還沒縮放的 Page 層會超出視窗、撐出捲軸。
-  // 第二個 show() 才會留下錯位：第一個之後 ResizeObserver 有一次初次回報會重排，之後尺寸沒變就不再通知
-  test.use({ viewport: { width: 600, height: 900 }, scrollbars: true });
-
-  test('Spread 兩頁的 Page 層都對齊圖片：放上新層時沒有撐出捲軸、讓 place() 量到被擠窄的圖（試翻頁右頁往左偏）', async ({ context, extensionId }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/test-overlay.html`);
-    const { text } = groundTruthPageTexts('p01-basic')[0]!;
-    const halves = [
-      { x: 0, y: 0, w: 0.5, h: 1 },
-      { x: 0.5, y: 0, w: 0.5, h: 1 },
-    ];
-    await render(page, 'p01-basic', 'fill', halves.map((sub) => ({ sub, text })));
-
-    const layers = await page.evaluate(() =>
-      [...document.querySelector('[data-naruhodo-overlay]')!.shadowRoot!.querySelectorAll('.pl')].map((layer) => {
-        const r = layer.getBoundingClientRect();
-        return { x: r.x, y: r.y, width: r.width, height: r.height };
-      }),
-    );
-    const anchor = await anchorRect(page);
-    expect(layers).toHaveLength(2);
-    for (const [i, sub] of halves.entries()) {
-      const layer = layers.find((l) => Math.abs(l.x - (anchor.x + sub.x * anchor.width)) < 20)!;
-      expect.soft(layer.x, `第 ${i + 1} 頁 左`).toBeCloseTo(anchor.x + sub.x * anchor.width, 0);
-      expect.soft(layer.y, `第 ${i + 1} 頁 上`).toBeCloseTo(anchor.y, 0);
-      expect.soft(layer.width, `第 ${i + 1} 頁 寬`).toBeCloseTo(sub.w * anchor.width, 0);
-      expect.soft(layer.height, `第 ${i + 1} 頁 高`).toBeCloseTo(anchor.height, 0);
-    }
   });
 });

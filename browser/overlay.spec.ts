@@ -1,13 +1,13 @@
 /**
  * #32 第 3 層：整個外掛在仿 canvas 網站上原地覆蓋。OCR 用 FakeEngine 重播
  * （ADR 0007；@e2e 那條在 e2e 跑真模型），譯文來自 FakeTranslator。
+ * 網站重繪、停止、疊在 Page 上的網站元素在 browser/page/overlay.spec.ts（不裝外掛）。
  * 覆蓋層的框來自偵測結果，跟 ground truth 的 Balloon 框不會完全一樣，所以對齊判斷留幾 px 容許誤差。
  */
 import type { Page, Worker } from '@playwright/test';
 import { readGroundTruth } from '../src/testing/synthetic.ts';
-import { activateOnMockSite, expect, rescan, sentOriginals, test, testStop } from './fixtures.ts';
-import { WATERMARK_TEXT } from './mock-site/canvas-site.ts';
-import { overlayHostCount, pageMode, shownErasers, shownTranslations, type ScreenRect } from './overlay-helpers.ts';
+import { activateOnMockSite, expect, rescan, test } from './fixtures.ts';
+import { pageMode, shownErasers, shownTranslations, type ScreenRect } from './overlay-helpers.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
 
@@ -119,32 +119,6 @@ test('譯文蓋在 Balloon 上；捲動、祖先 transform 縮放後仍對齊；
   await expectAligned(page, '切回閱讀後');
 });
 
-test('主頁面重繪把 host 拿掉後自動掛回；停止後所有 host 消失、position 還原', async ({ context, sw, extensionId, mockSite }) => {
-  const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
-  await waitForOverlay(page);
-  const positions = () =>
-    page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.viewer .page')].slice(0, 2).map((s) => [s.style.position, getComputedStyle(s).position]));
-  // 仿 canvas 網站的 .page 原本是 static，掛 host 時改成 relative
-  expect(await positions()).toEqual([
-    ['relative', 'relative'],
-    ['relative', 'relative'],
-  ]);
-
-  // 框架重繪：slot 只留下 canvas，我們的 host 被丟掉
-  await page.evaluate(() => {
-    for (const slot of [...document.querySelectorAll('.viewer .page')].slice(0, 2)) slot.replaceChildren(slot.querySelector('canvas')!);
-  });
-  await expect.poll(() => overlayHostCount(page)).toBe(2);
-  await expectAligned(page, '重掛後');
-
-  await testStop(panel, tabId);
-  await expect.poll(() => overlayHostCount(page)).toBe(0);
-  expect(await positions()).toEqual([
-    ['', 'static'],
-    ['', 'static'],
-  ]);
-});
-
 test('已翻譯的頁重新擷取時不藏覆蓋層（用帶覆蓋層的樣子認頁），也不會重翻', async ({ context, sw, extensionId, mockSite }) => {
   const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
   await waitForOverlay(page);
@@ -220,57 +194,3 @@ async function overlayHiddenMs(sw: Worker, tabId: number): Promise<number[]> {
     return (result?.result as number[] | undefined) ?? [];
   }, tabId);
 }
-
-/** 截圖裡某個元素範圍內，洋紅（浮水印）與青色（疊上去的 img）像素各佔多少。 */
-function colorFractions(page: Page, screenshot: string, selector: string): Promise<{ magenta: number; cyan: number }> {
-  return page.evaluate(
-    async ([url, selector]) => {
-      const bitmap = await createImageBitmap(await (await fetch(url)).blob());
-      const scale = bitmap.width / innerWidth;
-      const r = document.querySelector(selector)!.getBoundingClientRect();
-      const [x, y, w, h] = [r.x, r.y, r.width, r.height].map((v) => Math.round(v * scale)) as [number, number, number, number];
-      const ctx = new OffscreenCanvas(w, h).getContext('2d')!;
-      ctx.drawImage(bitmap, x, y, w, h, 0, 0, w, h);
-      const data = ctx.getImageData(0, 0, w, h).data;
-      let magenta = 0;
-      let cyan = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const [red, green, blue] = [data[i]!, data[i + 1]!, data[i + 2]!];
-        if (red - green > 60 && blue - green > 60) magenta++;
-        if (green - red > 150 && blue - red > 150) cyan++;
-      }
-      return { magenta: magenta / (w * h), cyan: cyan / (w * h) };
-    },
-    [screenshot, selector] as const,
-  );
-}
-
-test.describe('疊在 Page 上的網站元素：截圖前藏起來（#59）', () => {
-  test('真實的 canvas 網站的翻頁感應區（透明、半個畫面、貼邊小箭頭）蓋著也照常翻譯，譯文落在 Balloon 內', async ({ context, sw, extensionId, mockSite }) => {
-    const { page } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: `${mockSite.canvasSiteUrl}?nav=1` });
-    await waitForOverlay(page);
-    await expectAligned(page, '翻頁感應區蓋著');
-  });
-
-  test('pointer-events: none 的浮水印被藏起來、不進 OCR；疊在上面的另一張 img 不藏（可能是漫畫本身）', async ({ context, sw, extensionId, mockSite }) => {
-    const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: `${mockSite.canvasSiteUrl}?watermark=1&stacked=1` });
-    await waitForOverlay(page);
-    // 切到學習、點一下觸發重掃：版面已經穩定（截圖時的位置＝現在量到的位置），截圖裡也沒有自己的譯文
-    await pageMode(panel, '學習').click();
-    await expect(shownTranslations(page)).toHaveCount(0);
-    const clickedAt = await sw.evaluate(() => Date.now());
-    await page.mouse.click(5, 5);
-    // 在那之前截好的可能還帶著自己的譯文，蓋住疊上去的 img
-    const screenshot = await captureStartedAfter(sw, clickedAt);
-    const watermark = await colorFractions(page, screenshot, '#watermark');
-    expect(watermark.magenta, '截圖裡的浮水印').toBeLessThan(0.01);
-    const stacked = await colorFractions(page, screenshot, '#stacked');
-    expect(stacked.cyan, '截圖裡疊上去的 img').toBeGreaterThan(0.9);
-    // 對照：畫面上浮水印確實蓋在 Page 上
-    expect((await colorFractions(page, await page.screenshot().then((b) => `data:image/png;base64,${b.toString('base64')}`), '#watermark')).magenta).toBeGreaterThan(0.5);
-
-    const sent = await sentOriginals(sw);
-    expect(sent.length).toBeGreaterThan(0);
-    expect(sent.filter((s) => normalize(s).includes(normalize(WATERMARK_TEXT)))).toEqual([]);
-  });
-});

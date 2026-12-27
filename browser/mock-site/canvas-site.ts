@@ -14,7 +14,7 @@
  */
 const PAGES = ['p01-basic', 'p02-ruby', 'p03-shapes', 'p04-outside', 'p05-dense', 'p06-horizontal'];
 
-export const WATERMARK_TEXT = 'サンプル透かし';
+const WATERMARK_TEXT = 'サンプル透かし';
 
 const ARROW = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="27" height="49.5"><path d="M24 2 3 24.75 24 47.5" fill="none" stroke="#000" stroke-width="4"/></svg>')}`;
 const CYAN = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#0ff"/></svg>')}`;

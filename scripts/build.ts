@@ -60,10 +60,9 @@ const STATIC_DIRS: [string, string][] = [
   ['src/icons', 'icons'],
 ];
 
-/** e2e build 才有：量 #7 指標用的流水線測試頁（browser/ocr-accuracy.spec.ts）、覆蓋渲染測試頁（browser/overlay-render.spec.ts）。 */
+/** e2e build 才有：量 #7 指標用的流水線測試頁（browser/ocr-accuracy.spec.ts）。 */
 const E2E_STATIC_FILES: [string, string][] = [
   ['src/test-pipeline/test-pipeline.html', 'test-pipeline.html'],
-  ['src/test-overlay/test-overlay.html', 'test-overlay.html'],
 ];
 
 /** e2e build 才有：FakeEngine 認頁用的合成圖（src/offscreen/fake-engine.ts）。 */
@@ -159,13 +158,13 @@ export async function build({
         settings: 'src/settings/main.tsx',
         account: 'src/account/main.tsx',
         offscreen: 'src/offscreen/index.ts',
-        ...(e2e ? { 'test-pipeline': 'src/test-pipeline/main.ts', 'test-overlay': 'src/test-overlay/main.ts' } : {}),
+        ...(e2e ? { 'test-pipeline': 'src/test-pipeline/main.ts' } : {}),
       },
     }),
     esbuild.build({
       ...common,
       format: 'iife',
-      // test-ui：注入一般網頁、證明網站能重用畫面的測試 script（browser/ui-reuse.spec.ts）
+      // test-ui：注入一般網頁、證明網站能重用畫面的測試 script（browser/page/ui-reuse.spec.ts）
       entryPoints: { content: 'src/content/index.ts', ...(e2e ? { 'test-ui': 'src/test-ui/main.tsx' } : {}) },
     }),
     ...files.map(async ([from, to]) => {

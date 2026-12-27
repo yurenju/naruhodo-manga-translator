@@ -72,7 +72,6 @@ describe('正式 build', () => {
     expect(sw).not.toContain('FakeTranslator：找不到對應的原文');
     expect(sw).not.toContain('早安！今天好早喔');
     expect(await exists(prodDir, 'test-pipeline.html')).toBe(false);
-    expect(await exists(prodDir, 'test-overlay.html')).toBe(false);
     // FakeTranslator 在 #31 搬到 offscreen
     const offscreen = await readText(prodDir, 'offscreen.js');
     expect(offscreen).not.toContain('FakeTranslator：找不到對應的原文');
@@ -170,9 +169,8 @@ describe('e2e build', () => {
     expect(sw).toContain('"http://localhost:8788"');
   });
 
-  it('多一個量 #7 指標用的流水線測試頁與覆蓋渲染測試頁', async () => {
+  it('多一個量 #7 指標用的流水線測試頁', async () => {
     expect(await readText(e2eDir, 'test-pipeline.html')).toContain('test-pipeline.js');
-    expect(await readText(e2eDir, 'test-overlay.html')).toContain('test-overlay.js');
   });
 
   it('多一個注入一般網頁的 UI 測試 script（#108），是傳統 script；正式 build 沒有', async () => {
