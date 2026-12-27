@@ -8,7 +8,7 @@
  * 摘要只停 SETTLED_MS 就收起，機器忙時「等它出現」會跟這段時間賽跑（#347）。
  */
 import type { Page } from '@playwright/test';
-import { activateOnMockSite, expect, test, testActivate } from './fixtures.ts';
+import { activateOnMockSite, expect, test } from './fixtures.ts';
 import { shownTranslations } from './overlay-helpers.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
@@ -90,15 +90,13 @@ test.describe(() => {
   test.use({ statusTiming: { showDelayMs: 10_000 } });
 
   test('重新整理後命中快取：不先閃「處理中」，直接說套用快取，停一下再收起', async ({ context, sw, extensionId, mockSite }) => {
-    const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
+    const { page } = await activateOnMockSite({ context, sw, extensionId, mockSite });
     await expect.poll(() => statusTexts(page)).toContainEqual(expect.stringContaining('2 頁翻譯完成'));
     await expect(status(page)).toHaveCount(0);
 
     // 同 origin 重新整理後會自己接著啟動、馬上命中快取：摘要可能在下面的步驟做完前就收起了，靠 beforeEach 的記錄事後檢查
     await page.reload();
     await page.locator('body[data-ready="true"]').waitFor();
-    await page.bringToFront();
-    await testActivate(panel, tabId);
 
     await expect.poll(() => statusTexts(page)).toContainEqual(expect.stringMatching(/2 頁套用快取/));
     await expect(status(page)).toHaveCount(0);

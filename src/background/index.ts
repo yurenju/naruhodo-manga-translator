@@ -811,6 +811,7 @@ const activation = createActivation({
   async stopContentScript(tabId) {
     await chrome.tabs.sendMessage(tabId, { type: 'content:stop' } satisfies Message);
   },
+  onReinjected: (tabId) => scan(tabId),
   onStatusChanged(tabId, active) {
     trace('status', { tabId, active });
     notifyPanel({ type: 'status:changed', tabId, active });

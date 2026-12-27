@@ -48,6 +48,8 @@ function fakeChrome(urls: Record<number, string>) {
   let gate: Promise<void> | undefined;
   let release = () => {};
   const assigned: number[] = [];
+  /** 載入完成、重新注入後要求掃描的 tab。 */
+  const reinjected: number[] = [];
   const deps: ActivationDeps = {
     store: {
       get: async (tabId) => states.get(tabId),
@@ -94,6 +96,7 @@ function fakeChrome(urls: Record<number, string>) {
     rememberedSeries: async (url) => patterns.get(url),
     onSeriesChanged: (tabId, seriesId) => void seriesChanges.push([tabId, seriesId]),
     onSeriesAssigned: (tabId) => void assigned.push(tabId),
+    onReinjected: (tabId) => void reinjected.push(tabId),
   };
   return {
     deps,
@@ -109,6 +112,7 @@ function fakeChrome(urls: Record<number, string>) {
     titles,
     guesses,
     assigned,
+    reinjected,
     /** 之後的猜測卡住，直到呼叫回傳的函式。 */
     holdGuesses() {
       gate = new Promise((r) => (release = r));
@@ -553,6 +557,61 @@ describe('tab 生命週期', () => {
     await activation.handleTabUpdated(1, { status: 'complete' });
 
     expect(await activation.isActive(1)).toBe(false);
+  });
+
+  it('啟動中重新整理：重新注入之後要求掃描一次（#424）', async () => {
+    const chrome = fakeChrome({ 1: EPISODE });
+    const activation = createActivation(chrome.deps);
+    await activation.activate(1);
+    const injectedWhenScanned: number[] = [];
+    chrome.deps.onReinjected = () => void injectedWhenScanned.push(chrome.calls.injected.length);
+
+    await activation.handleTabUpdated(1, { status: 'loading', url: EPISODE });
+    expect(injectedWhenScanned).toEqual([]);
+    await activation.handleTabUpdated(1, { status: 'complete' });
+
+    // 啟動時注入一次、載入完成再一次：掃描時新的 content script 已經在了
+    expect(injectedWhenScanned).toEqual([2]);
+  });
+
+  it('停止之後重新整理：不掃描', async () => {
+    const chrome = fakeChrome({ 1: EPISODE });
+    const activation = createActivation(chrome.deps);
+    await activation.activate(1);
+    await activation.stop(1);
+
+    await activation.handleTabUpdated(1, { status: 'complete' });
+
+    expect(chrome.reinjected).toEqual([]);
+  });
+
+  it('換到別的網站、或重新注入失敗：停止，不掃描', async () => {
+    const chrome = fakeChrome({ 1: EPISODE, 2: EPISODE });
+    const activation = createActivation(chrome.deps);
+    await activation.activate(1);
+    await activation.activate(2);
+
+    await activation.handleTabUpdated(1, { status: 'loading', url: 'https://example.com/' });
+    await activation.handleTabUpdated(1, { status: 'complete' });
+    chrome.failInjectionFor.add(2);
+    await activation.handleTabUpdated(2, { status: 'complete' });
+
+    expect(chrome.reinjected).toEqual([]);
+  });
+
+  it('重新注入的期間按了停止：不掃描，剛注入的 content script 也收掉', async () => {
+    const chrome = fakeChrome({ 1: EPISODE });
+    const activation = createActivation(chrome.deps);
+    await activation.activate(1);
+    chrome.deps.injectContentScript = async () => {
+      await activation.stop(1);
+      chrome.calls.stopped.length = 0;
+    };
+
+    await activation.handleTabUpdated(1, { status: 'complete' });
+
+    expect(chrome.reinjected).toEqual([]);
+    expect(chrome.calls.stopped).toEqual([1]);
   });
 
   it('關掉 tab 就清掉狀態', async () => {

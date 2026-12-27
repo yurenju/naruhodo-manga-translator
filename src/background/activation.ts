@@ -74,6 +74,8 @@ export interface ActivationDeps {
   openBlockedPage(tabId: number, step: BlockedStep): Promise<void>;
   injectContentScript(tabId: number): Promise<void>;
   stopContentScript(tabId: number): Promise<void>;
+  /** 啟動中的 tab 載入完成、重新注入好了：掃描一次。載入開始時忘掉了畫面上的 Page，靜止的頁面不會自己觸發掃描（#424）。 */
+  onReinjected(tabId: number): void;
   onStatusChanged(tabId: number, active: boolean): void;
   /** 新的啟動要用的 Series：網址模式 → 原名命中 → 新建 Provisional Series（series-catalog.ts）。guess 只在網址模式對不上時呼叫。 */
   seriesForUrl(url: string, guess: () => Promise<TitleGuess | undefined>): Promise<SeriesAssignment>;
@@ -346,8 +348,17 @@ export function createActivation(deps: ActivationDeps) {
     if (change.url !== undefined && !(await followSeries(tabId, state, change.url))) guessAfterNavigation(tabId, change.status !== 'loading');
     if (change.status === 'complete') {
       // 重新注入失敗通常是 activeTab 授權已失效，只能等使用者再點一次圖示。
-      if (!(await tryInject(tabId))) await markInactiveAndDisablePanel(tabId);
-      else navigating.get(tabId)?.start?.();
+      if (!(await tryInject(tabId))) {
+        await markInactiveAndDisablePanel(tabId);
+        return;
+      }
+      // 注入的期間按了停止：那次停止碰不到剛注入的 content script，在這裡收掉
+      if (!(await isActive(tabId))) {
+        await ignoreFailure(deps.stopContentScript(tabId), '頁面已經關掉或換頁，content script 不在也沒關係');
+        return;
+      }
+      navigating.get(tabId)?.start?.();
+      deps.onReinjected(tabId);
     }
   }
 

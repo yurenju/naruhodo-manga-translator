@@ -4,7 +4,7 @@
  * 認頁與快取命中的規則在 page-hash 與 transcribe 的 unit。
  */
 import type { Worker } from '@playwright/test';
-import { activateOnMockSite, expect, openSidePanel, rescan, statusLines, test, testActivate } from './fixtures.ts';
+import { activateOnMockSite, expect, openSidePanel, rescan, statusLines, test } from './fixtures.ts';
 import { overlayTexts, pageMode, shownTranslations } from './overlay-helpers.ts';
 
 test.use({ viewport: null, fakeTranslator: true });
@@ -77,8 +77,8 @@ test('學習時重新擷取：頁面上沒蓋東西的截圖也認得是同一�
   await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
 });
 
-test('學習時重新整理再啟動（快取命中）：頁面上從頭到尾沒出現過譯文', async ({ context, sw, extensionId, mockSite }) => {
-  const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.canvasSitePagedUrl });
+test('學習時重新整理（快取命中）：頁面上從頭到尾沒出現過譯文', async ({ context, sw, extensionId, mockSite }) => {
+  const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite, url: mockSite.canvasSitePagedUrl });
   await expect(statusLines(panel)).toHaveText([/^已翻譯・/]);
   await pageMode(panel, '學習').click();
   await expect(shownTranslations(page)).toHaveCount(0);
@@ -97,8 +97,6 @@ test('學習時重新整理再啟動（快取命中）：頁面上從頭到尾�
   });
   await page.reload();
   await page.locator('body[data-ready="true"]').waitFor();
-  await page.bringToFront();
-  await testActivate(panel, tabId);
   await expect(statusLines(panel)).toHaveText([/^快取・/]);
   // 覆蓋層畫好了（hover 要用），但頁面上從來沒有看得到的譯文
   await expect.poll(async () => (await overlayTexts(page)).length).toBeGreaterThan(0);
