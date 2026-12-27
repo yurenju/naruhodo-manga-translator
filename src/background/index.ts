@@ -806,11 +806,14 @@ const activation = createActivation({
     await chrome.tabs.create({ url: onboardingUrl(step, tabId) });
   },
   async injectContentScript(tabId) {
+    const [before] = await chrome.scripting.executeScript({ target: { tabId }, func: () => globalThis.__naruhodo !== undefined });
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+    return before?.result !== true;
   },
   async stopContentScript(tabId) {
     await chrome.tabs.sendMessage(tabId, { type: 'content:stop' } satisfies Message);
   },
+  onReinjected: (tabId) => scan(tabId),
   onStatusChanged(tabId, active) {
     trace('status', { tabId, active });
     notifyPanel({ type: 'status:changed', tabId, active });

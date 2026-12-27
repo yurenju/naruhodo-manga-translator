@@ -7,7 +7,8 @@ import type { Page, Worker } from '@playwright/test';
 import type { Message, PagesResponse } from '../src/shared/messages.ts';
 import { hammingDistance, pageHash, SAME_PAGE_MAX_DISTANCE } from '../src/shared/page-hash.ts';
 import { readGray } from '../src/testing/synthetic.ts';
-import { activateOnMockSite, expect, statusLines, test, testActivate } from './fixtures.ts';
+import { activateOnMockSite, expect, statusLines, test } from './fixtures.ts';
+import { shownTranslations } from './overlay-helpers.ts';
 
 /** 跟 pages.spec.ts 一樣用真的視窗：截圖與 rect 才對得上。 */
 test.use({ viewport: null, fakeTranslator: true });
@@ -22,16 +23,19 @@ async function currentHashes(panel: Page, tabId: number): Promise<string[]> {
   return response.pages.map((p) => p.pageHash);
 }
 
-test('翻譯 → 重新整理 → 再啟動：重新截圖仍認得同一頁，直接用快取', async ({ context, sw, extensionId, mockSite }) => {
-  const { page, panel, tabId } = await activateOnMockSite({ context, sw, extensionId, mockSite });
+/**
+ * 重新整理之後不捲動、不點擊、也不再啟動一次（#424）。unit 測得到載入完成要掃描，測不到真的 tabs.onUpdated、重新注入的
+ * content script 收得到掃描的訊息、截圖認出同一頁這條線。
+ */
+test('翻譯 → 重新整理：譯文自己回來，認得同一頁，直接用快取', async ({ context, sw, extensionId, mockSite }) => {
+  const { page, panel } = await activateOnMockSite({ context, sw, extensionId, mockSite });
   await expect(statusLines(panel).filter({ hasText: /^已翻譯・/ })).toHaveCount(2);
   const callsAfterFirst = await translateCalls(sw);
 
   await page.reload();
   await page.locator('body[data-ready="true"]').waitFor();
-  await page.bringToFront();
-  await testActivate(panel, tabId);
 
+  await expect(shownTranslations(page).first()).toBeVisible();
   await expect(statusLines(panel).filter({ hasText: /^快取・/ })).toHaveCount(2);
   await expect(panel.getByRole('list', { name: '逐字稿' }).first().getByText('早安！今天好早喔')).toBeVisible();
   expect(await translateCalls(sw)).toBe(callsAfterFirst);

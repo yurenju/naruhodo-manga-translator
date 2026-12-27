@@ -31,7 +31,7 @@
 | # | 使用者操作 | 判斷 |
 |---|---|---|
 | A1 | 往後翻幾頁再往回翻 | trace：回到已翻過的 Page 是 `cache:hit`（或同一個 tab 內直接認得、沒有新的 `analyze`），沒有新的 `translate:request` |
-| A2 | 重新整理 tab、再點圖示、回到同一頁 | trace：`cache:hit`，`cachedHash` 與這次 `pageHash` 接近（同一頁）。使用者回報：狀態列顯示「快取」 |
+| A2 | 重新整理 tab、回到同一頁（不必再點圖示） | trace：`cache:hit`，`cachedHash` 與這次 `pageHash` 接近（同一頁）。使用者回報：狀態列顯示「快取」 |
 | A3 | 電子書閱讀器：同一跨頁，換 3 種視窗大小（橫長、更寬、直式單頁），每次停到譯文出現 | trace：每種大小切出的 Page 都 `cache:hit`；`crop` 的 `pageHash` 跟第一次相近（#35 量測：同頁距離 ≤ 4，不同頁 ≥ 98） |
 | A4 | 同上 | **使用者回報**：換視窗大小後覆蓋層位置仍對（快取的座標是相對 Page 的比例） |
 | A5 | canvas 網站：換視窗大小 | trace：`cache:hit`（canvas 固定大小時距離應該是 0） |
