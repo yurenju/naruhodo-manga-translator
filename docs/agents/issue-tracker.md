@@ -2,6 +2,8 @@
 
 Issues and specs for this repo live as GitHub issues in `yurenju/naruhodo-manga-translator`. Pull requests are not a request surface; users write in [Discussions](#discussions-as-a-request-surface).
 
+How to open, read, claim and link issues is in the `write-issue`, `build-ticket` and `build-spec` skills.
+
 Issues, PRs and their comments are written in Traditional Chinese, and never name a real title or site ([public-repo.md](public-repo.md)).
 
 ## Labels
@@ -17,47 +19,6 @@ Every open issue carries one state label:
 | `wontfix` | Will not be done |
 
 `bug`, `enhancement` and the other GitHub defaults are optional extras. The `wayfinder:*` labels are history: they stay so old issues can be found, and new issues don't use them.
-
-## Claiming an issue
-
-Claim before exploring or writing code, so two agents don't do the same work:
-
-1. Read the assignees. Someone else is there: stop and tell the user. Your own account is there but this session did not claim it: look for a related branch or PR, and ask whether to take over.
-2. Nobody is there: assign yourself, then read the issue again. If someone else was added at the same moment, unassign yourself and stop.
-3. For a spec, claim the spec and every open ticket together.
-4. Giving up without opening a PR: unassign yourself.
-
-## Specs and tickets
-
-A spec is one issue; its tickets are GitHub sub-issues of it. Which ticket waits for which is a GitHub issue dependency (`blocked_by`), not a line of text. A ticket can start when every issue blocking it is closed.
-
-## Commands
-
-Use `gh api` (REST): it works both on a developer's machine and in Claude Code's cloud environment, where `gh issue`, `gh pr` and GraphQL are refused.
-
-```bash
-R=repos/yurenju/naruhodo-manga-translator
-gh api $R/issues/<n>                                               # read
-gh api "$R/issues/<n>/comments?per_page=100"                       # comments
-gh api "$R/issues?state=open&labels=ready-for-agent&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'   # list
-gh api -X GET search/issues -f q='repo:yurenju/naruhodo-manga-translator is:issue <words>' --jq '.items[] | "#\(.number) \(.state) \(.title)"'   # search
-gh api $R/issues -f title='…' -F body=@<file> -f 'labels[]=needs-triage'   # open
-gh api -X PATCH $R/issues/<n> -F body=@<file>                      # edit the body
-gh api $R/issues/<n>/comments -F body=@<file>                      # comment
-gh api $R/issues/<n>/labels -f 'labels[]=ready-for-agent'          # add a label
-gh api -X DELETE $R/issues/<n>/labels/needs-triage                 # remove a label
-gh api -X PATCH $R/issues/<n> -f state=closed -f state_reason=completed   # close (or not_planned)
-gh api user --jq .login                                            # own account
-gh api $R/issues/<n>/assignees -f 'assignees[]=<login>'            # claim
-gh api -X DELETE $R/issues/<n>/assignees -f 'assignees[]=<login>'  # unclaim
-gh api "$R/issues/<spec>/sub_issues?per_page=100"                  # list a spec's tickets
-gh api $R/issues/<n>/dependencies/blocked_by                       # what blocks it
-# These two take the issue's database id: gh api $R/issues/<n> --jq .id
-gh api $R/issues/<spec>/sub_issues -F sub_issue_id=<ticket id>
-gh api $R/issues/<n>/dependencies/blocked_by -F issue_id=<blocking issue id>
-```
-
-Issues and PRs share one number space. An issue read this way has a `pull_request` field when the number is a PR.
 
 ## Discussions as a request surface
 

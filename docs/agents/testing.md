@@ -105,11 +105,11 @@ A bug reproduced on a real manga site ([real-site debugging](real-site-debugging
 
 ## When to run e2e
 
-- Before opening the PR of an integration branch (build-spec: once, after all tickets are done, not for each ticket).
+- Before opening the PR of a spec. A small spec has one PR, so once, after all tickets are done. In a stacked spec, once for each layer: the user may merge only the lower ones, so each has to be tested by itself.
 - When a change touches `src/offscreen/` (models, OCR pipeline, Spread splitting, cropping).
 - After `npm run record:ocr`.
 
-Tickets and ordinary changes run unit locally and browser tests on CI (`npm run ci:browser`).
+Tickets of a small spec and ordinary changes run unit locally and browser tests on CI (`npm run ci:browser`).
 
 ## FakeEngine and the recording
 
