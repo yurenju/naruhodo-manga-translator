@@ -107,7 +107,7 @@ disable-model-invocation: true
 4. 一個根本原因一個 commit，commit message 用版面性質描述問題。
 5. 新的版面詞寫進 `GLOSSARY.md`，跟第一個用到它的修正放在同一個 commit。
 
-找不到通用修法的項目，開一個 issue（標 `needs-triage`，指令見 [docs/agents/issue-tracker.md](../../../docs/agents/issue-tracker.md)）。issue 只描述版面，內容寫現象、試過的候選方案和各自為什麼不行，以及證據的路徑。卡住的地方如果是找 Page、翻頁偵測或 Page key，加一句「可能需要 ADR 0003 的網站 adapter」。
+找不到通用修法的項目，開一個 issue（標 `needs-triage`，做法照 `write-issue`）。issue 只描述版面，內容寫現象、試過的候選方案和各自為什麼不行，以及證據的路徑。卡住的地方如果是找 Page、翻頁偵測或 Page key，加一句「可能需要 ADR 0003 的網站 adapter」。
 
 完成條件：每個不通過的項目，要嘛有一個 commit 而且重跑通過，要嘛有一個 issue。
 
