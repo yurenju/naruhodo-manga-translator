@@ -17,13 +17,13 @@ A layer over its budget is a signal that tests have drifted up: find the ones th
 
 ## Running browser tests: CI first
 
-Browser tests run on CI ([ADR 0016](../adr/0016-browser-tests-run-on-ci-local-only-for-debugging.md)). After a change, run unit tests locally, then:
+Browser tests run on CI ([ADR 0016](../adr/0016-browser-tests-run-on-ci-local-only-for-debugging.md)). After a change, run unit tests locally, then push. Every push to a PR, a draft included, runs them: read the `browser` job of the PR's CI. When the branch has no PR yet:
 
 ```
 npm run ci:browser
 ```
 
-It pushes the current branch (setting the upstream if there is none), triggers CI's `browser` job alone on it (`workflow_dispatch` with `only=browser`; `check`, `page` and the deploy jobs don't run), waits, and prints each shard's result. On a failure it downloads the `browser-test-results-*` artifacts to `test-results/ci/<run id>/` and prints each failed test, its error, and its `error-context.md` (Playwright's snapshot of the page when it failed). Exit code 0 means every shard passed. Only committed changes are tested.
+With a PR open, don't use it: the same tests would run twice. It pushes the current branch (setting the upstream if there is none), triggers CI's `browser` job alone on it (`workflow_dispatch` with `only=browser`; `check`, `page` and the deploy jobs don't run), waits, and prints each shard's result. On a failure it downloads the `browser-test-results-*` artifacts to `test-results/ci/<run id>/` and prints each failed test, its error, and its `error-context.md` (Playwright's snapshot of the page when it failed). Exit code 0 means every shard passed. Only committed changes are tested.
 
 Locally, run browser tests in two cases only:
 
@@ -36,7 +36,7 @@ npm run test:browser -- browser/page-turn.spec.ts -g "翻頁"
 
 `--` hands the files to `playwright test`; the script still builds the e2e extension and the site first.
 
-Done means the CI `browser` job is green: before reporting a PR done (or marking an integration branch's draft PR ready), check CI. A failure there in a spec you did not touch is yours to fix. build-spec's tickets follow the same rule.
+Done means the CI `browser` job is green: before marking a draft PR ready for review, check CI. A failure there in a spec you did not touch is yours to fix.
 
 ## Claude calls through the AI Gateway (smoke, local Worker, debug Chrome)
 
@@ -105,11 +105,11 @@ A bug reproduced on a real manga site ([real-site debugging](real-site-debugging
 
 ## When to run e2e
 
-- Before opening the PR of a spec. A small spec has one PR, so once, after all tickets are done. In a stacked spec, once for each layer: the user may merge only the lower ones, so each has to be tested by itself.
+- Before marking the PR of a spec ready for review, because CI does not run e2e. A small spec has one PR, so once, after all tickets are done. In a stacked spec, once for each layer: the user may merge only the lower ones, so each has to be tested by itself.
 - When a change touches `src/offscreen/` (models, OCR pipeline, Spread splitting, cropping).
 - After `npm run record:ocr`.
 
-Tickets of a small spec and ordinary changes run unit locally and browser tests on CI (`npm run ci:browser`).
+Tickets of a small spec and ordinary changes run unit locally and browser tests on CI.
 
 ## FakeEngine and the recording
 

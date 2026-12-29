@@ -60,7 +60,7 @@ PR、commit、案例、程式碼裡不寫作品、角色、網站的名稱。PR 
 
 ## 開 PR
 
-照 `build-ticket` 的「Review」和「開 PR」兩節做。沒有 issue，所以不寫 `Closes`。PR 說明另外要寫：
+照 `build-ticket` 的「Review」和「完成 PR」兩節做。沒有 issue，所以不寫 `Closes`。PR 說明另外要寫：
 
 - 連到 Discussion。
 - 被證實的原因：哪個假設、怎麼證實的。

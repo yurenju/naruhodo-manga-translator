@@ -121,6 +121,6 @@ disable-model-invocation: true
 
 ### 7. PR 與清冊
 
-1. 有 commit 的話，照 `build-ticket` 的「Review」和「開 PR」兩節做，然後跑 `npm run ci:browser`，CI 綠燈才算完成。PR 說明要寫：每個 commit 對應的版面性質和回歸測試、開出的 issue、「未重驗」的網站（用版面詞稱呼）。只在本機重試才通過的 browser test 也要寫進去。
+1. 有 commit 的話，照 `build-ticket` 的「Review」和「完成 PR」兩節做，PR 的 CI 綠燈才算完成。PR 說明要寫：每個 commit 對應的版面性質和回歸測試、開出的 issue、「未重驗」的網站（用版面詞稱呼）。只在本機重試才通過的 browser test 也要寫進去。
 2. 更新 `sites.md` 裡這個網站那一列。
 3. 回報使用者：每部作品的通過／不通過數、PR 和 issue 的連結、report 的路徑、用掉的 Translated Pages。
